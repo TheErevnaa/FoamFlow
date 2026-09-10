@@ -1,0 +1,38 @@
+backend: openfoam_foundation_v13
+version: "13"
+modules:
+  isothermalFilm:
+    label: Isothermal Film
+    solverModule: isothermalFilm
+    energy: false
+    requiredFields: [delta, U, p]
+    optionalFields: [alpha, phi, alphaRhoPhi]
+    requiredConstants: [g, physicalProperties, momentumTransport]
+    requiredSystem: [fvSchemes, fvSolution]
+    validInteractions: [filmCloudTransfer, filmVoFTransfer]
+
+  film:
+    label: Thermal Film
+    solverModule: film
+    inherits: isothermalFilm
+    energy: true
+    additionalFields: [T]
+    requiredConstants: [thermophysicalProperties, thermophysicalTransport]
+
+patchTypes:
+  filmWall:
+    region: film
+    purpose: wall support for film cells
+  filmSurface:
+    region: film
+    purpose: film free surface / coupled surface
+  mappedFilmWall:
+    region: film
+    requiresNeighbor: true
+  mappedFilmSurface:
+    region: film
+    requiresNeighbor: true
+
+ejectionModels:
+  - none
+  - BrunDripping

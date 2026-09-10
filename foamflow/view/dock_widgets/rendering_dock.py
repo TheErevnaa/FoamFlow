@@ -1,0 +1,29 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+
+from PySide6.QtCore import QCoreApplication, QEvent
+
+from PySide6QtAds import CDockWidget
+
+from foamflow.view.results.workspace.graphics_viewport_host import GraphicsViewportHost
+
+
+class RenderingDock(CDockWidget):
+    def __init__(self):
+        super().__init__(self._title())
+        self.setObjectName('regionC.mesh')
+        self._widget = GraphicsViewportHost(persistent=True)
+        self._widget.ensureView()
+        self.setWidget(self._widget)
+
+        # The canonical 3D tab cannot be closed, floated or auto-hidden.
+        self.setFeatures(CDockWidget.DockWidgetFeature.DockWidgetFocusable)
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.LanguageChange:
+            self.setWindowTitle(self._title())
+
+        super().changeEvent(event)
+
+    def _title(self):
+        return QCoreApplication.translate('RenderingDock', 'Mesh')

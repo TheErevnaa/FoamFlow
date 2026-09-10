@@ -1,0 +1,77 @@
+source: openfoam_v13_registry.yaml
+status_policy:
+  Stable Candidate: Implemented in GUI/backend with adapter and fixture coverage; final OpenFOAM v13 runtime smoke and official comparison still pending.
+  Stable: Reserved for L6 parity complete after runtime smoke plus official OpenFOAM Foundation v13 dictionary/source comparison.
+capabilities:
+  - name: Incompressible
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: Compressible
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: Buoyant Thermal
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: CHT (Multi-region)
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: VOF Multiphase
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: Euler-Euler
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: DPM/Lagrangian
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: Radiation
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: Combustion
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: Dynamic Mesh
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests_advanced_options
+    test_case: true
+  - name: Species Transport
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true
+  - name: Lagrangian (Reacting)
+    status: Stable Candidate
+    gui_support: true
+    dict_writer: true
+    validation: fixture_tests
+    test_case: true

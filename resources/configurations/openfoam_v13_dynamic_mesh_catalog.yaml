@@ -1,0 +1,253 @@
+﻿# openfoam_v13_dynamic_mesh_catalog.yaml
+# Dynamic Mesh capability catalog for OpenFOAM Foundation v13.
+#
+# Each entry describes one dynamic mesh feature (mover, topoChanger,
+# distributor, or workflow).  Fields:
+#   category      : mover | topo_changer | distributor | workflow | solver_flavor
+#   support       : native | partial | expert_raw | import_workflow | blocked
+#   backend_versions : list of backend tags where this is valid
+#   of_type       : the OpenFOAM dictionary 'type' keyword emitted
+#   evidence      : canonical OF13 tutorial(s) that prove existence
+#   incompatible  : list of other catalog keys that cannot coexist
+#   gui_visible   : whether the GUI should expose this by default
+#   description   : short human-readable note
+
+version: 1
+backend: openfoam_v13
+
+features:
+
+  # ── Movers ────────────────────────────────────────────────────────────────
+
+  none:
+    category: mover
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: none
+    evidence: []
+    incompatible: []
+    gui_visible: true
+    description: No dynamic mesh motion.
+
+  motionSolver:
+    category: mover
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: motionSolver
+    evidence: [floatingObject, movingCone, sloshingTank3D3DoF]
+    incompatible: []
+    gui_visible: true
+    description: Generic displacement/velocity-based motion solver mover.
+
+  multiValveEngine:
+    category: mover
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: multiValveEngine
+    evidence: [engine2Valve2D, kivaTest]
+    incompatible: []
+    gui_visible: true
+    description: Multi-valve engine mover with per-valve lift tables.
+
+  # ── Motion solver flavors (sub-type of motionSolver mover) ────────────────
+
+  displacementLaplacian:
+    category: solver_flavor
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: displacementLaplacian
+    evidence: [movingCone, floatingObject]
+    incompatible: []
+    gui_visible: true
+    description: Displacement Laplacian mesh motion solver.
+
+  velocityLaplacian:
+    category: solver_flavor
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: velocityLaplacian
+    evidence: [movingCone]
+    incompatible: []
+    gui_visible: true
+    description: Velocity Laplacian mesh motion solver.
+
+  displacementSBRStress:
+    category: solver_flavor
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: displacementSBRStress
+    evidence: []
+    incompatible: []
+    gui_visible: true
+    description: Displacement SBR Stress mesh motion solver.
+
+  solidBodyMotion:
+    category: solver_flavor
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: solidBody
+    evidence: [rotatingCube]
+    incompatible: []
+    gui_visible: true
+    description: Solid body motion (rotation, translation, oscillation).
+
+  rigidBodyMotion:
+    category: solver_flavor
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: rigidBodyMotion
+    evidence: [floatingObject]
+    incompatible: []
+    gui_visible: true
+    description: Rigid body dynamics with joints and constraints.
+
+  sixDoFRigidBodyMotion:
+    category: solver_flavor
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: sixDoFRigidBodyMotion
+    evidence: [wingMotion2D_transient]
+    incompatible: []
+    gui_visible: true
+    description: >
+      Single-body 6-DoF rigid-body motion solver
+      (src/rigidBodyMotion/sixDoFRigidBodyMotion, libsixDoFRigidBodyMotion.so).
+      Registered as motionSolver "sixDoFRigidBodyMotion"; moves the patches it
+      is given and needs no pointDisplacement BC — v13 ships NO
+      sixDoFRigidBodyDisplacement pointPatchField. Solvers: symplectic,
+      Newmark, CrankNicolson. Constraints: axis, line, orientation, plane,
+      point. Restraints: linearSpring, linearDamper, linearAxialAngularSpring,
+      axialAngularSpring, sphericalAngularSpring, sphericalAngularDamper.
+
+  displacementLayered:
+    category: solver_flavor
+    support: partial
+    backend_versions: [openfoam_v13]
+    of_type: displacementLayered
+    evidence: []
+    incompatible: []
+    gui_visible: false
+    expert_only: true
+    description: >
+      Layered displacement solver. Present in OF13 source
+      (src/motionSolvers/displacement/layeredSolver) but no tutorial
+      usage confirmed. Requires source/runtime verification before
+      full GUI exposure.
+
+  # ── TopoChangers ──────────────────────────────────────────────────────────
+
+  meshToMesh:
+    category: topo_changer
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: meshToMesh
+    evidence: [engine2Valve2D, movingCone, kivaTest]
+    incompatible: []
+    gui_visible: true
+    description: >
+      Pre-generated mesh sequence remap. Remaps fields onto meshes listed
+      in constant/meshTimes at each event time.
+
+  refiner:
+    category: topo_changer
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: refiner
+    evidence: [damBreak3D, floatingObject, rotatingCube, sloshingTank3D3DoF]
+    incompatible: []
+    gui_visible: true
+    description: >
+      Adaptive Mesh Refinement (AMR) refiner. Refines/coarsens cells based
+      on a field threshold with flux correction.
+
+  # ── Distributors ──────────────────────────────────────────────────────────
+
+  loadBalancer:
+    category: distributor
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: loadBalancer
+    evidence: [cyclone, aachenBomb, counterFlowFlame2D_GRI]
+    incompatible: []
+    parallel_only: true
+    gui_visible: true
+    description: >
+      Dynamic load balancer. Redistributes cells among parallel processes
+      at a fixed interval. Supports multiConstraint mode.
+
+  distributor:
+    category: distributor
+    support: native
+    backend_versions: [openfoam_v13]
+    of_type: distributor
+    evidence: [floatingObject, rotatingCube]
+    incompatible: []
+    parallel_only: true
+    gui_visible: true
+    description: >
+      Dynamic mesh distributor. Redistributes cells based on maxImbalance
+      threshold. Distinct from loadBalancer in parameter set.
+
+  # ── Utility Workflows (not dynamicMeshDict features) ──────────────────────
+
+  nonConformalCouples:
+    category: workflow
+    support: import_workflow
+    backend_versions: [openfoam_v13]
+    of_type: null
+    evidence: [ballValve, impellerMixer, mixerVessel2D, propellerInCavitatingFluid]
+    incompatible: []
+    gui_visible: true
+    description: >
+      Non-conformal coupling (NCC) workflow. Executed via the
+      createNonConformalCouples utility before solver launch.
+      NOT a dynamicMeshDict feature — requires WSL command generation
+      and separate createNonConformalCouplesDict authoring.
+
+  # ── Blocked / Unsupported Features ────────────────────────────────────────
+
+  fluentDynamicLayering:
+    category: mover
+    support: blocked
+    backend_versions: []
+    of_type: null
+    evidence: []
+    incompatible: []
+    gui_visible: false
+    description: >
+      Fluent-style generic dynamic layering. Not available in OpenFOAM
+      Foundation v13. Do not expose or emulate.
+
+  oversetMesh:
+    category: mover
+    support: blocked
+    backend_versions: []
+    of_type: null
+    evidence: []
+    incompatible: []
+    gui_visible: false
+    description: Overset mesh. Not supported in OpenFOAM Foundation v13.
+
+  localRemeshing:
+    category: topo_changer
+    support: blocked
+    backend_versions: []
+    of_type: null
+    evidence: []
+    incompatible: []
+    gui_visible: false
+    description: >
+      Local cell remeshing with quality triggers. Not available in
+      OpenFOAM Foundation v13.
+
+  layerAdditionRemoval:
+    category: topo_changer
+    support: blocked
+    backend_versions: []
+    of_type: null
+    evidence: []
+    incompatible: []
+    gui_visible: false
+    description: >
+      layerAdditionRemoval topoChanger. Not supported in OpenFOAM
+      Foundation v13 without third-party extensions.

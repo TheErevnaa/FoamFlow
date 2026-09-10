@@ -1,0 +1,116 @@
+backend: openfoam_foundation_v13
+runtime_version: 13
+
+# Laminar stress models selectable per phase (constant/momentumTransport[.<phase>]
+# laminar { model <key>; ... }). Data-driven so adding a model is config, not code.
+#
+# Per model:
+#   openfoam_type   : the OpenFOAM 'model' keyword written into laminar{}
+#   label           : UI label
+#   coeff_path      : null = coefficients written flat inside laminar{};
+#                     otherwise a nested sub-dict name (e.g. <model>Coeffs)
+#   needs_stress_field : true -> solver carries a per-phase symmTensor field
+#                        sigma.<phase> (viscoelastic extra stress)
+#   coefficients    : {name: {type, default, units, label}}
+#   viscosity_models: only for generalisedNewtonian — the selectable sub-models
+
+models:
+  Stokes:
+    openfoam_type: "Stokes"
+    label: "Newtonian (Stokes)"
+    family: "newtonian"
+    coeff_path: null
+    needs_stress_field: false
+    coefficients: {}
+
+  generalisedNewtonian:
+    openfoam_type: "generalisedNewtonian"
+    label: "Generalised Newtonian"
+    family: "generalisedNewtonian"
+    coeff_path: null            # writes 'viscosityModel' + '<model>Coeffs'
+    needs_stress_field: false
+    coefficients: {}
+    viscosity_models:
+      Newtonian:
+        openfoam_type: "Newtonian"
+        label: "Newtonian"
+        coefficients: {}
+      CrossPowerLaw:
+        openfoam_type: "CrossPowerLaw"
+        label: "Cross Power Law"
+        coefficients:
+          nu0:    {type: float, default: 1e-01,  units: "m^2/s"}
+          nuInf:  {type: float, default: 1.5e-05, units: "m^2/s"}
+          m:      {type: float, default: 1,       units: "s"}
+          n:      {type: float, default: 0.5,     units: "-"}
+          tauStar: {type: float, default: 0,      units: "Pa"}
+      BirdCarreau:
+        openfoam_type: "BirdCarreau"
+        label: "Bird-Carreau"
+        coefficients:
+          nu0:   {type: float, default: 1e-03,   units: "m^2/s"}
+          nuInf: {type: float, default: 1e-05,   units: "m^2/s"}
+          k:     {type: float, default: 1,       units: "s"}
+          n:     {type: float, default: 0.5,     units: "-"}
+          a:     {type: float, default: 2,       units: "-"}
+      HerschelBulkley:
+        openfoam_type: "HerschelBulkley"
+        label: "Herschel-Bulkley"
+        coefficients:
+          nu0:  {type: float, default: 1.5e-04, units: "m^2/s"}
+          tau0: {type: float, default: 1,       units: "m^2/s^2"}
+          k:    {type: float, default: 1e-03,   units: "m^2/s"}
+          n:    {type: float, default: 0.5,     units: "-"}
+      Casson:
+        openfoam_type: "Casson"
+        label: "Casson"
+        coefficients:
+          m:      {type: float, default: 3.934986e-06, units: "m^2/s"}
+          tau0:   {type: float, default: 2.9032e-06,   units: "m^2/s^2"}
+          nuMax:  {type: float, default: 13.3333e-06,  units: "m^2/s"}
+          nuMin:  {type: float, default: 3.9047e-06,   units: "m^2/s"}
+      powerLaw:
+        openfoam_type: "powerLaw"
+        label: "Power Law"
+        coefficients:
+          nuMax: {type: float, default: 1e-03, units: "m^2/s"}
+          nuMin: {type: float, default: 1e-05, units: "m^2/s"}
+          k:     {type: float, default: 1e-05, units: "m^2/s"}
+          n:     {type: float, default: 1,     units: "-"}
+
+  Maxwell:
+    openfoam_type: "Maxwell"
+    label: "Viscoelastic — Maxwell (linear)"
+    family: "viscoelastic"
+    coeff_path: null
+    needs_stress_field: true
+    coefficients:
+      nuM:    {type: float, default: 0, units: "m^2/s",  label: "Polymer kinematic viscosity"}
+      lambda: {type: float, default: 0, units: "s",      label: "Relaxation time"}
+
+  Giesekus:
+    openfoam_type: "Giesekus"
+    label: "Viscoelastic — Giesekus (nonlinear)"
+    family: "viscoelastic"
+    coeff_path: null
+    needs_stress_field: true
+    coefficients:
+      nuM:    {type: float, default: 0,   units: "m^2/s", label: "Polymer kinematic viscosity"}
+      lambda: {type: float, default: 0,   units: "s",     label: "Relaxation time"}
+      alphaG: {type: float, default: 0.1, units: "-",     label: "Mobility coefficient"}
+
+  lambdaThixotropic:
+    openfoam_type: "lambdaThixotropic"
+    label: "Thixotropic (lambda)"
+    family: "thixotropic"
+    coeff_path: null
+    needs_stress_field: false
+    coefficients:
+      a:     {type: float, default: 0,     units: "1/s"}
+      b:     {type: float, default: 0,     units: "-"}
+      c:     {type: float, default: 0,     units: "-"}
+      d:     {type: float, default: 0,     units: "-"}
+      nu0:   {type: float, default: 1e-03, units: "m^2/s"}
+      nuInf: {type: float, default: 1e-05, units: "m^2/s"}
+      K:     {type: float, default: 1,     units: "-"}
+      n:     {type: float, default: 1,     units: "-"}

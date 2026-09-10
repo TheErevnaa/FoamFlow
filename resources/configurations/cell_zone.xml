@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cellZone czid="1" xmlns="https://foamflow.org">
+    <name>All</name>
+    <zoneType>none</zoneType>
+    <mrf>
+        <rotatingSpeed>1000</rotatingSpeed>
+        <rotationAxisOrigin>
+            <x>0</x>
+            <y>0</y>
+            <z>0</z>
+        </rotationAxisOrigin>
+        <rotationAxisDirection>
+            <x>0</x>
+            <y>0</y>
+            <z>1</z>
+        </rotationAxisDirection>
+        <staticBoundaries></staticBoundaries>
+    </mrf>
+    <porous>
+        <model>darcyForchheimer</model>
+        <darcyForchheimer>
+            <origin>
+                <x>0</x>
+                <y>0</y>
+                <z>0</z>
+            </origin>
+            <direction1Vector>
+                <x>1</x>
+                <y>0</y>
+                <z>0</z>
+            </direction1Vector>
+            <direction2Vector>
+                <x>0</x>
+                <y>0</y>
+                <z>1</z>
+            </direction2Vector>
+            <viscousResistanceCoefficient>
+                <x>0</x>
+                <y>0</y>
+                <z>0</z>
+            </viscousResistanceCoefficient>
+            <inertialResistanceCoefficient>
+                <x>0</x>
+                <y>0</y>
+                <z>0</z>
+            </inertialResistanceCoefficient>
+        </darcyForchheimer>
+        <fixedCoeff>
+            <alpha>
+                <x>0</x>
+                <y>0</y>
+                <z>0</z>
+            </alpha>
+            <beta>
+                <x>0</x>
+                <y>0</y>
+                <z>0</z>
+            </beta>
+            <rhoRef>1</rhoRef>
+            <origin>
+                <x>0</x>
+                <y>0</y>
+                <z>0</z>
+            </origin>
+            <direction1Vector>
+                <x>1</x>
+                <y>0</y>
+                <z>0</z>
+            </direction1Vector>
+            <direction2Vector>
+                <x>0</x>
+                <y>0</y>
+                <z>1</z>
+            </direction2Vector>
+        </fixedCoeff>
+    </porous>
+    <actuatorDisk>
+        <diskDirection>
+            <x>0</x>
+            <y>0</y>
+            <z>1</z>
+        </diskDirection>
+        <powerCoefficient>0.1</powerCoefficient>
+        <thrustCoefficient>0.1</thrustCoefficient>
+        <diskArea>1</diskArea>
+        <upstreamPoint>
+            <x>0</x>
+            <y>0</y>
+            <z>0</z>
+        </upstreamPoint>
+    </actuatorDisk>
+    <fvModels>
+        <volumeBlockages/>
+        <solidThermalEquilibrium disabled="true">
+            <solidPhase>solid</solidPhase>
+        </solidThermalEquilibrium>
+        <volumeSource disabled="true">
+            <cellZone>volumeSource</cellZone>
+            <volumetricFlowRate>0</volumetricFlowRate>
+        </volumeSource>
+        <massSource disabled="true">
+            <phase></phase>
+            <massFlowRate>
+                <type>constant</type>
+                <constant>0</constant>
+                <square>
+                    <amplitude>0</amplitude>
+                    <frequency>0</frequency>
+                    <level>0</level>
+                    <markSpace>1</markSpace>
+                </square>
+                <scale>
+                    <start>0</start>
+                    <duration>0</duration>
+                    <value>0</value>
+                </scale>
+            </massFlowRate>
+            <cellZoneType>named</cellZoneType>
+            <point>
+                <x>0</x>
+                <y>0</y>
+                <z>0</z>
+            </point>
+        </massSource>
+    </fvModels>
+    <sourceTerms>
+        <mass disabled="true">
+            <unit>valueForEntireCellZone</unit>
+            <specification>constant</specification>
+            <constant>0</constant>
+            <piecewiseLinear>
+                <t>0</t>
+                <v>0</v>
+            </piecewiseLinear>
+            <polynomial>0</polynomial>
+        </mass>
+        <momentum disabled="true">
+            <unit>valuePerUnitVolume</unit>
+            <constant>
+                <x>0</x>
+                <y>0</y>
+                <z>0</z>
+            </constant>
+        </momentum>
+        <materials></materials>
+        <energy disabled="true">
+            <unit>valueForEntireCellZone</unit>
+            <specification>constant</specification>
+            <constant>0</constant>
+            <piecewiseLinear>
+                <t>0</t>
+                <v>0</v>
+            </piecewiseLinear>
+            <polynomial>0</polynomial>
+        </energy>
+        <turbulentKineticEnergy disabled="true">
+            <unit>valueForEntireCellZone</unit>
+            <constant>0</constant>
+        </turbulentKineticEnergy>
+        <turbulentDissipationRate disabled="true">
+            <unit>valueForEntireCellZone</unit>
+            <constant>0</constant>
+        </turbulentDissipationRate>
+        <specificDissipationRate disabled="true">
+            <unit>valueForEntireCellZone</unit>
+            <constant>0</constant>
+        </specificDissipationRate>
+        <modifiedTurbulentViscosity disabled="true">
+            <unit>valueForEntireCellZone</unit>
+            <constant>0</constant>
+        </modifiedTurbulentViscosity>
+        <userDefinedScalars/>
+    </sourceTerms>
+    <fixedValues>
+        <velocity disabled="true">
+            <velocity>
+                <x>0</x>
+                <y>0</y>
+                <z>0</z>
+            </velocity>
+            <relaxation>1</relaxation>
+        </velocity>
+        <temperature disabled="true">300</temperature>
+        <turbulentKineticEnergy disabled="true">0</turbulentKineticEnergy>
+        <turbulentDissipationRate disabled="true">0</turbulentDissipationRate>
+        <specificDissipationRate disabled="true">0</specificDissipationRate>
+        <modifiedTurbulentViscosity disabled="true">0</modifiedTurbulentViscosity>
+        <userDefinedScalars/>
+        <species/>
+    </fixedValues>
+</cellZone>

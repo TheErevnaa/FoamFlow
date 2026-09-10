@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ValveDialog</class>
+ <widget class="QDialog" name="ValveDialog">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>440</width>
+    <height>460</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Valve</string>
+  </property>
+  <layout class="QFormLayout" name="formLayout">
+   <item row="0" column="0">
+    <widget class="QLabel" name="nameLabel">
+     <property name="text">
+      <string>Name</string>
+     </property>
+    </widget>
+   </item>
+   <item row="0" column="1">
+    <widget class="QLineEdit" name="name"/>
+   </item>
+   <item row="1" column="0">
+    <widget class="QLabel" name="patchesLabel">
+     <property name="text">
+      <string>Patches (space-separated)</string>
+     </property>
+    </widget>
+   </item>
+   <item row="1" column="1">
+    <widget class="QLineEdit" name="patches"/>
+   </item>
+   <item row="2" column="0">
+    <widget class="QLabel" name="axisLabel">
+     <property name="text">
+      <string>Axis (x y z)</string>
+     </property>
+    </widget>
+   </item>
+   <item row="2" column="1">
+    <widget class="QLineEdit" name="axis"/>
+   </item>
+   <item row="3" column="0">
+    <widget class="QLabel" name="minLiftLabel">
+     <property name="text">
+      <string>Min Lift</string>
+     </property>
+    </widget>
+   </item>
+   <item row="3" column="1">
+    <widget class="QLineEdit" name="minLift"/>
+   </item>
+   <item row="4" column="0">
+    <widget class="QLabel" name="frozenLabel">
+     <property name="text">
+      <string>Moving Frozen Layer</string>
+     </property>
+    </widget>
+   </item>
+   <item row="4" column="1">
+    <widget class="QLineEdit" name="frozen"/>
+   </item>
+   <item row="5" column="0">
+    <widget class="QLabel" name="travelLabel">
+     <property name="text">
+      <string>Travel Interval</string>
+     </property>
+    </widget>
+   </item>
+   <item row="5" column="1">
+    <widget class="QLineEdit" name="travel"/>
+   </item>
+   <item row="6" column="0">
+    <widget class="QLabel" name="cosineLabel">
+     <property name="text">
+      <string>Cosine Scale</string>
+     </property>
+    </widget>
+   </item>
+   <item row="6" column="1">
+    <widget class="QLineEdit" name="cosine"/>
+   </item>
+   <item row="7" column="0">
+    <widget class="QLabel" name="outOfBoundsLabel">
+     <property name="text">
+      <string>Out Of Bounds</string>
+     </property>
+    </widget>
+   </item>
+   <item row="7" column="1">
+    <widget class="QComboBox" name="outOfBounds"/>
+   </item>
+   <item row="8" column="0">
+    <widget class="QLabel" name="interpLabel">
+     <property name="text">
+      <string>Interpolation</string>
+     </property>
+    </widget>
+   </item>
+   <item row="8" column="1">
+    <widget class="QLineEdit" name="interp"/>
+   </item>
+   <item row="9" column="0" colspan="2">
+    <widget class="QLabel" name="liftTableLabel">
+     <property name="text">
+      <string>Lift table (crank angle → lift):</string>
+     </property>
+    </widget>
+   </item>
+   <item row="10" column="0" colspan="2">
+    <widget class="QWidget" name="liftTableContainer" native="true">
+     <layout class="QVBoxLayout" name="liftTableLayout">
+      <property name="leftMargin">
+       <number>0</number>
+      </property>
+      <property name="topMargin">
+       <number>0</number>
+      </property>
+      <property name="rightMargin">
+       <number>0</number>
+      </property>
+      <property name="bottomMargin">
+       <number>0</number>
+      </property>
+     </layout>
+    </widget>
+   </item>
+   <item row="11" column="0" colspan="2">
+    <widget class="QDialogButtonBox" name="buttonBox">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

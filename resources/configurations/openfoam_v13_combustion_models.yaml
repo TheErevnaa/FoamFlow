@@ -1,0 +1,127 @@
+backend: openfoam_foundation_v13
+runtime_version: 13
+
+models:
+  off:
+    label: "Off"
+    openfoam_type: "none"
+    solver_family: "none"
+    requires: []
+    coeff_path: null
+
+  laminar:
+    label: "Laminar"
+    openfoam_type: "laminar"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species"]
+    coeff_path: null
+    uses_chemistry: true
+
+  pasr:
+    label: "PaSR"
+    openfoam_type: "PaSR"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species"]
+    coeff_path: "PaSRCoeffs"
+    uses_chemistry: true
+    coefficients:
+      Cmix:
+        type: float
+        default: 0.01
+
+  edc:
+    label: "EDC"
+    openfoam_type: "EDC"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species"]
+    coeff_path: "EDCCoeffs"
+    uses_chemistry: true
+    coefficients:
+      version:
+        type: enum
+        default: "v2016"
+        values: ["v2016", "v2005", "v1996", "v1981"]
+      C1:
+        type: float
+        default: 0.05774
+      C2:
+        type: float
+        default: 0.5
+
+  diffusion:
+    label: "Diffusion"
+    openfoam_type: "diffusion"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species"]
+    coeff_path: "diffusionCoeffs"
+    # Single-step / mixture-fraction models do not integrate ODE chemistry and
+    # carry no constant/chemistryProperties (uses_chemistry omitted == false).
+    uses_chemistry: false
+    coefficients:
+      semiImplicit: {type: bool, default: false}
+      C: {type: float, default: 1.0}
+      oxidant: {type: string, default: "O2"}
+
+  infinitelyFastChemistry:
+    label: "Infinitely Fast Chemistry"
+    openfoam_type: "infinitelyFastChemistry"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species"]
+    coeff_path: "infinitelyFastChemistryCoeffs"
+    uses_chemistry: false
+    coefficients:
+      C:
+        type: float
+        default: 1.0
+      semiImplicit:
+        type: bool
+        default: false
+
+  fsd:
+    label: "FSD"
+    openfoam_type: "FSD"
+    solver_family: "reacting_multicomponent_combustion"
+    # FF-0066. `les` is a TURBULENCE requirement and this is the only model in
+    # v13 that carries one. FSD.C:179-182 reaches into the object registry for
+    # `lookupObject<compressible::LESModel>` and uses `lesModel.delta()` one
+    # line later, unguarded, so a RAS or laminar case does not get a diagnostic
+    # about turbulence modelling -- it gets a fatal from objectRegistry. The
+    # header says "only fit to work in a LES" (FSD.H:53) in words; a header
+    # comment in someone else's source is not a check this product can hold.
+    requires: ["compressible", "energy", "species", "les"]
+    coeff_path: "FSDCoeffs"
+    uses_chemistry: false
+    coefficients:
+      # FF-0043. singleStepCombustion.C:155 reads this with a bare lookup for
+      # every model derived from it, FSD included (FSD.H:79-81). It was
+      # declared for the other two single-step models and not for this one.
+      semiImplicit: {type: bool, default: false}
+      Cv: {type: float, default: 0.5}
+      ftVarMin: {type: float, default: 1.0e-8}
+      reactionRateFlameArea:
+        type: enum
+        default: relaxation
+        values: [relaxation]
+      fuel: {type: string, default: "CH4"}
+
+  zoneCombustion:
+    label: "Zone Combustion"
+    openfoam_type: "zoneCombustion"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species", "cellZone"]
+    coeff_path: "zoneCombustionCoeffs"
+    coefficients:
+      cellZone:
+        type: string
+        default: ""
+      model:
+        type: enum
+        default: "PaSR"
+        values: ["laminar", "PaSR", "EDC", "diffusion", "infinitelyFastChemistry"]
+
+  premixed:
+    label: "Premixed (b-Xi model)"
+    openfoam_type: "Xi"
+    solver_family: "premixed_combustion"
+    requires: ["compressible", "energy"]
+    coeff_path: null
