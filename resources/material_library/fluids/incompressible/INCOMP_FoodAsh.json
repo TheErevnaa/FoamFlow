@@ -1,0 +1,265 @@
+{
+ "aliases": ["FoodAsh", "INCOMP::FoodAsh"],
+ "availability": {
+  "cp": "coolprop",
+  "h": "coolprop",
+  "kappa": "coolprop",
+  "mu": null,
+  "psat": null,
+  "rho": "coolprop",
+  "s": "coolprop"
+ },
+ "cas": null,
+ "category": "fluid/incompressible",
+ "constants": {
+  "Tfreeze": null,
+  "Tmax": 423.15,
+  "Tmin": 233.15,
+  "TminPsat": null,
+  "fractionBasis": null,
+  "molWeight": null,
+  "referenceState": "CoolProp INCOMP default (h,s differences only are meaningful)",
+  "xmax": null,
+  "xmin": null
+ },
+ "derived": {
+  "B_virial": null,
+  "delta_hildebrand": null,
+  "liquid": {
+   "Pr": null,
+   "T": 298.15,
+   "a": null,
+   "beta": 0.000116118444,
+   "cp": 1137.53815,
+   "cv": 1137.53815,
+   "h": 5665.87891,
+   "hf": 5665.67904,
+   "kappa": 0.362830055,
+   "mu": null,
+   "nu": null,
+   "p": 100000.0,
+   "rho": 2416.78423,
+   "s": 19.1648354,
+   "sf": 19.1655797,
+   "sigma": null
+  },
+  "provenance": {
+   "note": "INCOMP correlations are pressure independent; cv taken equal to cp; hf/sf extrapolated to Tstd with the fitted Cp polynomial",
+   "transport_origin": {}
+  }
+ },
+ "formula": null,
+ "grid": {
+  "T": {
+   "max": 423.15,
+   "min": 233.15,
+   "n": 201,
+   "spacing": "linear"
+  },
+  "fields": ["rho", "cp", "kappa", "h", "s"],
+  "file": "INCOMP_FoodAsh.npz",
+  "p": {
+   "note": "INCOMP properties are pressure-independent; p only gates liquid validity",
+   "spacing": "single",
+   "value": 100000.0
+  },
+  "saturation": null
+ },
+ "id": "INCOMP_FoodAsh",
+ "models": {
+  "liquid.Boussinesq": {
+   "T0": 298.15,
+   "T_range": [233.15, 423.15],
+   "beta": 0.000116117014,
+   "category": "eos",
+   "max_rel_err": 6.13842004e-08,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rho0": 2416.78423,
+   "rms_rel_err": 3.12243423e-08
+  },
+  "liquid.eConst": {
+   "Cv": 1134.89882,
+   "T_range": [233.15, 423.15],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 8187.92531,
+   "hf": 8693.14173,
+   "max_rel_err": 0.122411649,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.0755484267
+  },
+  "liquid.ePolynomial": {
+   "CvCoeffs": [301.760891, 3.90091167, -0.00368169839, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [233.15, 423.15],
+   "category": "thermo",
+   "h_max_abs_err": 0.723187685,
+   "hf": 5624.15538,
+   "max_rel_err": 7.99838291e-07,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 5.204839e-07,
+   "sf": 19.1655797
+  },
+  "liquid.hConst": {
+   "Cp": 1134.89882,
+   "T_range": [233.15, 423.15],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 8188.38837,
+   "hf": 8734.66538,
+   "max_rel_err": 0.122411649,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.0755484267
+  },
+  "liquid.hIcoTabulated": {
+   "Cp": {
+    "key": "liquid.hIcoTabulated.Cp",
+    "n": 16,
+    "npz": "INCOMP_FoodAsh.models.npz"
+   },
+   "T_range": [233.15, 423.15],
+   "category": "thermo",
+   "hf": 5668.75146,
+   "max_rel_err": 0.000143967132,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 9.24657777e-05,
+   "sf": 19.1739782
+  },
+  "liquid.hPolynomial": {
+   "CpCoeffs": [301.760891, 3.90091167, -0.00368169839, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [233.15, 423.15],
+   "category": "thermo",
+   "h_max_abs_err": 0.268845717,
+   "hf": 5665.67904,
+   "max_rel_err": 7.99838291e-07,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 5.204839e-07,
+   "sf": 19.1655797
+  },
+  "liquid.icoPolynomial": {
+   "T_range": [233.15, 423.15],
+   "category": "eos",
+   "max_rel_err": 5.4470275e-08,
+   "meets_tolerance": true,
+   "order": 1,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rhoCoeffs": [2500.45404, -0.280629873, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "rms_rel_err": 3.08256701e-08
+  },
+  "liquid.icoTabulated": {
+   "T_range": [233.15, 423.15],
+   "category": "eos",
+   "max_rel_err": 6.59063441e-08,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rho": {
+    "key": "liquid.icoTabulated.rho",
+    "n": 16,
+    "npz": "INCOMP_FoodAsh.models.npz"
+   },
+   "rms_rel_err": 1.42616498e-08
+  },
+  "liquid.rPolynomial": {
+   "C": [0.000399359643, 4.83829944e-08, 0.0, 0.0, 0.0],
+   "T_range": [233.15, 423.15],
+   "category": "eos",
+   "max_rel_err": 8.16349099e-05,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 3.66104788e-05
+  },
+  "liquid.rhoConst": {
+   "T_range": [233.15, 423.15],
+   "category": "eos",
+   "max_rel_err": 0.0110696625,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rho": 2408.07024,
+   "rms_rel_err": 0.0063977844
+  }
+ },
+ "name": "FoodAsh",
+ "notes": "CoolProp INCOMP fluid 'FoodAsh'. Properties are pressure-independent (incompressible correlations in T); the grid pressure only gates liquid-phase validity. CoolProp does not expose a per-fluid literature reference string through its API (get_fluid_param_string has no reference key for INCOMP), so references are null; see CoolProp docs 'Incompressible Fluids' (Melinder 2010 for most solutions, Skovrup for others). molWeight and CAS are not provided by CoolProp for INCOMP fluids and are null.",
+ "quality": {
+  "by_property": {
+   "eos": {
+    "basis": "N",
+    "evidence": ["04: CoolProp INCOMP fit of tabulated / datasheet values (ASHRAE-Refrigeration-2006,Choi-Okos-1986)", "04: grade basis: sources: ASHRAE-Refrigeration-2006=estimated, Choi-Okos-1986=estimated", "04: fit quality vs source data not stated numerically (CoolProp per-fluid fit-report PDF shows plots only)"],
+    "grade": "estimated",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": ["04: CoolProp INCOMP fit of tabulated / datasheet values (ASHRAE-Refrigeration-2006,Choi-Okos-1986)", "04: grade basis: sources: ASHRAE-Refrigeration-2006=estimated, Choi-Okos-1986=estimated", "04: fit quality vs source data not stated numerically (CoolProp per-fluid fit-report PDF shows plots only)"],
+    "grade": "estimated",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "estimated",
+  "version": 1
+ },
+ "references": {
+  "conductivity": null,
+  "cp0": null,
+  "data": "ASHRAE-Refrigeration-2006,Choi-Okos-1986",
+  "eos": null,
+  "melting_line": null,
+  "surface_tension": null,
+  "viscosity": null
+ },
+ "sanitize": {
+  "fraction_masked": 0.0,
+  "masked_points": {},
+  "nan_fraction_by_field": {
+   "cp": 0.0,
+   "h": 0.0,
+   "kappa": 0.0,
+   "mu": 1.0,
+   "psat": 1.0,
+   "rho": 0.0,
+   "s": 0.0
+  },
+  "nan_fraction_note": "computed from the current grid npz (NaN = masked, CoolProp failure, or structural NaN such as T < Tfreeze); the pass-1 masked counts were overwritten by the second sanitize pass and are not recoverable: D:/FoamFlow_MatLib/logs/sanitize_stats.json holds the pass-2 zeros only",
+  "reeval_checked": 0,
+  "reeval_failed": 0,
+  "rules": "rho,cp,cv>0; cp>=cv; mu,kappa,a>0; sat hV>hL, rhoV<rhoL; mixtures re-evaluated with a fresh AbstractState (rel tol 1e-3)",
+  "version": 1
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "backend": "INCOMP",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_incomp.py",
+  "tool": "CoolProp",
+  "version": "8.0.0"
+ },
+ "status": "ok"
+}

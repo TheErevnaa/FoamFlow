@@ -1,0 +1,248 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 692.677,
+  "molWeight": 65.39,
+  "molWeight_origin": "nasa_glenn thermo.inp (same pure substance)",
+  "rho_liquid_at_Tmelt": 6559.0
+ },
+ "formula": "Zn",
+ "id": "zinc",
+ "missing": [
+  {
+   "property": "rho_solid, kappa_solid, volume change on melting",
+   "reason": "no primary measurement could be read and verified from its source in this pass (compilations and databases excluded by the licence rule)"
+  },
+  {
+   "property": "kappa_liquid",
+   "reason": "not in the Assael 2017 set (Cu, Ga, In, Fe, Pb, Ni, Sn)"
+  },
+  {
+   "property": "cp solid / liquid",
+   "reason": "use NASA Glenn entry Zn"
+  }
+ ],
+ "models": {
+  "liquid.icoPolynomial": {
+   "T_range": [692, 910],
+   "exact_rewrite_of": "properties.rho_liquid",
+   "max_rel_err": 0.0,
+   "origin": "literature",
+   "precompiled": false,
+   "rhoCoeffs": [7171.32647, -0.884, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "source": "Assael-JPCRD-2012"
+  },
+  "liquid.rhoConst": {
+   "T": 692.677,
+   "note": "value at the melting temperature Tref",
+   "origin": "literature",
+   "precompiled": true,
+   "rho": 6559.0,
+   "source": "Assael-JPCRD-2012"
+  }
+ },
+ "name": "Zinc (pure)",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "reference",
+   "note": "ITS-90 defining fixed point (freezing/melting plateau); exact by definition of the scale, realisation uncertainty far below any CFD need. The NBS SRM 2221 DSC onset (692.59 +/- 0.31 K at 2.5 K/min) is a heating-rate-dependent instrument value and is not used.",
+   "origin": "literature",
+   "source": ["Preston-Thomas-ITS90-1990"],
+   "unit": "K",
+   "value": 692.677
+  },
+  "T_solidus": null,
+  "cautions": ["Liquid correlations: density valid 692-910 K only, viscosity 695-1100 K; do not extrapolate.", "Zinc vaporises noticeably above ~1000 K in open systems (not a melting concern).", "[phase_resolve] latent heat taken from the ARCHIVED 1985 NBS certificate of SRM 2221 (tsapps.nist.gov/srmext/certificates/archives/); the current certificate (2221a) was not read - re-verify the value."],
+  "cross_checks": [
+   {
+    "dev_rel": 7.651e-05,
+    "diff_abs": 0.053,
+    "entry": "condensed/nasa_glenn/Zn.json",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "thermo.inp transition temperature (see that entry's source)",
+    "unit": "K",
+    "value": 692.73
+   },
+   {
+    "dev_rel": 0.004118,
+    "diff_abs": 457.865,
+    "entry": "condensed/nasa_glenn/Zn.json",
+    "origin": "nasa_glenn",
+    "property": "latent_heat_fusion",
+    "reference": "H_L(Tm) - H_cr(Tm) from NASA-9 (see that entry's source)",
+    "unit": "J/kg",
+    "value": 111637.865
+   },
+   {
+    "by": "phase_resolve",
+    "dev_rel": -0.000761,
+    "diff_abs": -0.527,
+    "item_label": "zinc",
+    "n_statements": 1,
+    "origin": "wikidata",
+    "property": "T_melt",
+    "qid": "Q758",
+    "reference": "ZINC POWDER (pyrophoric)",
+    "source": "Wikidata",
+    "unit": "K",
+    "value": 692.15
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "reference",
+   "method": "as published (certified value, DSC)",
+   "molar": 7270.06,
+   "molar_unit": "J/mol",
+   "note": "NBS SRM 2221 (1985): 111.18 +/- 0.44 J/g, uncertainty 3 x standard error of 21 DSC specimens; the 2221a re-certification (J/mol basis) was not read",
+   "origin": "literature",
+   "source": ["NBS-SRM-2221"],
+   "uncertainty": {
+    "unit": "J/kg",
+    "value": 440.0
+   },
+   "unit": "J/kg",
+   "value": 111180.0
+  },
+  "liquid": {
+   "T_range": [692.73, 6000.0],
+   "model_ref": "condensed/nasa_glenn/Zn.json#liquid.hPolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": {
+   "T_range": [300.0, 692.73],
+   "model_ref": "condensed/nasa_glenn/Zn.json#solid.ePolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {
+  "mu_liquid": {
+   "T_range": [695, 1100],
+   "a1": 0.3291,
+   "a2": 631.12,
+   "expression": "log10(mu/(1e-3 Pa s)) = -a1 + a2/T",
+   "form": "log10-over-T",
+   "p": null,
+   "source": "Assael-JPCRD-2012",
+   "table_checks": [
+    {
+     "T": 700,
+     "recomputed": 0.003736801,
+     "unit": "Pa s",
+     "value": 0.003737
+    },
+    {
+     "T": 800,
+     "recomputed": 0.002882704,
+     "unit": "Pa s",
+     "value": 0.002883
+    },
+    {
+     "T": 1000,
+     "recomputed": 0.002004564,
+     "unit": "Pa s",
+     "value": 0.002005
+    }
+   ],
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 9.3
+   },
+   "unit": "Pa s"
+  },
+  "rho_liquid": {
+   "T_range": [692, 910],
+   "Tref": 692.677,
+   "c1": 6559,
+   "c2": 0.884,
+   "expression": "rho = c1 - c2*(T - Tref)",
+   "form": "linear",
+   "p": null,
+   "p_note": "source gives no pressure dependence (atmospheric-pressure data)",
+   "source": "Assael-JPCRD-2012",
+   "table_checks": [
+    {
+     "T": 700,
+     "recomputed": 6552.526,
+     "unit": "kg/m3",
+     "value": 6553
+    },
+    {
+     "T": 800,
+     "recomputed": 6464.126,
+     "unit": "kg/m3",
+     "value": 6464
+    },
+    {
+     "T": 900,
+     "recomputed": 6375.726,
+     "unit": "kg/m3",
+     "value": 6376
+    }
+   ],
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 0.7
+   },
+   "unit": "kg/m3"
+  }
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: Preston-Thomas-ITS90-1990"],
+    "grade": "reference",
+    "stated_uncertainty": null
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: NBS-SRM-2221"],
+    "grade": "reference",
+    "stated_uncertainty": 440.0
+   },
+   "mu_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2012"],
+    "grade": "good",
+    "stated_uncertainty": "9.3 % (95 %)"
+   },
+   "rho_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2012"],
+    "grade": "good",
+    "stated_uncertainty": "0.7 % (95 %)"
+   }
+  },
+  "cautions": ["Liquid correlations: density valid 692-910 K only, viscosity 695-1100 K; do not extrapolate.", "Zinc vaporises noticeably above ~1000 K in open systems (not a melting concern).", "latent heat taken from the ARCHIVED 1985 NBS certificate of SRM 2221 (tsapps.nist.gov/srmext/certificates/archives/); the current certificate (2221a) was not read - re-verify the value."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["Preston-Thomas-ITS90-1990", "NBS-SRM-2221", "Assael-JPCRD-2012"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "metal"
+}

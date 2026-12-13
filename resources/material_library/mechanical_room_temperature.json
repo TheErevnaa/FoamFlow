@@ -1,0 +1,59 @@
+{
+ "schema": "foamflow-mechanical-rt/1",
+ "about": "Room-temperature Young's modulus E [Pa] and Poisson's ratio nu [-] for the primary solids of the shipped library (owner decision 2026-12-07, NEW-G3-1, scope: primary materials only, not exhaustive). Every value cites a primary source with edition and table or clause. A solid that is not listed here has no E or nu: a structural (solidDisplacement) region with such a material is refused until the person enters them. FoamFlow classic (materials.yaml) carries its own values with the same citations (youngsModulusSource).",
+ "sources": {
+  "KL-2.2.2": "Kaye & Laby, Tables of Physical and Chemical Constants, National Physical Laboratory online edition (Version 1.0 content; site archived, last update 2017), section 2.2.2 'Elasticities and strengths', table 'Elasticities of metals and alloys', column E [GPa] and nu, at 20 C. URL http://www.kayelaby.npl.co.uk/general_physics/2_2/2_2_2.html (read 2026-12-07 through the Internet Archive copy of 2019-04-22, http://web.archive.org/web/20190422003653/http://www.kayelaby.npl.co.uk:80/general_physics/2_2/2_2_2.html, because the NPL host's TLS certificate chain does not verify).",
+  "EN1993-1-1-3.2.6": "EN 1993-1-1:2005 (Eurocode 3: Design of steel structures, Part 1-1), clause 3.2.6(1), design values of additional material properties for structural steel: modulus of elasticity E = 210 000 N/mm2, Poisson's ratio in elastic stage nu = 0.3. Cited by clause; the paid standard was not in hand.",
+  "EN1999-1-1-3.2.5": "EN 1999-1-1:2007 (Eurocode 9: Design of aluminium structures, Part 1-1), clause 3.2.5(1), design values of material constants for aluminium alloys: modulus of elasticity E = 70 000 N/mm2, Poisson's ratio in elastic stage nu = 0.3. Cited by clause; the paid standard was not in hand.",
+  "EN1993-1-4-2.1": "EN 1993-1-4:2006 (Eurocode 3: Design of steel structures, Part 1-4: Supplementary rules for stainless steels), clause 2.1 'Structural stainless steels', material coefficients of the austenitic and austenitic-ferritic (duplex) grades: modulus of elasticity E = 200 000 N/mm2, Poisson's ratio in elastic stage nu = 0.3. Cited by clause; the paid standard was not in hand (owner decisions G5-2 and G5-5, 2026-12-07). Clause 2.1 is confirmed from the published contents of DIN EN 1993-1-4:2007-02 (DIN table of contents: '2 Materials', '2.1 Structural stainless steels', pages 6-8); its sub-clause was not read. The values are confirmed by Euro Inox / The Steel Construction Institute, Design Manual for Structural Stainless Steel, 3rd edition (2006, ISBN 2-87997-204-3), section 3.3 'Physical properties': Young's modulus 200 000 N/mm2 for the standard austenitic and duplex grades used in structural applications (given by EN 10088-1), Poisson's ratio 0,3, shear modulus G 76 900 N/mm2 (read 2026-12-07 from the copy published by CEDINOX, https://www.cedinox.es/export/sites/cedinox/.galleries/publicaciones-tecnicas/Design-Manual-for-Structural-3ed_EN.pdf).",
+  "NIST-CRYO": "NIST Cryogenic Material Properties database, https://trc.nist.gov/cryogenics/materials/ (Young's modulus curve fits). Used only as a check, never as the value."
+ },
+ "T_K": 293.15,
+ "entries": {
+  "metals_steel": {
+   "E": 210000000000.0, "nu": 0.3, "source": "EN1993-1-1-3.2.6",
+   "citation": "EN 1993-1-1:2005 clause 3.2.6(1): E = 210 000 N/mm2, nu = 0.3 (generic structural steel)",
+   "check": "NIST-CRYO Nickel Steel (Fe-2.25 Ni) Young's modulus fit (a 2.17656E2, b 1.11923E-2, c -3.54650E-4, d 8.31168E-7, e -7.03680E-10 GPa, 0-297 K) gives 206.2 GPa at 293.15 K (-1.8 %); Kaye & Laby 2.2.2 'Steel (Mild)' 211.9 GPa, nu 0.291"
+  },
+  "metals_aluminium_alloys": {
+   "E": 70000000000.0, "nu": 0.3, "source": "EN1999-1-1-3.2.5",
+   "citation": "EN 1999-1-1:2007 clause 3.2.5(1): E = 70 000 N/mm2, nu = 0.3 (generic aluminium alloy)",
+   "check": "NIST-CRYO 6061-T6 Aluminum Young's modulus fit (a 7.771221E1, b 1.030646E-2, c -2.924100E-4, d 8.993600E-7, e -1.070900E-9 GPa, 2-295 K) gives 70.35 GPa at 293.15 K (+0.5 %)"
+  },
+  "metals_stainless_steel": {
+   "E": 200000000000.0, "nu": 0.3, "source": "EN1993-1-4-2.1",
+   "citation": "EN 1993-1-4:2006 clause 2.1: E = 200 000 N/mm2, nu = 0.3 (generic stainless steel, taken as the austenitic / duplex grades the clause covers; the grades 304, 304L, 310 and 316 carry no value)",
+   "check": "Euro Inox / SCI Design Manual for Structural Stainless Steel, 3rd ed. (2006), section 3.3: Young's modulus 200 000 N/mm2 (EN 10088-1) for the standard austenitic and duplex grades, Poisson's ratio 0,3, G 76 900 N/mm2"
+  },
+  "metals_copper": {
+   "E": 129800000000.0, "nu": 0.343, "source": "KL-2.2.2",
+   "citation": "Kaye & Laby 2.2.2, Elasticities of metals and alloys, Copper at 20 C: E 129.8 GPa, nu 0.343",
+   "check": "NIST-CRYO OFHC Copper lists no Young's modulus (thermal conductivity, specific heat and expansion only): no NIST check"
+  },
+  "copper_ofhc_rrr50": {
+   "E": 129800000000.0, "nu": 0.343, "source": "KL-2.2.2",
+   "citation": "Kaye & Laby 2.2.2, Elasticities of metals and alloys, Copper at 20 C: E 129.8 GPa, nu 0.343 (RRR changes the low-temperature conductivity, not the room-temperature elastic constants)",
+   "check": "NIST-CRYO OFHC Copper lists no Young's modulus: no NIST check"
+  },
+  "copper_ofhc_rrr100": {
+   "E": 129800000000.0, "nu": 0.343, "source": "KL-2.2.2",
+   "citation": "Kaye & Laby 2.2.2, Elasticities of metals and alloys, Copper at 20 C: E 129.8 GPa, nu 0.343 (RRR changes the low-temperature conductivity, not the room-temperature elastic constants)",
+   "check": "NIST-CRYO OFHC Copper lists no Young's modulus: no NIST check"
+  },
+  "copper_ofhc_rrr150": {
+   "E": 129800000000.0, "nu": 0.343, "source": "KL-2.2.2",
+   "citation": "Kaye & Laby 2.2.2, Elasticities of metals and alloys, Copper at 20 C: E 129.8 GPa, nu 0.343 (RRR changes the low-temperature conductivity, not the room-temperature elastic constants)",
+   "check": "NIST-CRYO OFHC Copper lists no Young's modulus: no NIST check"
+  },
+  "copper_ofhc_rrr300": {
+   "E": 129800000000.0, "nu": 0.343, "source": "KL-2.2.2",
+   "citation": "Kaye & Laby 2.2.2, Elasticities of metals and alloys, Copper at 20 C: E 129.8 GPa, nu 0.343 (RRR changes the low-temperature conductivity, not the room-temperature elastic constants)",
+   "check": "NIST-CRYO OFHC Copper lists no Young's modulus: no NIST check"
+  },
+  "copper_ofhc_rrr500": {
+   "E": 129800000000.0, "nu": 0.343, "source": "KL-2.2.2",
+   "citation": "Kaye & Laby 2.2.2, Elasticities of metals and alloys, Copper at 20 C: E 129.8 GPa, nu 0.343 (RRR changes the low-temperature conductivity, not the room-temperature elastic constants)",
+   "check": "NIST-CRYO OFHC Copper lists no Young's modulus: no NIST check"
+  }
+ }
+}

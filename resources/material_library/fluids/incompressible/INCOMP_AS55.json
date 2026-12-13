@@ -1,0 +1,352 @@
+{
+ "aliases": ["AS55", "INCOMP::AS55"],
+ "availability": {
+  "cp": "coolprop",
+  "h": "coolprop",
+  "kappa": "coolprop",
+  "mu": "coolprop",
+  "psat": null,
+  "rho": "coolprop",
+  "s": "coolprop"
+ },
+ "cas": null,
+ "category": "fluid/incompressible",
+ "constants": {
+  "Tfreeze": null,
+  "Tmax": 303.15,
+  "Tmin": 218.15,
+  "TminPsat": null,
+  "fractionBasis": null,
+  "molWeight": null,
+  "referenceState": "CoolProp INCOMP default (h,s differences only are meaningful)",
+  "xmax": null,
+  "xmin": null
+ },
+ "derived": {
+  "B_virial": null,
+  "delta_hildebrand": null,
+  "liquid": {
+   "Pr": 15.734745,
+   "T": 298.15,
+   "a": null,
+   "beta": 0.000402200156,
+   "cp": 2881.56063,
+   "cv": 2881.56063,
+   "h": 14392.7534,
+   "hf": 14394.5077,
+   "kappa": 0.450676396,
+   "mu": 0.00246091583,
+   "nu": 1.98874122e-06,
+   "p": 100000.0,
+   "rho": 1237.42386,
+   "s": 48.6858415,
+   "sf": 48.6931921,
+   "sigma": null
+  },
+  "provenance": {
+   "note": "INCOMP correlations are pressure independent; cv taken equal to cp; hf/sf extrapolated to Tstd with the fitted Cp polynomial",
+   "transport_origin": {}
+  }
+ },
+ "formula": null,
+ "grid": {
+  "T": {
+   "max": 303.15,
+   "min": 218.15,
+   "n": 201,
+   "spacing": "linear"
+  },
+  "fields": ["rho", "cp", "mu", "kappa", "h", "s"],
+  "file": "INCOMP_AS55.npz",
+  "p": {
+   "note": "INCOMP properties are pressure-independent; p only gates liquid validity",
+   "spacing": "single",
+   "value": 100000.0
+  },
+  "saturation": null
+ },
+ "id": "INCOMP_AS55",
+ "models": {
+  "liquid.Andrade": {
+   "T_range": [218.15, 303.15],
+   "category": "transport",
+   "kappaCoeffs": [-72.6391506, 0.0409469206, -1.3199432e-05, 120278.19, 1679.87666],
+   "kappa_max_rel_err": 5.10147248e-07,
+   "max_rel_err": 0.00535202779,
+   "meets_tolerance": false,
+   "muCoeffs": [-1117767.88, 226.942289, -0.0396150237, 5458808010.0, 4882.84995],
+   "mu_max_rel_err": 0.00535202779,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.00417277602
+  },
+  "liquid.Boussinesq": {
+   "T0": 298.15,
+   "T_range": [218.15, 303.15],
+   "beta": 0.000355642672,
+   "category": "eos",
+   "max_rel_err": 0.00278456337,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rho0": 1237.42386,
+   "rms_rel_err": 0.00101371261
+  },
+  "liquid.const": {
+   "Pr": 25.98945,
+   "T_range": [218.15, 303.15],
+   "category": "transport",
+   "kappa": 0.415216526,
+   "kappa_max_rel_err": 0.0894269697,
+   "max_rel_err": 0.989454066,
+   "meets_tolerance": false,
+   "mu": 0.0039142823,
+   "mu_max_rel_err": 0.989454066,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.697424174
+  },
+  "liquid.eConst": {
+   "Cv": 2756.89087,
+   "T_range": [218.15, 303.15],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 3249.18892,
+   "hf": 11698.028,
+   "max_rel_err": 0.0447940534,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.028725905
+  },
+  "liquid.ePolynomial": {
+   "CvCoeffs": [359.375582, 15.8719947, -0.0248617882, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [218.15, 303.15],
+   "category": "thermo",
+   "h_max_abs_err": 4.66584397,
+   "hf": 14314.7777,
+   "max_rel_err": 4.45619682e-07,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 2.91798157e-07,
+   "sf": 48.6931921
+  },
+  "liquid.hConst": {
+   "Cp": 2756.89087,
+   "T_range": [218.15, 303.15],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 3250.43415,
+   "hf": 11777.758,
+   "max_rel_err": 0.0447940534,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.028725905
+  },
+  "liquid.hIcoTabulated": {
+   "Cp": {
+    "key": "liquid.hIcoTabulated.Cp",
+    "n": 16,
+    "npz": "INCOMP_AS55.models.npz"
+   },
+   "T_range": [218.15, 303.15],
+   "category": "thermo",
+   "hf": 14389.5485,
+   "max_rel_err": 7.52616573e-05,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 5.22144174e-05,
+   "sf": 48.6747953
+  },
+  "liquid.hPolynomial": {
+   "CpCoeffs": [359.375582, 15.8719947, -0.0248617882, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [218.15, 303.15],
+   "category": "thermo",
+   "h_max_abs_err": 3.73389196,
+   "hf": 14394.5077,
+   "max_rel_err": 4.45619682e-07,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 2.91798157e-07,
+   "sf": 48.6931921
+  },
+  "liquid.icoPolynomial": {
+   "T_range": [218.15, 303.15],
+   "category": "eos",
+   "max_rel_err": 0.00230248452,
+   "meets_tolerance": true,
+   "order": 1,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rhoCoeffs": [1362.87942, -0.416506576, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "rms_rel_err": 0.000843241193
+  },
+  "liquid.icoTabulated": {
+   "T_range": [218.15, 303.15],
+   "category": "eos",
+   "max_rel_err": 2.70567405e-05,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rho": {
+    "key": "liquid.icoTabulated.rho",
+    "n": 16,
+    "npz": "INCOMP_AS55.models.npz"
+   },
+   "rms_rel_err": 1.11652318e-05
+  },
+  "liquid.icoTabulatedTransport": {
+   "T_range": [218.15, 303.15],
+   "category": "transport",
+   "kappa": {
+    "key": "liquid.icoTabulatedTransport.kappa",
+    "n": 16,
+    "npz": "INCOMP_AS55.models.npz"
+   },
+   "max_rel_err": 0.000697549811,
+   "meets_tolerance": true,
+   "mu": {
+    "key": "liquid.icoTabulatedTransport.mu",
+    "n": 256,
+    "npz": "INCOMP_AS55.models.npz"
+   },
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.000104608598
+  },
+  "liquid.logPolynomial": {
+   "T_range": [218.15, 303.15],
+   "category": "transport",
+   "kappaLogCoeffs": [11.2425142, -4.91493643, 0.491756161, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "kappa_max_rel_err": 0.000314115032,
+   "kappa_order": 2,
+   "max_rel_err": 0.00437996098,
+   "meets_tolerance": true,
+   "muLogCoeffs": [-153904.691, 114430.02, -31836.7252, 3929.22372, -181.547904, 0.0, 0.0, 0.0],
+   "mu_max_rel_err": 0.00437996098,
+   "mu_order": 4,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.00211987958
+  },
+  "liquid.polynomial": {
+   "T_range": [218.15, 303.15],
+   "category": "transport",
+   "kappaCoeffs": [0.340246551, -0.000311485356, 2.2869986e-06, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "kappa_max_rel_err": 2.96164925e-07,
+   "kappa_order": 2,
+   "max_rel_err": 0.131017863,
+   "meets_tolerance": false,
+   "muCoeffs": [3753.95636, -81.7509423, 0.741409025, -0.00358393903, 9.73864182e-06, -1.41034858e-08, 8.50389798e-12, 0.0],
+   "mu_max_rel_err": 0.131017863,
+   "mu_order": 6,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.0475922803
+  },
+  "liquid.rPolynomial": {
+   "C": [0.000728390406, 2.64368965e-07, 0.0, 0.0, 0.0],
+   "T_range": [218.15, 303.15],
+   "category": "eos",
+   "max_rel_err": 0.002416715,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.000901451315
+  },
+  "liquid.rhoConst": {
+   "T_range": [218.15, 303.15],
+   "category": "eos",
+   "max_rel_err": 0.0136380066,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rho": 1251.78849,
+   "rms_rel_err": 0.00842375422
+  }
+ },
+ "name": "AS55",
+ "notes": "CoolProp INCOMP fluid 'AS55'. Properties are pressure-independent (incompressible correlations in T); the grid pressure only gates liquid-phase validity. CoolProp does not expose a per-fluid literature reference string through its API (get_fluid_param_string has no reference key for INCOMP), so references are null; see CoolProp docs 'Incompressible Fluids' (Melinder 2010 for most solutions, Skovrup for others). molWeight and CAS are not provided by CoolProp for INCOMP fluids and are null.",
+ "quality": {
+  "by_property": {
+   "eos": {
+    "basis": "N",
+    "evidence": ["04: CoolProp INCOMP fit of tabulated / datasheet values (Skovrup-2013,Aspen-Petroleum-2001)", "04: grade basis: sources: Skovrup-2013=estimated, Aspen-Petroleum-2001=low", "04: fit quality vs source data not stated numerically (CoolProp per-fluid fit-report PDF shows plots only)"],
+    "grade": "estimated",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": ["04: CoolProp INCOMP fit of tabulated / datasheet values (Skovrup-2013,Aspen-Petroleum-2001)", "04: grade basis: sources: Skovrup-2013=estimated, Aspen-Petroleum-2001=low", "04: fit quality vs source data not stated numerically (CoolProp per-fluid fit-report PDF shows plots only)"],
+    "grade": "estimated",
+    "stated_uncertainty": null
+   },
+   "mu": {
+    "basis": "N",
+    "evidence": ["04: CoolProp INCOMP fit of tabulated / datasheet values (Skovrup-2013,Aspen-Petroleum-2001)", "04: grade basis: sources: Skovrup-2013=estimated, Aspen-Petroleum-2001=low", "04: fit quality vs source data not stated numerically (CoolProp per-fluid fit-report PDF shows plots only)"],
+    "grade": "estimated",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "estimated",
+  "version": 1
+ },
+ "references": {
+  "conductivity": null,
+  "cp0": null,
+  "data": "Skovrup-2013,Aspen-Petroleum-2001",
+  "eos": null,
+  "melting_line": null,
+  "surface_tension": null,
+  "viscosity": null
+ },
+ "sanitize": {
+  "fraction_masked": 0.0,
+  "masked_points": {},
+  "nan_fraction_by_field": {
+   "cp": 0.0,
+   "h": 0.0,
+   "kappa": 0.0,
+   "mu": 0.0,
+   "psat": 1.0,
+   "rho": 0.0,
+   "s": 0.0
+  },
+  "nan_fraction_note": "computed from the current grid npz (NaN = masked, CoolProp failure, or structural NaN such as T < Tfreeze); the pass-1 masked counts were overwritten by the second sanitize pass and are not recoverable: D:/FoamFlow_MatLib/logs/sanitize_stats.json holds the pass-2 zeros only",
+  "reeval_checked": 0,
+  "reeval_failed": 0,
+  "rules": "rho,cp,cv>0; cp>=cv; mu,kappa,a>0; sat hV>hL, rhoV<rhoL; mixtures re-evaluated with a fresh AbstractState (rel tol 1e-3)",
+  "version": 1
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "backend": "INCOMP",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_incomp.py",
+  "tool": "CoolProp",
+  "version": "8.0.0"
+ },
+ "status": "ok"
+}

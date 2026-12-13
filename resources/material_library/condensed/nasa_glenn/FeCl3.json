@@ -1,0 +1,244 @@
+{
+ "aliases": ["FeCL3"],
+ "category": "condensed/pure",
+ "constants": {
+  "elements": {
+   "Cl": 3,
+   "Fe": 1
+  },
+  "molWeight": 162.204,
+  "rho": null,
+  "rho_note": "not in thermo.inp; deliberately absent (no estimate)"
+ },
+ "formula": "FeCl3",
+ "id": "FeCl3",
+ "models": {
+  "liquid.hIcoTabulated": {
+   "Cp": {
+    "key": "liquid.hIcoTabulated.Cp",
+    "n": 33,
+    "npz": "FeCl3.models.npz"
+   },
+   "T_range": [577.0, 6000.0],
+   "category": "thermo",
+   "h_max_abs_err": 0.0163275285,
+   "hf": -2239569.56,
+   "max_rel_err": 7.29361932e-09,
+   "meets_tolerance": true,
+   "n_nodes": 33,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "L",
+   "precompiled": true,
+   "ramp_K": null,
+   "rms_rel_err": 7.29361932e-09,
+   "sf": 1262.76225,
+   "uniform_nodes": false,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "liquid.hPolynomial": {
+   "CpCoeffs": [825.429706, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [577.0, 6000.0],
+   "T_range_nasa9": [577.0, 6000.0],
+   "category": "thermo",
+   "h_max_abs_err": 5.52446581e-05,
+   "hf": -2239569.57,
+   "max_rel_err": 2.4678136e-11,
+   "meets_tolerance": true,
+   "order": 0,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "L",
+   "precompiled": false,
+   "range_limited": false,
+   "rms_rel_err": 2.4678136e-11,
+   "sf": 1262.76373,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid.eIcoTabulated": {
+   "Cp": {
+    "key": "solid.eIcoTabulated.Cp",
+    "n": 33,
+    "npz": "FeCl3.models.npz"
+   },
+   "T_range": [298.15, 577.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); table holds Cv(=Cp) for eIcoTabulated; rho absent",
+   "h_max_abs_err": 0.195241046,
+   "hf": -2461328.01,
+   "max_rel_err": 1.3032924e-05,
+   "meets_tolerance": true,
+   "n_nodes": 33,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "cr",
+   "precompiled": true,
+   "ramp_K": null,
+   "rms_rel_err": 2.76419853e-06,
+   "sf": 911.326623,
+   "uniform_nodes": false,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid.ePolynomial": {
+   "CvCoeffs": [449.767103, 0.498508527, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [298.15, 577.0],
+   "T_range_nasa9": [298.15, 577.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); e = h, the p/rho term (~1e2 J/kg at 1 bar) is neglected, rho is absent",
+   "h_max_abs_err": 13.3476793,
+   "hf": -2461326.4,
+   "max_rel_err": 0.00122929153,
+   "meets_tolerance": true,
+   "order": 1,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "cr",
+   "precompiled": false,
+   "range_limited": false,
+   "rms_rel_err": 0.000324210791,
+   "sf": 911.322841,
+   "unit_note": "J/kg, J/kg/K"
+  }
+ },
+ "name": "FeCl3",
+ "nasa9": {
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2; R=8.314510 J/mol/K (value used for the fit)",
+  "phase_order": ["cr", "L"],
+  "phases": {
+   "L": {
+    "T_range_full": [577.0, 6000.0],
+    "file_line": 12234,
+    "header": "FeCL3(L) Pankratz,1984 p228. Stuve,1980.",
+    "hf_ref_J_per_mol": -399237.28,
+    "ranges": [
+     {
+      "H298_minus_H0_J_per_mol": 19440.538,
+      "T_range": [577.0, 6000.0],
+      "a": [0.0, 0.0, 16.1029333, 0.0, 0.0, 0.0, 0.0],
+      "b": [-48491.8354, -67.1133358],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     }
+    ],
+    "ref_code": "g12/00"
+   },
+   "cr": {
+    "T_range_full": [298.15, 577.0],
+    "file_line": 12226,
+    "header": "FeCL3(cr) Pankratz,1984 p228. Stuve,1980.",
+    "hf_ref_J_per_mol": -399237.28,
+    "ranges": [
+     {
+      "H298_minus_H0_J_per_mol": 19440.538,
+      "T_range": [298.15, 577.0],
+      "a": [-137317.046, 1246.88819, 4.49984252, 0.0163223484, -3.87166551e-06, 0.0, 0.0],
+      "b": [-57614.6624, -9.14435309],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     }
+    ],
+    "ref_code": "g12/00"
+   }
+  }
+ },
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "good",
+   "note": "temperature where the last solid NASA-9 range ends and the liquid range begins (cr -> L); T grid of thermo.inp has 1e-3 K resolution",
+   "origin": "nasa_glenn",
+   "source": ["McBride-NASA-TP-2002-211556", "Pankratz-1984"],
+   "unit": "K",
+   "value": 577.0
+  },
+  "T_solidus": null,
+  "cautions": ["Density is not in thermo.inp: rho is absent from this entry (not estimated).", "Melting at p_ref = 101325 Pa is assumed: thermo.inp is a 1-bar standard-state dataset."],
+  "cross_checks": [],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "good",
+   "method": "H_L(Tm) - H_solid(Tm) from NASA-9",
+   "molar": 43095.1997,
+   "molar_unit": "J/mol",
+   "origin": "nasa_glenn",
+   "source": ["McBride-NASA-TP-2002-211556", "Pankratz-1984"],
+   "unit": "J/kg",
+   "value": 265685.185
+  },
+  "liquid": {
+   "T_range": [577.0, 6000.0],
+   "model_ref": "liquid.hPolynomial",
+   "phase_label": "L"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "nasa_glenn",
+   "latent_heat_fusion": "nasa_glenn"
+  },
+  "solid": {
+   "T_range": [298.15, 577.0],
+   "model_ref": "solid.ePolynomial",
+   "phase_label": "cr",
+   "phases": [
+    {
+     "T_range": [298.15, 577.0],
+     "model_ref": "solid.ePolynomial",
+     "phase_label": "cr"
+    }
+   ]
+  },
+  "solid_transitions": [],
+  "version": 1
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["NASA Glenn thermo.inp (McBride/Gordon evaluated NASA-9 fits)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["NASA Glenn thermo.inp (McBride/Gordon evaluated NASA-9 fits)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "thermo_cp_h": {
+    "basis": "N",
+    "evidence": ["NASA Glenn NASA-9 evaluation; models meet 0.5 % Cp error after conversion (06)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["Density is not in thermo.inp: rho is absent from this entry (not estimated).", "Melting at p_ref = 101325 Pa is assumed: thermo.inp is a 1-bar standard-state dataset."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "compilations_cited": ["Pankratz,1984", "Stuve,1980"],
+  "data": ["McBride-NASA-TP-2002-211556", "Pankratz-1984"],
+  "note": "Cited compilations without a verified bibliographic entry are kept only as the verbatim thermo.inp comment text.",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_codes": {
+   "L": "g12/00",
+   "cr": "g12/00"
+  },
+  "species": {
+   "L": "Pankratz,1984 p228. Stuve,1980.",
+   "cr": "Pankratz,1984 p228. Stuve,1980."
+  }
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021'",
+  "file_line": 12226,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_condensed.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

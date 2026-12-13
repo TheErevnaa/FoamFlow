@@ -1,0 +1,171 @@
+# R6 Setup Mutation Allowlist
+# Every raw CoreDB mutator call in foamflow/view/ must be listed here
+# or migrated to a typed domain helper API.
+#
+# Categories:
+#   - temporary_bulk_editor: File has many raw mutators, planned for helper migration
+#   - legacy_dialog: Small number of mutators, low priority for migration
+#   - facade_bypass: Should use facade instead of direct mutation
+#
+# Mutator patterns scanned:
+#   db.setValue, db.setAttribute, db.addElement, db.addElementFromString,
+#   db.removeElement, db.replaceElement, db.clearElement
+
+allowlist:
+  # ── Materials Domain ──
+  - file: foamflow/view/setup/materials/material_dialog.py
+    mutator_count: 47
+    category: temporary_bulk_editor
+    owning_domain: Materials
+    reason: "Material properties are schema-deep; MaterialDB helpers incomplete"
+    removal_target: future
+
+  - file: foamflow/view/setup/materials/mixture_dialog.py
+    mutator_count: 5
+    category: legacy_dialog
+    owning_domain: Materials
+    reason: "Mixture material properties"
+    removal_target: future
+
+  # ── Boundary Conditions Domain ──
+  - file: foamflow/view/setup/boundary_conditions/wall_dialog.py
+    mutator_count: 29
+    category: temporary_bulk_editor
+    owning_domain: Boundary Conditions
+    reason: "BoundaryDB has no setters; wall dialog is the most complex BC"
+    removal_target: M3
+
+  - file: foamflow/view/setup/boundary_conditions/interface_dialog.py
+    mutator_count: 13
+    category: temporary_bulk_editor
+    owning_domain: Boundary Conditions
+    reason: "Interface configuration mutations"
+    removal_target: M3
+
+  - file: foamflow/view/setup/boundary_conditions/coupled_boundary_condition_dialog.py
+    mutator_count: 4
+    category: legacy_dialog
+    owning_domain: Boundary Conditions
+    reason: "Coupled boundary pair assignment"
+    removal_target: future
+
+  - file: foamflow/view/setup/boundary_conditions/wall_layers_widget.py
+    mutator_count: 4
+    category: legacy_dialog
+    owning_domain: Boundary Conditions
+    reason: "Wall layer mesh settings"
+    removal_target: future
+
+  - file: foamflow/view/setup/boundary_conditions/porous_jump_dialog.py
+    mutator_count: 3
+    category: legacy_dialog
+    owning_domain: Boundary Conditions
+    reason: "Porous jump BC parameters"
+    removal_target: future
+
+  - file: foamflow/view/setup/boundary_conditions/thermo_coupled_wall_dialog.py
+    mutator_count: 3
+    category: legacy_dialog
+    owning_domain: Boundary Conditions
+    reason: "Thermo-coupled wall BC parameters"
+    removal_target: future
+
+  - file: foamflow/view/setup/boundary_conditions/exhaust_fan_dialog.py
+    mutator_count: 2
+    category: legacy_dialog
+    owning_domain: Boundary Conditions
+    reason: "Exhaust fan BC parameters"
+    removal_target: future
+
+  - file: foamflow/view/setup/boundary_conditions/fan_dialog.py
+    mutator_count: 1
+    category: legacy_dialog
+    owning_domain: Boundary Conditions
+    reason: "Fan BC parameters"
+    removal_target: future
+
+  # ── Models Domain ──
+  - file: foamflow/view/setup/models/turbulence_dialog.py
+    mutator_count: 25
+    category: temporary_bulk_editor
+    owning_domain: Models
+    reason: "Turbulence model selection and parameter setting"
+    removal_target: future
+
+  - file: foamflow/view/setup/models/species_combustion_dialog.py
+    mutator_count: 12
+    category: temporary_bulk_editor
+    owning_domain: Models
+    reason: "Species transport and combustion configuration"
+    removal_target: future
+
+  - file: foamflow/view/setup/models/user_defined_scalars_dialog.py
+    mutator_count: 6
+    category: legacy_dialog
+    owning_domain: Models
+    reason: "User-defined scalar transport equations"
+    removal_target: future
+
+  - file: foamflow/view/setup/models/radiation_dialog.py
+    mutator_count: 3
+    category: legacy_dialog
+    owning_domain: Models
+    reason: "Radiation model settings"
+    removal_target: future
+
+  - file: foamflow/view/setup/models/solver_type_dialog.py
+    mutator_count: 3
+    category: facade_bypass
+    owning_domain: Models
+    reason: "Solver type selection — template for migration"
+    removal_target: done
+
+  - file: foamflow/view/setup/models/structural_dialog.py
+    mutator_count: 3
+    category: legacy_dialog
+    owning_domain: Models
+    reason: "Structural mechanics settings"
+    removal_target: future
+
+  - file: foamflow/view/setup/models/euler_pair_dialog.py
+    mutator_count: 2
+    category: legacy_dialog
+    owning_domain: Models
+    reason: "Euler phase pair configuration"
+    removal_target: future
+
+  # ── Cell Zone Conditions Domain ──
+  - file: foamflow/view/setup/cell_zone_conditions/cell_zone_condition_dialog.py
+    mutator_count: 8
+    category: temporary_bulk_editor
+    owning_domain: Cell Zone Conditions
+    reason: "Cell zone condition parameters (MRF, porous media, etc.)"
+    removal_target: future
+
+  # The two cavitation widgets that used to be allowlisted here are gone: they
+  # were a second selector writing the same massTransfer/cavitation/model as the
+  # Multiphase dialog, so whichever was edited last silently won. Cavitation is
+  # now authored only where the from/to phase pair can be named.
+
+  - file: foamflow/view/setup/cell_zone_conditions/materials_widget.py
+    mutator_count: 2
+    category: legacy_dialog
+    owning_domain: Cell Zone Conditions
+    reason: "Cell zone material assignment"
+    removal_target: future
+
+  # ── Solution Domain ──
+  - file: foamflow/view/solution/run_conditions/run_conditions_page.py
+    mutator_count: 15
+    category: temporary_bulk_editor
+    owning_domain: Solution
+    reason: "Run conditions page (parallel settings, etc.)"
+    removal_target: future
+
+  # ── Widgets ──
+  - file: foamflow/view/widgets/volume_fraction_widget.py
+    mutator_count: 2
+    category: legacy_dialog
+    owning_domain: Widgets
+    reason: "Volume fraction input widget used across dialogs"
+    removal_target: future

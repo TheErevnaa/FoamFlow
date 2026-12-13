@@ -1,0 +1,611 @@
+# Config Exposure Triage Decisions
+# Date: 2026-06-10  (v2 — updated for Plan v3, Batches 0–3)
+# Purpose: Classify all 828 config field inventory rows
+#          into their correct exposure mode with implementation status.
+#
+# Exposure modes:
+#   explicit_widget       - Field is exposed via a GUI widget/dialog
+#   generated_default     - Field is written by a backend writer with defaults
+#   service_default       - Field is set by a service layer (not directly by user)
+#   hidden_advanced       - Field exists in schema but intentionally hidden /
+#                           exposed only in a collapsed Advanced group
+#   manifest_validated    - Validated via wildcard manifest without direct widget
+#
+# Implementation status:
+#   implemented  - The widget/writer/service is already in place
+#   deferred     - Planned for future milestone
+#   not_needed   - No implementation required (internal/structural field)
+#
+# Rules are matched per row:
+#   specific (xpath_contains) rules first, then feature_group catch-all.
+#   Generator fails on rules that match zero rows (--strict).
+#
+# This file is consumed by tools/build_config_field_inventory_v2.py.
+
+triage_rules:
+  # ═══════════════════════════════════════════════════════════════════════
+  # Numerics: Linear Solvers (126 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Numerics: Linear Solvers"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: LinearSolversDialog
+    backend_consumer: foamflow/openfoam/system/fv_solution.py
+    triage_reason: >
+      LinearSolversDialog exposes all solver parameters via physics-category
+      groups. Each group has solver type, preconditioner, smoother, tolerance,
+      relTol, minIter, maxIter, and GAMG sub-settings.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Numerics: Core (64 rows)  — Batch 1
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Numerics: Core"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: NumericalConditionsPage
+    backend_consumer: foamflow/openfoam/system/fv_solution.py
+    triage_reason: >
+      NumericalConditionsPage exposes pressure-velocity coupling, discretization
+      schemes, under-relaxation factors, iteration controls, convergence criteria,
+      limits, equation on/off toggles, and collateral fields via four tabs.
+      Advanced tab content is via AdvancedDialog.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Numerics: Multiphase (5 rows)  — Batch 1
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Numerics: Multiphase"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: NumericalConditionsPage
+    backend_consumer: foamflow/openfoam/system/fv_solution.py
+    triage_reason: >
+      Multiphase numerics (MULES iterations, phase interface compression, VOF
+      correctors) exposed in the Controls tab Multiphase group; gated on
+      multiphase model being enabled.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Dynamic Mesh (96 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/motionType"
+    exposure_mode: service_default
+    implementation_status: implemented
+    widget_or_dialog: DynamicMeshPage
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Motion type is set by DynamicMeshService based on motion profile
+      selection in DynamicMeshPage.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/advancedOptions"
+    exposure_mode: hidden_advanced
+    implementation_status: not_needed
+    widget_or_dialog: n/a
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Wildcard container for raw advanced options; not individually exposed.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/regionMotions"
+    exposure_mode: service_default
+    implementation_status: implemented
+    widget_or_dialog: DynamicMeshPage
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Per-region motion container managed by DynamicMeshPage region selector.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/movingBoundary"
+    exposure_mode: hidden_advanced
+    implementation_status: implemented
+    widget_or_dialog: RigidBodyMotionDialog
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Moving boundary rigid body motion properties (mass, CoG, CoR, axis,
+      orientation tensors, constraint orientation, acceleration factors,
+      restraints, solver) exposed in RigidBodyMotionDialog. The 52 sub-fields
+      are user-editable as Advanced parameters inside the dialog. B3 Plan v3.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/movingCellZone"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: MotionDefinitionDialog
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Moving cell zone motion definitions exposed via MotionDefinitionDialog
+      in DynamicMeshPage list editor.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/rigidBodyDynamics"
+    exposure_mode: hidden_advanced
+    implementation_status: implemented
+    widget_or_dialog: BodyDialog
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Rigid body dynamics (per-body mass, CoG, inertia, joints, restraints,
+      solver) exposed in BodyDialog list editor on DynamicMeshPage.
+      Acceleration relaxation/damping global factors on the page itself.
+      B3 Plan v3.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/moverType"
+    exposure_mode: service_default
+    implementation_status: implemented
+    widget_or_dialog: DynamicMeshPage
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Explicit or derived mover type selection for dynamic mesh.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/motionSolverFlavor"
+    exposure_mode: service_default
+    implementation_status: implemented
+    widget_or_dialog: DynamicMeshPage
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Explicit or derived motion solver flavor.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/multiValveEngine"
+    exposure_mode: manifest_validated
+    implementation_status: implemented
+    widget_or_dialog: DynamicMeshPage
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Multi-valve engine components validated via wildcard manifest.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/topoChanger"
+    exposure_mode: manifest_validated
+    implementation_status: implemented
+    widget_or_dialog: DynamicMeshPage
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Topology changer properties validated via wildcard manifest.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/zonesGenerator"
+    exposure_mode: manifest_validated
+    implementation_status: implemented
+    widget_or_dialog: DynamicMeshPage
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Cell/face zone generator properties validated via wildcard manifest.
+
+  - feature_group: "Dynamic Mesh"
+    xpath_contains: "dynamicMesh/meshSequence"
+    exposure_mode: manifest_validated
+    implementation_status: implemented
+    widget_or_dialog: DynamicMeshPage
+    backend_consumer: foamflow/openfoam/system/dynamic_mesh_dict.py
+    triage_reason: >
+      Mesh sequence assets validated via wildcard manifest.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Surface Film (60 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Surface Film"
+    exposure_mode: hidden_advanced
+    implementation_status: implemented
+    widget_or_dialog: FilmDialog
+    backend_consumer: foamflow/openfoam/constant/surface_film_properties.py
+    triage_reason: >
+      All 60 film xpaths are managed by FilmDialog via ModelsDB API, which reads
+      and writes directly to CoreDB. Fields cover enabled/disabled, solver module,
+      coupling mode, region names, initial fields, material properties, thermal
+      settings, interactions (cloud/VoF transfer), numerics (PIMPLE controls,
+      schemes, solvers), and expert overrides. Exposed as Advanced in the dialog.
+      Batch 4 Plan v3.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Materials (78 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Materials"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: MaterialDialog
+    backend_consumer: foamflow/openfoam/constant/transport_properties.py
+    triage_reason: >
+      Material properties dialog exposes all material xpath nodes — density,
+      viscosity, specific heat, thermal conductivity, molecular weight, etc.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Reference Values (8 rows)  — Batch 6
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Reference Values"
+    xpath_contains: "referenceValues/referencePressureLocation"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: NumericalConditionsPage
+    backend_consumer: foamflow/openfoam/constant/operating_conditions.py
+    triage_reason: >
+      Reference pressure location (x/y/z) exposed on the Numerical Conditions
+      page (referencePressureLocationX/Y/Z); OperatingConditionsDialog was deleted.
+
+  - feature_group: "Reference Values"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: ReferenceValuesPage
+    backend_consumer: foamflow/openfoam/constant/operating_conditions.py
+    triage_reason: >
+      Reference values (area, density, length, velocity, pressure) exposed on
+      ReferenceValuesPage.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Results: Graphics (44 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Results: Graphics"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: GraphicsPanel
+    backend_consumer: foamflow/base/graphic/graphic.py
+    triage_reason: >
+      Batch 8 complete. All 44 graphic xpaths are loaded and saved via
+      Graphic.fromElement()/toElement() in foamflow/base/graphic/graphic.py
+      (persisted through GraphicsDB). GraphicDialog exposes every field
+      including vectorNumMax (B8-04 wired). Corpus scan extended to
+      foamflow/base/**/*.py so leaf probes resolve to verified_implemented.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Results: Scaffolds (61 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Results: Scaffolds"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: ScaffoldsPanel
+    backend_consumer: foamflow/base/scaffold/
+    triage_reason: >
+      Batch 8 complete. All 61 scaffold xpaths are loaded and saved via
+      per-type fromElement()/toElement() in foamflow/base/scaffold/*.py
+      (PlaneScaffold, DiskScaffold, LineScaffold, SphereScaffold,
+      Parallelogram, BoundaryScaffold, IsoSurface). Each scaffold dialog
+      wires its fields through the object model. Corpus scan extended to
+      foamflow/base/**/*.py.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Results: Reports (1 row)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Results: Reports"
+    exposure_mode: manifest_validated
+    implementation_status: implemented
+    widget_or_dialog: ResultsWorkspacePage
+    backend_consumer: foamflow/openfoam/system/function_objects.py
+    triage_reason: >
+      Reports manifest container; report definitions managed by ResultsWorkspacePage (Reports branch; legacy ReportsPage removed gfx W3-C)
+      editor and written via function objects manifest.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Radiation (46 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Radiation"
+    xpath_contains: "models/radiationModels/model"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: RadiationDialog
+    backend_consumer: foamflow/openfoam/constant/radiation_properties.py
+    triage_reason: >
+      Radiation model selection (P1, fvDOM, viewFactor, none) exposed in
+      RadiationDialog.
+
+  - feature_group: "Radiation"
+    exposure_mode: generated_default
+    implementation_status: implemented
+    widget_or_dialog: n/a
+    backend_consumer: foamflow/openfoam/constant/radiation_properties.py
+    triage_reason: >
+      Radiation sub-parameters (absorption model coefficients, solver settings)
+      written by radiation_properties.py with model-appropriate defaults.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Phase Interactions (24 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Phase Interactions"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: EulerPairDialog
+    backend_consumer: foamflow/openfoam/constant/phase_properties.py
+    triage_reason: >
+      Phase interaction parameters (drag, virtual mass, heat transfer models)
+      exposed via Euler pair dialog and cell zone condition dialogs.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Multiphase Model (5 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Multiphase Model"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: MultiphaseDialog
+    backend_consumer: foamflow/openfoam/constant/phase_properties.py
+    triage_reason: >
+      Multiphase model selection (VoF, Euler, DriftFlux, etc.), population
+      balance, solver family/module exposed via MultiphaseDialog.
+      FF-0107 2026-09-18: `formulation` was listed here and it was not
+      exposed in the sense this file means -- the combo wrote a leaf no
+      writer read, and the named backend_consumer never looked at it. The
+      control it appeared to be is the mulesSemiImplicit radio pair on
+      Solution > Numerical Conditions, which is a different feature_group.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Energy (1 row)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Energy"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: EnergyDialog
+    backend_consumer: foamflow/openfoam/constant/thermo_physical_properties.py
+    triage_reason: >
+      Energy model on/off exposed via EnergyDialog.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Expressions (1 row)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Expressions"
+    exposure_mode: manifest_validated
+    implementation_status: implemented
+    widget_or_dialog: ExpressionsPage
+    backend_consumer: foamflow/openfoam/system/function_objects.py
+    triage_reason: >
+      Named expressions manifest container; managed by ExpressionsPage editor.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # General (25 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "General"
+    xpath_contains: "general/solverType"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: SolverTypeDialog
+    backend_consumer: foamflow/openfoam/system/control_dict.py
+    triage_reason: Solver type selection dialog.
+
+  # Re-triaged 2026-06-29 (Plan G0): these rows are edited directly in
+  # GeneralPage and proven by GUI -> CoreDB round-trip tests; reclassify
+  # from service_default to explicit_widget so the inventory stops
+  # overcounting existing widgets as service defaults.
+  - feature_group: "General"
+    xpath_contains: "general/timeTransient"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: GeneralPage
+    backend_consumer: foamflow/openfoam/system/control_dict.py
+    triage_reason: >
+      Steady/transient radio buttons are saved by GeneralPage.save() and loaded
+      by GeneralPage._load(). Proven by test_general_page_exposure round-trip.
+
+  - feature_group: "General"
+    xpath_contains: "general/operatingConditions/gravity"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: GeneralPage
+    backend_consumer: foamflow/openfoam/constant/g.py
+    triage_reason: >
+      Gravity direction x/y/z are edited via GeneralPage gravity line edits with
+      live numeric validators and saved by GeneralPage.save(). Proven by
+      test_general_page_exposure round-trip.
+
+  - feature_group: "General"
+    xpath_contains: "general/operatingConditions/pressure"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: GeneralPage
+    backend_consumer: foamflow/openfoam/constant/thermophysical_properties.py
+    triage_reason: >
+      Operating pressure is edited via the GeneralPage operatingPressure line edit
+      and saved by GeneralPage.save(). Proven by test_general_page_exposure
+      round-trip.
+
+  # Plan G3: the 17 ABL fields are now a first-class no-code workflow via the
+  # AblSettingsDialog opened from GeneralPage, writing to the shared
+  # /general/atmosphericBoundaryLayer branch that ABL inlet generation reads.
+  - feature_group: "General"
+    xpath_contains: "general/atmosphericBoundaryLayer"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: AblSettingsDialog
+    backend_consumer: foamflow/openfoam/boundary_conditions/boundary_condition.py
+    triage_reason: >
+      Atmospheric Boundary Layer settings (flow direction, ground normal,
+      reference flow speed/height/roughness, minimum Z, and Pasquill stability)
+      are edited in AblSettingsDialog (opened from GeneralPage) and persisted to
+      the shared /general/atmosphericBoundaryLayer branch. Proven by
+      test_abl_settings_dialog round-trip.
+
+  - feature_group: "General"
+    exposure_mode: service_default
+    implementation_status: implemented
+    widget_or_dialog: n/a
+    backend_consumer: various
+    triage_reason: >
+      Remaining general settings (flow type, operating conditions, ABL
+      parameters, time format) are exposed via GeneralPage / RunConditionsPage
+      or set as service defaults.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Initialization (37 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Initialization"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: InitializationPage
+    backend_consumer: foamflow/openfoam/initial_conditions/*.py
+    triage_reason: >
+      InitializationPage exposes initial values for velocity, pressure,
+      turbulence, temperature, species, and patch init overrides.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Species Transport (16 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Species Transport"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: SpeciesCombustionDialog
+    backend_consumer: foamflow/openfoam/constant/thermo_physical_properties.py
+    triage_reason: >
+      Species transport configuration via species/combustion dialog.
+      Reaction mechanism, mixture model settings.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # DPM / Lagrangian (19 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "DPM / Lagrangian"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: DPMDialog
+    backend_consumer: foamflow/openfoam/constant/cloud_properties.py
+    triage_reason: >
+      DPM injection settings, particle models, cloud configuration via
+      DPMDialog and cloud properties writer.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Combustion: Premixed Xi (25 rows — canonical models/premixedXi tree)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Combustion: Premixed (Xi)"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: SpeciesCombustionDialog
+    backend_consumer: foamflow/openfoam/constant/combustion_properties_xi.py
+    triage_reason: >
+      Premixed Xi combustion (canonical /models/premixedXi tree) exposed via the
+      SpeciesCombustionDialog "Premixed Combustion (Xi)" workflow card and written
+      by CombustionPropertiesXi (XiFluid adapter). The legacy
+      /models/combustionModels/premixed subtree and CombustionDialog were retired.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Combustion (23 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Combustion"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: SpeciesCombustionDialog
+    backend_consumer: foamflow/openfoam/constant/combustion_properties.py
+    triage_reason: >
+      Combustion model selection and parameters (PaSR/EDC/zone combustion) via
+      SpeciesCombustionDialog, written by combustion_properties.py.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Chemistry (23 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  # Reaction-mechanism leaves (CHEMKIN import, inline reactions, mode/target)
+  # remain file/import-driven; not individually exposed as no-code widgets yet.
+  - feature_group: "Chemistry"
+    xpath_contains: "chemistry/reactionMechanism"
+    exposure_mode: generated_default
+    implementation_status: implemented
+    widget_or_dialog: SpeciesCombustionDialog
+    backend_consumer: foamflow/openfoam/constant/chemistry_properties.py
+    triage_reason: >
+      Reaction mechanism leaves (CHEMKIN file/thermo/transport targets, inline
+      reaction data, mode/targetFile/singleReactionEquation) are import/file-driven
+      via the External Data Files section; written by chemistry_properties.py /
+      ChemkinToFoam. Not exposed as individual no-code widgets.
+  # Base chemistry integrator controls ARE first-class dialog widgets.
+  - feature_group: "Chemistry"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: SpeciesCombustionDialog
+    backend_consumer: foamflow/openfoam/constant/chemistry_properties.py
+    triage_reason: >
+      Chemistry integrator controls (enabled, solver, method, initial/max chemical
+      time step, log, cpuLoad, jacobian) are exposed in the SpeciesCombustionDialog
+      "Chemistry Integration" group, persisted via SpeciesCombustionModelDB and
+      written by chemistry_properties.py. Validated by species_combustion_validator.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Structural (3 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Structural"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: StructuralDialog
+    backend_consumer: foamflow/openfoam/constant/structural_properties.py
+    triage_reason: >
+      Structural model settings exposed via StructuralDialog.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Turbulence (31 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Turbulence"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: TurbulenceDialog
+    backend_consumer: foamflow/openfoam/constant/turbulence_properties.py
+    triage_reason: >
+      Turbulence model selection and coefficients via TurbulenceDialog.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # User-Defined Scalars (7 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "User-Defined Scalars"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: UserDefinedScalarsDialog
+    backend_consumer: foamflow/openfoam/system/fv_schemes.py
+    triage_reason: >
+      User-defined scalar transport equation settings via UDS dialog.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Monitors (1 row)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Monitors"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: MonitorsPage
+    backend_consumer: foamflow/openfoam/system/control_dict.py
+    triage_reason: >
+      Monitor residuals/point/surface/volume settings exposed via MonitorsPage.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Run Calculation (19 rows)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Run Calculation"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: RunConditionsPage
+    backend_consumer: foamflow/openfoam/system/control_dict.py
+    triage_reason: >
+      Run calculation settings exposed via RunConditionsPage and
+      ProcessInformationPage.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Region/BC/CellZone Setup (3 rows)
+  #   ═══════════════════════════════════════════════════════════════════════
+  # (name, material, secondaryMaterials — set via region/wizard setup)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Region/BC/CellZone Setup"
+    exposure_mode: explicit_widget
+    implementation_status: implemented
+    widget_or_dialog: RegionSetup
+    backend_consumer: foamflow/coredb/region_db.py
+    triage_reason: >
+      Region identity fields (name, material, secondaryMaterials) are set
+      during project wizard region setup and via CellZoneConditionsPage
+      material assignment. Managed by RegionDB. Verified by presence of
+      material/secondaryMaterials reads in structural_dialog.py and region_db.py.
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Wired / re-triaged 2026-06-10 (final 22-field closure)
+  # ═══════════════════════════════════════════════════════════════════════
+  - feature_group: "Species Transport"
+    xpath_contains: "speciesCombustionWorkflow"
+    exposure_mode: service_default
+    implementation_status: implemented
+    widget_or_dialog: SpeciesCombustionDialog
+    backend_consumer: foamflow/services
+    triage_reason: >
+      Internal species/combustion workflow wizard state (workflowType,
+      selected model refs). Set by the workflow service when the user picks
+      models in SpeciesCombustionDialog; not a direct user-editable field.
+
+  - feature_group: "Turbulence"
+    xpath_contains: "turbulenceModels/simulationType"
+    exposure_mode: generated_default
+    implementation_status: implemented
+    widget_or_dialog: n/a
+    backend_consumer: foamflow/openfoam/constant/momentum_transport.py
+    triage_reason: >
+      simulationType (laminar/RAS/LES) is derived by the momentumTransport
+      writer from the selected turbulence model; exposing it as editable would
+      allow inconsistent states (e.g. RAS type with an LES model key). Accepted
+      parity, not pending work: TurbulenceDialog now shows it as a read-only
+      derived label (Plan T0), updated live from the selected model key.

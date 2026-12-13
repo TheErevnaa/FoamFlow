@@ -1,0 +1,669 @@
+backend: openfoam_foundation_v13
+version: "13"
+
+# ─── Cloud types (particle-based library only) ───────────────────────────────
+cloud_types:
+  kinematicParcel:
+    label: "Kinematic Parcel"
+    openfoam_class: "kinematicParcel"
+    required_fields: ["U", "d", "number"]
+    optional_fields: []
+    supported_models: ["drag", "lift", "virtualMass", "pressureGradient", "gravity", "turbulentDispersion", "brownianMotion"]
+  thermodynamicParcel:
+    label: "Thermodynamic Parcel"
+    openfoam_class: "thermodynamicParcel"
+    required_fields: ["U", "d", "number", "T"]
+    optional_fields: ["rho"]
+    supported_models: ["drag", "lift", "virtualMass", "pressureGradient", "gravity", "turbulentDispersion", "brownianMotion", "heatTransfer"]
+  reactingParcel:
+    label: "Reacting Parcel"
+    openfoam_class: "reactingParcel"
+    required_fields: ["U", "d", "number", "T", "mass"]
+    optional_fields: ["rho"]
+    supported_models: ["drag", "lift", "virtualMass", "pressureGradient", "gravity", "turbulentDispersion", "brownianMotion", "heatTransfer", "phaseChange"]
+  reactingMulticomponentParcel:
+    label: "Reacting Multicomponent Parcel"
+    openfoam_class: "reactingMulticomponentParcel"
+    required_fields: ["U", "d", "number", "T", "Y"]
+    optional_fields: ["rho"]
+    supported_models: ["drag", "lift", "virtualMass", "pressureGradient", "gravity", "turbulentDispersion", "brownianMotion", "heatTransfer", "phaseChange", "devolatilisation", "surfaceReaction"]
+  # FA-RP2-6: the spray parcel (OpenFOAM 13 parcelCloud sprayCloud,
+  # tutorials/multicomponentFluid/aachenBomb) reads breakupModel and
+  # atomisationModel.
+  sprayParcel:
+    label: "Spray Parcel"
+    openfoam_class: "sprayParcel"
+    required_fields: ["U", "d", "number", "T", "mass"]
+    optional_fields: ["rho"]
+    supported_models: ["drag", "lift", "virtualMass", "pressureGradient", "gravity", "turbulentDispersion", "brownianMotion", "heatTransfer", "phaseChange", "breakup", "atomisation"]
+
+# ─── Field metadata ───────────────────────────────────────────────────────────
+field_metadata:
+  U:
+    class: "vectorField"
+    dimensions: "[0 1 -1 0 0 0 0]"
+    default_initial: "(0 0 0)"
+  d:
+    class: "scalarField"
+    dimensions: "[0 1 0 0 0 0 0]"
+    default_initial: "1e-4"
+  number:
+    class: "scalarField"
+    dimensions: "[0 0 0 0 0 0 0]"
+    default_initial: "0"
+  T:
+    class: "scalarField"
+    dimensions: "[0 0 0 1 0 0 0]"
+    default_initial: "300"
+  rho:
+    class: "scalarField"
+    dimensions: "[1 -3 0 0 0 0 0]"
+    default_initial: "1000"
+  mass:
+    class: "scalarField"
+    dimensions: "[1 0 0 0 0 0 0]"
+    default_initial: "0"
+  Y:
+    class: "scalarField"
+    dimensions: "[0 0 0 0 0 0 0]"
+    default_initial: "0"
+
+# ─── Legacy sub-models (existing, kept for reference) ────────────────────────
+models:
+  drag:
+    - keyword: "sphereDrag"
+      label: "Sphere Drag"
+      status: "typed"
+      coefficients: {}
+    - keyword: "nonSphereDrag"
+      label: "Non-Sphere Drag"
+      status: "typed"
+      coefficients:
+        phi: { type: float, default: 0.9, description: "Shape factor (0-1)" }
+    - keyword: "distortedSphereDrag"
+      label: "Distorted Sphere Drag"
+      status: "typed"
+      # FA-RP2-2: registered for sprayCloud only (makeSprayParcelSubmodels.C:70).
+      cloud_types: ["sprayParcel"]
+      coefficients: {}
+    - keyword: "WenYuDrag"
+      label: "Wen-Yu Drag (dense)"
+      status: "typed"
+      coefficients: {}
+    - keyword: "ErgunWenYuDrag"
+      label: "Ergun-Wen-Yu Drag (dense)"
+      status: "typed"
+      coefficients: {}
+    - keyword: "PlessisMasliyahDrag"
+      label: "Du Plessis-Masliyah Drag (dense)"
+      status: "typed"
+      coefficients: {}
+    # T8-S10 (RX2-008 audit): TomiyamaDrag withdrawn. v13 registers no such
+    # parcel force: makeParcelForces.H:54-67 (sphereDrag, nonSphereDrag,
+    # SchillerNaumannDrag, WenYuDrag, ErgunWenYuDrag, PlessisMasliyahDrag, lifts,
+    # gravity, ...); distortedSphereDrag is spray only. Tomiyama drag exists in
+    # v13 only for multiphaseEuler phase pairs, not for parcels.
+    # GAP-V04-45: SchillerNaumannDragForce.H:67, registered for every parcel
+    # cloud by makeParcelForces.H:56; the constructor reads no coefficient.
+    - keyword: "SchillerNaumannDrag"
+      label: "Schiller-Naumann Drag"
+      status: "typed"
+      coefficients: {}
+  lift:
+    - keyword: "SaffmanMei"
+      label: "Saffman-Mei"
+      status: "typed"
+    - keyword: "Tomiyama"
+      label: "Tomiyama"
+      status: "typed"
+      coefficients:
+        sigma: { type: float, default: 0.072, description: "Surface tension [N/m]" }
+  turbulentDispersion:
+    - keyword: "stochasticDispersionRAS"
+      label: "Stochastic Dispersion (RAS)"
+      status: "typed"
+    - keyword: "gradientDispersionRAS"
+      label: "Gradient Dispersion (RAS)"
+      status: "typed"
+  heatTransfer:
+    - keyword: "RanzMarshall"
+      label: "Ranz-Marshall"
+      status: "typed"
+      coeffBlock: "RanzMarshallCoeffs"
+      coefficients:
+        birdCorrection: { type: bool, default: true, outputName: "BirdCorrection" }
+  devolatilisation:
+    - keyword: "constantRateDevolatilisation"
+      label: "Constant Rate"
+      status: "typed"
+      coeffBlock: "constantRateDevolatilisationCoeffs"
+      coefficients:
+        # A0 = devolatilisation rate constant; the writer builds volatileData
+        # ((specie A0) …) from the cloud's gas composition, so this has no
+        # outputName (it is not emitted as a scalar key).
+        volatileA0: { type: float, default: 12, description: "Devolatilisation rate constant A0 (per volatile gas specie)" }
+        residualCoeff: { type: float, default: 0.001, outputName: "residualCoeff", description: "Volatile residual coefficient (0-1)" }
+    # SMC-054: SingleKineticRateDevolatilisation.C:39-42 reads volatileData
+    # ((specie A1 E) ...) and residualCoeff with no default. A1 / E are applied
+    # to every gas specie of the cloud composition by the writer, as A0 is for
+    # constantRate (placeholder values: v13 has no default, no tutorial uses it).
+    - keyword: "singleKineticRateDevolatilisation"
+      label: "Single Kinetic Rate"
+      status: "typed"
+      coeffBlock: "singleKineticRateDevolatilisationCoeffs"
+      coefficients:
+        volatileA1: { type: float, default: "", required: true,    description: "Pre-exponential factor A1 (per volatile gas specie)" }
+        volatileE:  { type: float, default: "", required: true,   description: "Activation energy E (per volatile gas specie)" }
+        residualCoeff: { type: float, default: 0.001, outputName: "residualCoeff", description: "Volatile residual coefficient (0-1)" }
+    # T8-S10 (RX2-008): singleRate withdrawn. v13 registers only none,
+    # constantRateDevolatilisation and singleKineticRateDevolatilisation
+    # (makeReactingMultiphaseParcelDevolatilisationModels.H:40-44); any other
+    # name stops the solver (DevolatilisationModelNew.C:48).
+  surfaceReaction:
+    - keyword: "COxidationKineticDiffusionLimitedRate"
+      label: "C Oxidation Kinetic/Diffusion Limited"
+      status: "typed"
+      coeffBlock: "COxidationKineticDiffusionLimitedRateCoeffs"
+      coefficients:
+        Sb: { type: float, default: 1,        outputName: "Sb" }
+        C1: { type: float, default: 5.0E-12,  outputName: "C1" }
+        C2: { type: float, default: 0.002,    outputName: "C2" }
+        E:  { type: float, default: 7.9E+07,  outputName: "E" }
+    # Step E GAP-V07-8, GAP-V07-9: COxidationDiffusionLimitedRate.C:41-42 Sb and D
+    # are plain lookups with no v13 default (required, none written until entered).
+    - keyword: "COxidationDiffusionLimitedRate"
+      label: "C Oxidation Diffusion Limited"
+      status: "typed"
+      coeffBlock: "COxidationDiffusionLimitedRateCoeffs"
+      coefficients:
+        Sb: { type: float, default: "", required: true, outputName: "Sb", description: "Stoichiometry of the reaction (COxidationDiffusionLimitedRate.C:41)" }
+        D:  { type: float, default: "", required: true, outputName: "D",  description: "Diffusion constant (COxidationDiffusionLimitedRate.C:42)" }
+    # SMC-054 (no tutorial uses these; every coefficient is a plain lookup with
+    # no v13 default, so these coefficients are `required: true` (no default shown, none written) and must be supplied by
+    # the user's char data). COxidationHurtMitchell.C:39,65;
+    # COxidationMurphyShaddix.C:48-55; COxidationIntrinsicRate.C:41-48.
+    - keyword: "COxidationHurtMitchell"
+      label: "C Oxidation Hurt-Mitchell"
+      status: "typed"
+      coeffBlock: "COxidationHurtMitchellCoeffs"
+      coefficients:
+        Sb: { type: float, default: "", required: true, outputName: "Sb" }
+        heatOfReaction: { type: string, default: "", optional: true, outputName: "heatOfReaction", description: "Optional [J/kg]; blank = from the species enthalpies" }
+    - keyword: "COxidationMurphyShaddix"
+      label: "C Oxidation Murphy-Shaddix"
+      status: "typed"
+      coeffBlock: "COxidationMurphyShaddixCoeffs"
+      coefficients:
+        D0:   { type: float, default: "", required: true, outputName: "D0",   description: "Initial particle diameter [m]" }
+        rho0: { type: float, default: "", required: true,   outputName: "rho0", description: "Initial particle density [kg/m3]" }
+        T0:   { type: float, default: "", required: true,    outputName: "T0",   description: "Reference temperature [K]" }
+        Dn:   { type: float, default: "", required: true, outputName: "Dn",   description: "Diffusion coefficient" }
+        A:    { type: float, default: "", required: true, outputName: "A",    description: "Pre-exponential factor" }
+        E:    { type: float, default: "", required: true, outputName: "E",   description: "Activation energy" }
+        n:    { type: float, default: "", required: true,    outputName: "n",    description: "Reaction order" }
+        WVol: { type: float, default: "", required: true,    outputName: "WVol", description: "Volatile molecular weight" }
+    - keyword: "COxidationIntrinsicRate"
+      label: "C Oxidation Intrinsic Rate"
+      status: "typed"
+      coeffBlock: "COxidationIntrinsicRateCoeffs"
+      coefficients:
+        Sb:    { type: float, default: "", required: true,       outputName: "Sb" }
+        C1:    { type: float, default: "", required: true, outputName: "C1" }
+        rMean: { type: float, default: "", required: true,  outputName: "rMean", description: "Mean pore radius [m]" }
+        theta: { type: float, default: "", required: true,     outputName: "theta", description: "Porosity" }
+        Ai:    { type: float, default: "", required: true,  outputName: "Ai",    description: "Intrinsic pre-exponential factor" }
+        Ei:    { type: float, default: "", required: true, outputName: "Ei",    description: "Intrinsic activation energy" }
+        Ag:    { type: float, default: "", required: true,  outputName: "Ag",    description: "Specific surface area" }
+        tau:   { type: string, default: "", optional: true, outputName: "tau", description: "Optional tortuosity (default sqrt(2))" }
+  phaseChange:
+    - keyword: "liquidEvaporation"
+      label: "Liquid Evaporation"
+      status: "typed"
+      coeffBlock: "liquidEvaporationCoeffs"
+      coefficients:
+        # activeLiquids (the liquid species list) is derived from the cloud's
+        # liquid composition by the writer.
+        enthalpyTransfer: { type: string, default: "latentHeat", outputName: "enthalpyTransfer" }
+    - keyword: "liquidEvaporationBoil"
+      label: "Liquid Evaporation + Boiling"
+      status: "typed"
+      coeffBlock: "liquidEvaporationBoilCoeffs"
+      coefficients:
+        # activeLiquids derived from the cloud's liquid composition (as above).
+        enthalpyTransfer: { type: string, default: "latentHeat", outputName: "enthalpyTransfer" }
+
+  # GG-270: spray breakup / atomisation families (sprayCloud only; the writer
+  # emits <family>Model plus <keyword>Coeffs). v13 TypeNames: ReitzDiwakar.H:79,
+  # TAB.H:93, NoBreakup.H:53, NoAtomisation.H:53. Coefficients are hard lookups
+  # (ReitzDiwakar.C:45-48, ReitzKHRT.C:47-52, TAB.C SMDCalculationMethod
+  # method1|method2); defaults are the aachenBomb values. Models whose
+  # coefficients have no v13 default and no tutorial value stay hidden.
+  # Step E GAP-V07-10/11: every breakup model reads y0 / yDot0 from its own
+  # <Type>Coeffs (BreakupModel.C:73-74, lookupOrDefault 0); omitDefault keeps
+  # them out of the file at 0. GAP-V07-14/18: SMDCalculationMethod is a choice
+  # (TAB.C:47-58, LISAAtomisation.C:47-58).
+  breakup:
+    - keyword: "none"
+      label: "None"
+      status: "typed"
+    - keyword: "ReitzDiwakar"
+      label: "Reitz-Diwakar"
+      status: "typed"
+      coeffBlock: "ReitzDiwakarCoeffs"
+      coefficients:
+        solveOscillationEq: { type: string, default: "yes", outputName: "solveOscillationEq" }
+        Cbag:   { type: float, default: 6,     outputName: "Cbag" }
+        Cb:     { type: float, default: 0.785, outputName: "Cb" }
+        Cstrip: { type: float, default: 0.5,   outputName: "Cstrip" }
+        Cs:     { type: float, default: 10,    outputName: "Cs" }
+        y0:     { type: float, default: 0, omitDefault: true, outputName: "y0", description: "Initial distortion (BreakupModel.C:73, default 0)" }
+        yDot0:  { type: float, default: 0, omitDefault: true, outputName: "yDot0", description: "Initial distortion rate (BreakupModel.C:74, default 0)" }
+    - keyword: "ReitzKHRT"
+      label: "Reitz KH-RT"
+      status: "typed"
+      coeffBlock: "ReitzKHRTCoeffs"
+      coefficients:
+        solveOscillationEq: { type: string, default: "yes", outputName: "solveOscillationEq" }
+        B0:         { type: float, default: 0.61, outputName: "B0" }
+        B1:         { type: float, default: 40,   outputName: "B1" }
+        Ctau:       { type: float, default: 1,    outputName: "Ctau" }
+        CRT:        { type: float, default: 0.1,  outputName: "CRT" }
+        msLimit:    { type: float, default: 0.2,  outputName: "msLimit" }
+        WeberLimit: { type: float, default: 6,    outputName: "WeberLimit" }
+        y0:     { type: float, default: 0, omitDefault: true, outputName: "y0", description: "Initial distortion (BreakupModel.C:73, default 0)" }
+        yDot0:  { type: float, default: 0, omitDefault: true, outputName: "yDot0", description: "Initial distortion rate (BreakupModel.C:74, default 0)" }
+    - keyword: "TAB"
+      label: "TAB (Taylor Analogy Breakup)"
+      status: "typed"
+      coeffBlock: "TABCoeffs"
+      coefficients:
+        SMDCalculationMethod: { type: enum, values: ["method1", "method2"], default: "method2", outputName: "SMDCalculationMethod" }
+        y0:     { type: float, default: 0,  outputName: "y0" }
+        yDot0:  { type: float, default: 0,  outputName: "yDot0" }
+        Cmu:    { type: float, default: 10, outputName: "Cmu" }
+        Comega: { type: float, default: 8,  outputName: "Comega" }
+        WeCrit: { type: float, default: 12, outputName: "WeCrit" }
+    - keyword: "PilchErdman"
+      label: "Pilch-Erdman"
+      status: "typed"
+      coeffBlock: "PilchErdmanCoeffs"
+      coefficients:
+        # PilchErdman.C:43-44 hard lookups; PilchErdman.H documents the incompressible
+        # values B1 = 0.75*0.5, B2 = 3*0.0758 (compressible: 0.75, 3*0.116).
+        B1: { type: float, default: 0.375,  outputName: "B1" }
+        B2: { type: float, default: 0.2274, outputName: "B2" }
+        y0:     { type: float, default: 0, omitDefault: true, outputName: "y0", description: "Initial distortion (BreakupModel.C:73, default 0)" }
+        yDot0:  { type: float, default: 0, omitDefault: true, outputName: "yDot0", description: "Initial distortion rate (BreakupModel.C:74, default 0)" }
+    - keyword: "ETAB"
+      label: "ETAB (Enhanced TAB)"
+      status: "typed"
+      coeffBlock: "ETABCoeffs"
+      coefficients:
+        # ETAB.C:45-47 hard lookups, no v13 default and no tutorial value; the oscillation
+        # constants come from TABCoeffs (BreakupModel.C:79-85), written alongside.
+        k1: { type: float, default: "", required: true, outputName: "k1", description: "ETAB constant, no v13 default" }
+        k2: { type: float, default: "", required: true, outputName: "k2", description: "ETAB constant, no v13 default" }
+        WeTransition: { type: float, default: "", required: true, outputName: "WeTransition", description: "ETAB constant, no v13 default" }
+        y0:     { type: float, default: 0, omitDefault: true, outputName: "y0", description: "Initial distortion (BreakupModel.C:73, default 0)" }
+        yDot0:  { type: float, default: 0, omitDefault: true, outputName: "yDot0", description: "Initial distortion rate (BreakupModel.C:74, default 0)" }
+    - keyword: "SHF"
+      label: "SHF (Schmehl-Maier-Witting)"
+      status: "typed"
+      coeffBlock: "SHFCoeffs"
+      coefficients:
+        # SHF.C:38-66 hard scalar lookups (29: weCorrCoeff..Wecrit2, then CoeffD, OnExpD, WeExpD, mu, sigma, d32Coeff, cDmaxBM, cDmaxS, corePerc); v13 gives no default and no tutorial uses SHF.
+        weCorrCoeff: { type: float, default: "", required: true, outputName: "weCorrCoeff", description: "SHF constant, no v13 default" }
+        weBuCrit: { type: float, default: "", required: true, outputName: "weBuCrit", description: "SHF constant, no v13 default" }
+        weBuBag: { type: float, default: "", required: true, outputName: "weBuBag", description: "SHF constant, no v13 default" }
+        weBuMM: { type: float, default: "", required: true, outputName: "weBuMM", description: "SHF constant, no v13 default" }
+        ohnCoeffCrit: { type: float, default: "", required: true, outputName: "ohnCoeffCrit", description: "SHF constant, no v13 default" }
+        ohnCoeffBag: { type: float, default: "", required: true, outputName: "ohnCoeffBag", description: "SHF constant, no v13 default" }
+        ohnCoeffMM: { type: float, default: "", required: true, outputName: "ohnCoeffMM", description: "SHF constant, no v13 default" }
+        ohnExpCrit: { type: float, default: "", required: true, outputName: "ohnExpCrit", description: "SHF constant, no v13 default" }
+        ohnExpBag: { type: float, default: "", required: true, outputName: "ohnExpBag", description: "SHF constant, no v13 default" }
+        ohnExpMM: { type: float, default: "", required: true, outputName: "ohnExpMM", description: "SHF constant, no v13 default" }
+        Cinit: { type: float, default: "", required: true, outputName: "Cinit", description: "SHF constant, no v13 default" }
+        C1: { type: float, default: "", required: true, outputName: "C1", description: "SHF constant, no v13 default" }
+        C2: { type: float, default: "", required: true, outputName: "C2", description: "SHF constant, no v13 default" }
+        C3: { type: float, default: "", required: true, outputName: "C3", description: "SHF constant, no v13 default" }
+        Cexp1: { type: float, default: "", required: true, outputName: "Cexp1", description: "SHF constant, no v13 default" }
+        Cexp2: { type: float, default: "", required: true, outputName: "Cexp2", description: "SHF constant, no v13 default" }
+        Cexp3: { type: float, default: "", required: true, outputName: "Cexp3", description: "SHF constant, no v13 default" }
+        Weconst: { type: float, default: "", required: true, outputName: "Weconst", description: "SHF constant, no v13 default" }
+        Wecrit1: { type: float, default: "", required: true, outputName: "Wecrit1", description: "SHF constant, no v13 default" }
+        Wecrit2: { type: float, default: "", required: true, outputName: "Wecrit2", description: "SHF constant, no v13 default" }
+        CoeffD: { type: float, default: "", required: true, outputName: "CoeffD", description: "SHF constant, no v13 default" }
+        OnExpD: { type: float, default: "", required: true, outputName: "OnExpD", description: "SHF constant, no v13 default" }
+        WeExpD: { type: float, default: "", required: true, outputName: "WeExpD", description: "SHF constant, no v13 default" }
+        mu: { type: float, default: "", required: true, outputName: "mu", description: "SHF constant, no v13 default" }
+        sigma: { type: float, default: "", required: true, outputName: "sigma", description: "SHF constant, no v13 default" }
+        d32Coeff: { type: float, default: "", required: true, outputName: "d32Coeff", description: "SHF constant, no v13 default" }
+        cDmaxBM: { type: float, default: "", required: true, outputName: "cDmaxBM", description: "SHF constant, no v13 default" }
+        cDmaxS: { type: float, default: "", required: true, outputName: "cDmaxS", description: "SHF constant, no v13 default" }
+        corePerc: { type: float, default: "", required: true, outputName: "corePerc", description: "SHF constant, no v13 default" }
+        y0:     { type: float, default: 0, omitDefault: true, outputName: "y0", description: "Initial distortion (BreakupModel.C:73, default 0)" }
+        yDot0:  { type: float, default: 0, omitDefault: true, outputName: "yDot0", description: "Initial distortion rate (BreakupModel.C:74, default 0)" }
+  atomisation:
+    - keyword: "none"
+      label: "None"
+      status: "typed"
+    - keyword: "LISA"
+      label: "LISA (pressure swirl atomiser)"
+      status: "typed"
+      coeffBlock: "LISACoeffs"
+      coefficients:
+        # LISAAtomisation.C:38-42; SMDCalculationMethod method1|method2 (.C:47-58, unknown -> method2).
+        Cl: { type: float, default: "", required: true, outputName: "Cl", description: "LISA constant, no v13 default" }
+        cTau: { type: float, default: "", required: true, outputName: "cTau", description: "LISA constant, no v13 default" }
+        lisaExp: { type: float, default: "", required: true, outputName: "lisaExp", description: "LISA constant, no v13 default" }
+        injectorDirection: { type: string, default: "", required: true, outputName: "injectorDirection", description: "Injector axis vector, e.g. (0 0 1); normalised by the model (LISAAtomisation.C:44)" }
+        SMDCalculationMethod: { type: enum, values: ["method1", "method2"], default: "method2", outputName: "SMDCalculationMethod" }
+    - keyword: "blobsSheetAtomisation"
+      label: "Blobs Sheet (pressure swirl)"
+      status: "typed"
+      coeffBlock: "blobsSheetAtomisationCoeffs"
+      coefficients:
+        # BlobsSheetAtomisation.C:38-39 hard lookups, no v13 default.
+        B: { type: float, default: "", required: true, outputName: "B", description: "blobsSheet constant, no v13 default" }
+        angle: { type: float, default: "", required: true, outputName: "angle", description: "blobsSheet constant, no v13 default" }
+
+# ─── Forbidden raw-edit targets ───────────────────────────────────────────────
+# constant/cloudProperties (and per-cloud <name>Properties) are NO LONGER
+# forbidden: CloudProperties._applyRawV13Blocks deep-merges such blocks with a
+# table-safe parser (aachenBomb coneInjection flowRateProfile, filter
+# reactingLookupTableInjection). Only the aggregate clouds registry stays raw-off.
+forbidden_raw_targets:
+  - "constant/clouds"
+
+# ─── OpenFOAM 13 Lagrangian framework ─────────────────────────────────────────
+# A SEPARATE vocabulary from the legacy `cloud_types` above. The v13 framework
+# writes {0,constant,system}/Lagrangian/<cloud>/ instead of
+# constant/<name>Properties, and its runtime-selection names are different --
+# these four are the whole table (makeCloudFvModel / makeCloudFunctionObject in
+# src/Lagrangian/cloud/, instantiated for particle / parcel / kinematicParticle
+# / kinematicParcel).
+#
+# `required_fields` is not cosmetic: every listed field is MUST_READ, so a
+# missing one aborts the run. The kinematic clouds carry no parcel mass of
+# their own and take a density RATIO from
+# constant/Lagrangian/<cloud>/physicalProperties; the massive clouds carry a
+# real `rho` field and that file must NOT exist for them.
+v13_cloud_types:
+  kinematicParticleCloud:
+    label: "Kinematic Particle (massless tracer)"
+    required_fields: ["U", "d"]
+    needs_rho_by_rhoc: true
+  kinematicParcelCloud:
+    label: "Kinematic Parcel (grouped tracer)"
+    required_fields: ["U", "d", "number"]
+    needs_rho_by_rhoc: true
+  particleCloud:
+    label: "Particle (massive)"
+    required_fields: ["U", "d", "rho"]
+    needs_rho_by_rhoc: false
+  parcelCloud:
+    label: "Parcel (grouped, massive)"
+    required_fields: ["U", "d", "number", "rho"]
+    needs_rho_by_rhoc: false
+
+# Field header data for the v13 cloud fields. The `class` is checked by the
+# solver on read, so the legacy `scalarField` / `vectorField` values in
+# `field_metadata` above are rejected here.
+v13_field_metadata:
+  U:
+    class: "LagrangianVectorField"
+    dimensions: "[velocity]"
+    default_initial: "(0 0 0)"
+  d:
+    class: "LagrangianScalarField"
+    dimensions: "[length]"
+    default_initial: "1e-4"
+  number:
+    class: "LagrangianScalarField"
+    dimensions: "[]"
+    default_initial: "0"
+  rho:
+    class: "LagrangianScalarField"
+    dimensions: "[density]"
+    default_initial: "1000"
+
+# The complete LagrangianModel runtime-selection table (12 types). `drag/` and
+# `cloudLagrangianModel/` are abstract bases and are deliberately absent.
+# `sp_coeff` names the semi-implicit coupling term the model contributes to
+# LagrangianSchemes/SpSchemes; models without one contribute no Sp entry.
+v13_lagrangian_models:
+  # Step E GAP-V07-23..27: every keyword the v13 readCoeffs reads, shown by the
+  # coefficient form under the models table. `selector` rows are a choice
+  # between keyword sets that v13 refuses together (not written); `show_if`
+  # shows a row only for the named choice; a blank optional row is not written.
+  # Function1 entries take a value with optional units (`20`, `0.004 [kg/s]`,
+  # `table ((0 0) (1 10))`).
+  injection:
+    - keyword: "patchInjection"
+      label: "Patch Injection"
+      coefficients:
+        # patchInjection.C:50-54
+        patch:          { type: string, default: "", required: true, label: "Patch", description: "Patch to inject from (patchInjection.C:50)" }
+        numberRate:     { type: string, default: "100", label: "Number Rate [1/s]", description: "Function1 of time: parcels injected per second (patchInjection.C:52-58)" }
+    - keyword: "pointInjection"
+      label: "Point Injection"
+      coefficients:
+        # pointInjection.C:46-65
+        point:          { type: string, default: "", required: true, label: "Point [m]", description: "Function1 vector of time: the injection point, e.g. (0 0 0)" }
+        numberRate:     { type: string, default: "100", label: "Number Rate [1/s]", description: "Function1 of time: parcels injected per second" }
+    - keyword: "diskInjection"
+      label: "Disk Injection"
+      coefficients:
+        # diskInjection.C:48-110: diameter, or innerDiameter + outerDiameter (both
+        # together, never with diameter: .C:74-89).
+        centre:         { type: string, default: "", required: true, label: "Centre [m]", description: "Function1 vector of time: disk centre" }
+        axis:           { type: string, default: "", required: true, label: "Axis", description: "Function1 vector of time: disk normal" }
+        diameterBy:     { type: enum, selector: true, values: ["diameter", "innerDiameter/outerDiameter"], default: "diameter", label: "Disk Size By" }
+        diameter:       { type: float, default: "", required: true, show_if: { diameterBy: ["diameter"] }, label: "Diameter [m]", description: "Full disk diameter (diskInjection.C:94)" }
+        innerDiameter:  { type: float, default: "", required: true, show_if: { diameterBy: ["innerDiameter/outerDiameter"] }, label: "Inner Diameter [m]", description: "Annulus inner diameter (diskInjection.C:98)" }
+        outerDiameter:  { type: float, default: "", required: true, show_if: { diameterBy: ["innerDiameter/outerDiameter"] }, label: "Outer Diameter [m]", description: "Annulus outer diameter (diskInjection.C:99)" }
+        numberRate:     { type: string, default: "100", label: "Number Rate [1/s]", description: "Function1 of time: parcels injected per second" }
+    - keyword: "volumeInjection"
+      label: "Cell Zone Injection"
+      coefficients:
+        # volumeInjection.C:46-75: cellZone (generatedCellZone.C:98-113, a zone
+        # name or all), number or numberDensity (exactly one), time (default
+        # the start time).
+        cellZone:       { type: string, default: "", required: true, label: "Cell Zone", description: "Cell zone to fill, or all" }
+        amountBy:       { type: enum, selector: true, values: ["numberDensity", "number"], default: "numberDensity", label: "Amount By" }
+        numberDensity:  { type: float, default: "", required: true, show_if: { amountBy: ["numberDensity"] }, label: "Number Density [1/m^3]", description: "Parcels per unit volume (volumeInjection.C:65)" }
+        number:         { type: float, default: "", required: true, show_if: { amountBy: ["number"] }, label: "Number", description: "Total parcels in the zone (volumeInjection.C:64)" }
+        time:           { type: float, default: "", optional: true, label: "Time [s]", description: "Injection time; blank = the start time (volumeInjection.C:67-73)" }
+    - keyword: "manualInjection"
+      label: "Manual (positions file)"
+      coefficients:
+        # manualInjection.C:44-56
+        file:           { type: string, default: "", required: true, label: "Positions File", description: "File of parcel positions, relative to the case (manualInjection.C:46)" }
+        units:          { type: string, default: "", optional: true, label: "Position Units", description: "Units of the positions, e.g. [mm]; blank = [m] (manualInjection.C:48)" }
+        time:           { type: float, default: "", optional: true, label: "Time [s]", description: "Injection time; blank = the start time (manualInjection.C:50-55)" }
+  force:
+    - keyword: "SchillerNaumannDrag"
+      label: "Schiller-Naumann Drag"
+      sp_coeff: "D"
+      coefficients: {}
+    - keyword: "GidaspowErgunWenYuDrag"
+      label: "Gidaspow Ergun/Wen-Yu Drag"
+      sp_coeff: "D"
+      coefficients:
+        # GidaspowErgunWenYuDrag.C:116 plain lookup, no v13 default.
+        alphaMax:       { type: float, default: "", required: true, label: "alphaMax", description: "Maximum packing volume fraction (GidaspowErgunWenYuDrag.C:116, no v13 default)" }
+    - keyword: "SaffmanMeiLift"
+      label: "Saffman-Mei Lift"
+      sp_coeff: "L"
+      coefficients: {}
+    - keyword: "pressureGradientForce"
+      label: "Pressure Gradient Force"
+      coefficients: {}
+    - keyword: "constantCoefficientVirtualMass"
+      label: "Virtual Mass (constant coefficient)"
+      coefficients:
+        # constantCoefficientVirtualMass.C:102 dimensionedScalar, no v13 default.
+        Cvm:            { type: float, default: "", required: true, label: "Cvm", description: "Virtual-mass coefficient, 0.5 for a sphere (constantCoefficientVirtualMass.C:102, no v13 default)" }
+    - keyword: "gravity"
+      label: "Gravity"
+      # Requires constant/g (gravity.C:57).
+      coefficients: {}
+  dispersion:
+    - keyword: "turbulentDispersion"
+      label: "Turbulent Dispersion"
+      # postConstruct() aborts unless EXACTLY ONE drag model is present in the
+      # same LagrangianModels dictionary (turbulentDispersion.C:174-198).
+      requires_exactly_one_drag: true
+      coefficients:
+        Cmu:               { type: float, default: 0.09 }
+        maxDiscreteEddies: { type: float, default: 32 }
+
+# Patch-interaction types for a v13 cloud field's boundaryField. These are NOT
+# flow boundary conditions -- they say what a parcel does when it reaches the
+# patch. The velocity types apply to U only; other fields take `calculated`.
+v13_patch_interactions:
+  - keyword: "escapeVelocity"
+    label: "Escape (parcel leaves)"
+    fields: ["U"]
+    coefficients: {}
+  - keyword: "stickVelocity"
+    label: "Stick (parcel held)"
+    fields: ["U"]
+    coefficients: {}
+  - keyword: "reboundVelocity"
+    label: "Rebound"
+    fields: ["U"]
+    coefficients:
+      # Step E GAP-V07-30: reboundVelocityLagrangianPatchVectorField.C:40-41
+      # plain lookups; defaults are the TJunction values.
+      e:              { type: float, default: 1.0, label: "e", description: "Normal restitution coefficient, 0..1 (reboundVelocity.C:40)" }
+      mu:             { type: float, default: 0.0, label: "mu", description: "Tangential friction fraction, 0..1 (reboundVelocity.C:41)" }
+  - keyword: "calculated"
+    label: "Calculated (inert)"
+    fields: ["*"]
+    coefficients: {}
+
+# `sources { <model> { type ...; } }` -- the value a field takes on a parcel at
+# the moment a named LagrangianModel creates it. The sub-dict KEY must equal a
+# LagrangianModels keyword (CloudStateField.C:85).
+v13_field_sources:
+  - keyword: "carrier"
+    label: "Carrier value (sample the fluid)"
+    coefficients: {}
+  - keyword: "uniformFixedValue"
+    label: "Uniform fixed value"
+    coefficients:
+      # Step E GAP-V07-31..39: every keyword the v13 constructor reads, shown by
+      # the coefficient form under the sources table (selector / show_if as for
+      # the models). uniformFixedValueLagrangianFieldSource.C:42.
+      uniformValue:   { type: string, default: "", required: true, label: "Value", description: "Function1 of time, optionally with units, e.g. constant 1240" }
+  - keyword: "distribution"
+    label: "Sampled from a size distribution"
+    coefficients:
+      # distributionLagrangianScalarFieldSource.C:44-50
+      # distribution::New (distributionNew.C) reads type, then the flat keys;
+      # Q (distribution.C:85) for all but fixedValue (fixedValue.C:57 value);
+      # uniform.C:75-76, normal.C:87-90, RosinRammler.C:81-84, exponential.C:80-82.
+      distribution.type:   { type: enum, values: ["RosinRammler", "normal", "uniform", "exponential", "fixedValue"], default: "RosinRammler", label: "Distribution" }
+      distribution.Q:      { type: float, default: 0, show_if: { distribution.type: ["RosinRammler", "normal", "uniform", "exponential"] }, label: "Q (size exponent)", description: "0 = number weighted, 3 = mass/volume weighted (distribution.C:85)" }
+      distribution.value:  { type: string, default: "", required: true, show_if: { distribution.type: ["fixedValue"] }, label: "Value", description: "The single value, optionally with units, e.g. 0.1 [mm]" }
+      distribution.min:    { type: string, default: "", required: true, show_if: { distribution.type: ["RosinRammler", "normal", "uniform", "exponential"] }, label: "Min", description: "Smallest value, optionally with units, e.g. 0.02 [mm]" }
+      distribution.max:    { type: string, default: "", required: true, show_if: { distribution.type: ["RosinRammler", "normal", "uniform", "exponential"] }, label: "Max", description: "Largest value, optionally with units, e.g. 0.2 [mm]" }
+      distribution.d:      { type: string, default: "", required: true, show_if: { distribution.type: ["RosinRammler"] }, label: "d (scale)", description: "Rosin-Rammler scale size, optionally with units (RosinRammler.C:83)" }
+      distribution.n:      { type: float, default: "", required: true, show_if: { distribution.type: ["RosinRammler"] }, label: "n (spread)", description: "Rosin-Rammler spread exponent (RosinRammler.C:84)" }
+      distribution.mu:     { type: string, default: "", required: true, show_if: { distribution.type: ["normal"] }, label: "mu (mean)", description: "Mean, optionally with units (normal.C:89)" }
+      distribution.sigma:  { type: string, default: "", required: true, show_if: { distribution.type: ["normal"] }, label: "sigma", description: "Standard deviation, optionally with units (normal.C:90)" }
+      distribution.lambda: { type: float, default: "", required: true, show_if: { distribution.type: ["exponential"] }, label: "lambda", description: "Exponential rate (exponential.C:82)" }
+  - keyword: "distributionDiameter"
+    label: "Diameter from a size distribution"
+    coefficients:
+      # distributionDiameterLagrangianScalarFieldSource.C:41-52
+      # distribution::New (distributionNew.C) reads type, then the flat keys;
+      # Q (distribution.C:85) for all but fixedValue (fixedValue.C:57 value);
+      # uniform.C:75-76, normal.C:87-90, RosinRammler.C:81-84, exponential.C:80-82.
+      distribution.type:   { type: enum, values: ["RosinRammler", "normal", "uniform", "exponential", "fixedValue"], default: "RosinRammler", label: "Distribution" }
+      distribution.Q:      { type: float, default: 0, show_if: { distribution.type: ["RosinRammler", "normal", "uniform", "exponential"] }, label: "Q (size exponent)", description: "0 = number weighted, 3 = mass/volume weighted (distribution.C:85)" }
+      distribution.value:  { type: string, default: "", required: true, show_if: { distribution.type: ["fixedValue"] }, label: "Value", description: "The single value, optionally with units, e.g. 0.1 [mm]" }
+      distribution.min:    { type: string, default: "", required: true, show_if: { distribution.type: ["RosinRammler", "normal", "uniform", "exponential"] }, label: "Min", description: "Smallest value, optionally with units, e.g. 0.02 [mm]" }
+      distribution.max:    { type: string, default: "", required: true, show_if: { distribution.type: ["RosinRammler", "normal", "uniform", "exponential"] }, label: "Max", description: "Largest value, optionally with units, e.g. 0.2 [mm]" }
+      distribution.d:      { type: string, default: "", required: true, show_if: { distribution.type: ["RosinRammler"] }, label: "d (scale)", description: "Rosin-Rammler scale size, optionally with units (RosinRammler.C:83)" }
+      distribution.n:      { type: float, default: "", required: true, show_if: { distribution.type: ["RosinRammler"] }, label: "n (spread)", description: "Rosin-Rammler spread exponent (RosinRammler.C:84)" }
+      distribution.mu:     { type: string, default: "", required: true, show_if: { distribution.type: ["normal"] }, label: "mu (mean)", description: "Mean, optionally with units (normal.C:89)" }
+      distribution.sigma:  { type: string, default: "", required: true, show_if: { distribution.type: ["normal"] }, label: "sigma", description: "Standard deviation, optionally with units (normal.C:90)" }
+      distribution.lambda: { type: float, default: "", required: true, show_if: { distribution.type: ["exponential"] }, label: "lambda", description: "Exponential rate (exponential.C:82)" }
+  - keyword: "flowRateNumber"
+    label: "Number from a mass/volume flow rate"
+    coefficients:
+      # flowRateNumberLagrangianScalarFieldSource.C:39-72: exactly one of
+      # volumetricFlowRate and massFlowRate; uniformSize from the base class.
+      uniformSize: { type: enum, values: ["number", "surfaceArea", "volume", "mass"], default: "volume", label: "Uniform Size", description: "Which parcel size is uniform across parcels (uniformSizeNumberLagrangianScalarFieldSource.C:41-46,126)" }
+      rateBy:         { type: enum, selector: true, values: ["massFlowRate", "volumetricFlowRate"], default: "massFlowRate", label: "Flow Rate By" }
+      massFlowRate:   { type: string, default: "", required: true, show_if: { rateBy: ["massFlowRate"] }, label: "Mass Flow Rate [kg/s]", description: "Function1 of time, e.g. 0.004 [kg/s] (flowRateNumber.C:53-62)" }
+      volumetricFlowRate: { type: string, default: "", required: true, show_if: { rateBy: ["volumetricFlowRate"] }, label: "Volumetric Flow Rate [m^3/s]", description: "Function1 of time (flowRateNumber.C:41-50)" }
+  - keyword: "uniformSizeNumber"
+    label: "Number from a uniform parcel size"
+    coefficients:
+      uniformSize: { type: enum, values: ["number", "surfaceArea", "volume", "mass"], default: "volume", label: "Uniform Size", description: "Which parcel size is uniform across parcels (uniformSizeNumberLagrangianScalarFieldSource.C:41-46,126)" }
+  # SMC-047..051 (v13 gap scan). Keywords are the v13 run-time type names:
+  # src/Lagrangian/cloud/fields/derivedLagrangianFieldSources/<type>/ and
+  # src/Lagrangian/Lagrangian/fields/LagrangianFieldSources/derived/{zero,NaN,max,internal}.
+  # `Function1` (Function1LagrangianFieldSource.H) is a mix-in base class, not a
+  # run-time selectable type: a time-varying value is uniformFixedValue above.
+  - keyword: "coneVelocity"
+    label: "Cone-spray velocity"
+    coefficients:
+      # coneVelocityLagrangianVectorFieldSource.C:41-63
+      Umean:       { type: string, default: "constant (0 0 1)", label: "Mean Velocity [m/s]", description: "Function1 vector of time, mean velocity (coneVelocity.C:43-50)" }
+      thetaInner:  { type: string, default: "constant 0",       label: "Inner Half-Angle [deg]", description: "Function1 of time, degrees (coneVelocity.C:53-60)" }
+      thetaOuter:  { type: string, default: "constant 30",      label: "Outer Half-Angle [deg]", description: "Function1 of time, degrees (coneVelocity.C:63-70)" }
+  - keyword: "coneDiskVelocity"
+    label: "Hollow-cone / disc velocity"
+    coefficients:
+      # coneDiskVelocityLagrangianVectorFieldSource.C:42-63
+      # r / axis / radial (.C:117-139) are per-parcel working fields, not keywords.
+      Umag:        { type: string, default: "constant 1",  label: "Speed [m/s]", description: "Function1 of time, speed (coneDiskVelocity.C:43-50)" }
+      thetaInner:  { type: string, default: "constant 0",  label: "Inner Half-Angle [deg]", description: "Function1 of time, degrees (coneDiskVelocity.C:53-60)" }
+      thetaOuter:  { type: string, default: "constant 30", label: "Outer Half-Angle [deg]", description: "Function1 of time, degrees (coneDiskVelocity.C:63-70)" }
+  - keyword: "totalPressureVelocity"
+    label: "Velocity from total pressure"
+    coefficients:
+      # totalPressureVelocityLagrangianVectorFieldSource.C:44-69,207-221; the
+      # carrier field names are written only when they differ from rho / p.
+      direction:   { type: string, default: "constant (0 0 1)", label: "Direction", description: "Function1 vector of time, direction of the pressure drop (totalPressureVelocity.C:46-53)" }
+      p0:          { type: string, default: "", required: true, label: "Total Pressure p0", description: "Function1 of time; kinematic [m^2/s^2] for incompressibleFluid, [Pa] otherwise (totalPressureVelocity.C:116-125)" }
+      rhoc:        { type: string, default: "", optional: true, label: "Carrier Density Field", description: "Blank = rho (totalPressureVelocity.C:57-61)" }
+      pc:          { type: string, default: "", optional: true, label: "Carrier Pressure Field", description: "Blank = p (totalPressureVelocity.C:65-69)" }
+  - keyword: "totalNumber"
+    label: "Number from a total mass or volume"
+    coefficients:
+      # totalNumberLagrangianScalarFieldSource.C:39-60: exactly one of volume
+      # and mass; uniformSizeNumberLagrangianScalarFieldSource.C:126 uniformSize.
+      uniformSize: { type: enum, values: ["number", "surfaceArea", "volume", "mass"], default: "volume", label: "Uniform Size", description: "Which parcel size is uniform across parcels (uniformSizeNumberLagrangianScalarFieldSource.C:41-46,126)" }
+      totalBy:     { type: enum, selector: true, values: ["volume", "mass"], default: "volume", label: "Total By" }
+      volume:      { type: float, default: "", required: true, show_if: { totalBy: ["volume"] }, label: "Total Volume [m^3]", description: "Total parcel volume (totalNumber.C:43)" }
+      mass:        { type: float, default: "", required: true, show_if: { totalBy: ["mass"] }, label: "Total Mass [kg]", description: "Total parcel mass (totalNumber.C:45)" }
+  # Step E GAP-V04-66..68: cloud state sources with no keywords. mass reads
+  # clouds::massive::m (massLagrangianScalarFieldSource.C:60-67, massive
+  # clouds only); volume and surfaceArea read clouds::shaped::v / ::a
+  # (volume...C:60-67, surfaceArea...C:62-69; every cloud type is shaped).
+  - keyword: "mass"
+    label: "Parcel mass (massive clouds only)"
+    coefficients: {}
+  - keyword: "volume"
+    label: "Parcel volume"
+    coefficients: {}
+  - keyword: "surfaceArea"
+    label: "Parcel surface area"
+    coefficients: {}
+  - keyword: "zero"
+    label: "Zero"
+    coefficients: {}
+  - keyword: "NaN"
+    label: "NaN (value must be set elsewhere)"
+    coefficients: {}
+  - keyword: "max"
+    label: "Largest representable value"
+    coefficients: {}
+  - keyword: "internal"
+    label: "Internal field value"
+    coefficients: {}

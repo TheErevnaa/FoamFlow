@@ -1,0 +1,347 @@
+﻿# thermoType,mixture,equationOfState,thermo,transport,mixtureModel
+#
+# FF-0089. DERIVED, not inherited -- rebuild with tools/regenerate_thermos.py
+# rather than adding a row by hand. Every row is a combination the GUI can
+# express whose composed template name appears in v13's compiled runtime-
+# selection tables (tools/exhaustive_validation/contracts/
+# openfoam_foundation_v13/registry_snapshot.json).
+#
+# The sixth column is the multicomponent transport-averaging model
+# (thermoType.mixture, /materials/material/mixture/transportModel). v13
+# instantiates multicomponentMixture over perfectGas, rhoConst and
+# rPolynomial and coefficientWilkeMulticomponentMixture over perfectGas
+# ALONE, so a mixture row is only valid UNDER A MODEL. `*` means the row
+# does not depend on one, which is every non-mixture row.
+#
+# The transports cross, herschelBulkley, carreau, nonNewtonianPowerLaw,
+# casson and strainRateFunction reach the type name as `const`: the writer
+# collapses every non-Newtonian specification (thermophysical_properties.py
+# :178-182). They are listed under their own names because that is the
+# spelling the selector carries.
+heRhoThermo,nonmixture,boussinesq,constant,carreau,*
+heRhoThermo,nonmixture,boussinesq,constant,casson,*
+heRhoThermo,nonmixture,boussinesq,constant,constant,*
+heRhoThermo,nonmixture,boussinesq,constant,cross,*
+heRhoThermo,nonmixture,boussinesq,constant,herschelBulkley,*
+heRhoThermo,nonmixture,boussinesq,constant,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,boussinesq,constant,strainRateFunction,*
+heRhoThermo,nonmixture,boussinesq,constant,sutherland,*
+heRhoThermo,nonmixture,boussinesq,janaf,carreau,*
+heRhoThermo,nonmixture,boussinesq,janaf,casson,*
+heRhoThermo,nonmixture,boussinesq,janaf,constant,*
+heRhoThermo,nonmixture,boussinesq,janaf,cross,*
+heRhoThermo,nonmixture,boussinesq,janaf,herschelBulkley,*
+heRhoThermo,nonmixture,boussinesq,janaf,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,boussinesq,janaf,strainRateFunction,*
+heRhoThermo,nonmixture,boussinesq,janaf,sutherland,*
+heRhoThermo,nonmixture,constant,constant,carreau,*
+heRhoThermo,nonmixture,constant,constant,casson,*
+heRhoThermo,nonmixture,constant,constant,constant,*
+heRhoThermo,nonmixture,constant,constant,cross,*
+heRhoThermo,nonmixture,constant,constant,herschelBulkley,*
+heRhoThermo,nonmixture,constant,constant,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,constant,constant,strainRateFunction,*
+heRhoThermo,nonmixture,perfectGas,constant,carreau,*
+heRhoThermo,nonmixture,perfectGas,constant,casson,*
+heRhoThermo,nonmixture,perfectGas,constant,constant,*
+heRhoThermo,nonmixture,perfectGas,constant,cross,*
+heRhoThermo,nonmixture,perfectGas,constant,herschelBulkley,*
+heRhoThermo,nonmixture,perfectGas,constant,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,perfectGas,constant,strainRateFunction,*
+heRhoThermo,nonmixture,perfectGas,constant,sutherland,*
+heRhoThermo,nonmixture,perfectGas,janaf,carreau,*
+heRhoThermo,nonmixture,perfectGas,janaf,casson,*
+heRhoThermo,nonmixture,perfectGas,janaf,constant,*
+heRhoThermo,nonmixture,perfectGas,janaf,cross,*
+heRhoThermo,nonmixture,perfectGas,janaf,herschelBulkley,*
+heRhoThermo,nonmixture,perfectGas,janaf,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,perfectGas,janaf,strainRateFunction,*
+heRhoThermo,nonmixture,perfectGas,janaf,sutherland,*
+heRhoThermo,nonmixture,rPolynomial,constant,carreau,*
+heRhoThermo,nonmixture,rPolynomial,constant,casson,*
+heRhoThermo,nonmixture,rPolynomial,constant,constant,*
+heRhoThermo,nonmixture,rPolynomial,constant,cross,*
+heRhoThermo,nonmixture,rPolynomial,constant,herschelBulkley,*
+heRhoThermo,nonmixture,rPolynomial,constant,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,rPolynomial,constant,strainRateFunction,*
+heRhoThermo,mixture,constant,constant,carreau,multicomponentMixture
+heRhoThermo,mixture,constant,constant,casson,multicomponentMixture
+heRhoThermo,mixture,constant,constant,constant,multicomponentMixture
+heRhoThermo,mixture,constant,constant,cross,multicomponentMixture
+heRhoThermo,mixture,constant,constant,herschelBulkley,multicomponentMixture
+heRhoThermo,mixture,constant,constant,nonNewtonianPowerLaw,multicomponentMixture
+heRhoThermo,mixture,constant,constant,strainRateFunction,multicomponentMixture
+heRhoThermo,mixture,perfectGas,constant,carreau,multicomponentMixture
+heRhoThermo,mixture,perfectGas,constant,casson,multicomponentMixture
+heRhoThermo,mixture,perfectGas,constant,constant,multicomponentMixture
+heRhoThermo,mixture,perfectGas,constant,cross,multicomponentMixture
+heRhoThermo,mixture,perfectGas,constant,herschelBulkley,multicomponentMixture
+heRhoThermo,mixture,perfectGas,constant,nonNewtonianPowerLaw,multicomponentMixture
+heRhoThermo,mixture,perfectGas,constant,strainRateFunction,multicomponentMixture
+heRhoThermo,mixture,perfectGas,constant,sutherland,multicomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,carreau,multicomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,casson,multicomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,constant,multicomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,cross,multicomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,herschelBulkley,multicomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,nonNewtonianPowerLaw,multicomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,strainRateFunction,multicomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,sutherland,multicomponentMixture
+heRhoThermo,mixture,rPolynomial,constant,carreau,multicomponentMixture
+heRhoThermo,mixture,rPolynomial,constant,casson,multicomponentMixture
+heRhoThermo,mixture,rPolynomial,constant,constant,multicomponentMixture
+heRhoThermo,mixture,rPolynomial,constant,cross,multicomponentMixture
+heRhoThermo,mixture,rPolynomial,constant,herschelBulkley,multicomponentMixture
+heRhoThermo,mixture,rPolynomial,constant,nonNewtonianPowerLaw,multicomponentMixture
+heRhoThermo,mixture,rPolynomial,constant,strainRateFunction,multicomponentMixture
+heRhoThermo,mixture,perfectGas,constant,carreau,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,constant,casson,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,constant,constant,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,constant,cross,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,constant,herschelBulkley,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,constant,nonNewtonianPowerLaw,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,constant,strainRateFunction,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,constant,sutherland,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,carreau,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,casson,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,constant,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,cross,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,herschelBulkley,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,nonNewtonianPowerLaw,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,strainRateFunction,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,perfectGas,janaf,sutherland,coefficientWilkeMulticomponentMixture
+heSolidThermo,nonmixture,constant,constant,constant,*
+heSolidThermo,nonmixture,constant,constant,polynomial,*
+heSolidThermo,nonmixture,constant,constant,table,*
+heSolidThermo,nonmixture,constant,polynomial,constant,*
+heSolidThermo,nonmixture,constant,polynomial,polynomial,*
+heSolidThermo,nonmixture,constant,polynomial,table,*
+heSolidThermo,nonmixture,constant,table,constant,*
+heSolidThermo,nonmixture,constant,table,polynomial,*
+heSolidThermo,nonmixture,constant,table,table,*
+# heheuPsiThermo -- premixed combustion (XiFluid).  The vocabulary is the
+# slots of v13's psiuMulticomponentThermo codeTemplate (FF-0136), read at
+# etc/codeTemplates/dynamicCode/psiuMulticomponentThermo:26-64, and NOT the
+# sixteen names compiled into the shipped library (registry_snapshot.json,
+# count 16): heheuPsiThermo is a codedBase and v13 compiles any template
+# combination on demand.  Material-level slots, restricted to what the
+# writer's selector maps can emit: {perfectGas, PengRobinsonGas} x
+# {constant, polynomial, janaf} x {constant, sutherland, polynomial} = 18.
+# The mixture label is chosen by the combustion model and not by the
+# material, so it does not appear here; the eighteen triples are listed for
+# both material types because a premixed role may bind a mixture or, for a
+# single-material homogeneous case, an ordinary material.
+heheuPsiThermo,mixture,perfectGas,constant,constant,*
+heheuPsiThermo,mixture,perfectGas,constant,sutherland,*
+heheuPsiThermo,mixture,perfectGas,janaf,constant,*
+heheuPsiThermo,mixture,perfectGas,janaf,sutherland,*
+heheuPsiThermo,nonmixture,perfectGas,constant,constant,*
+heheuPsiThermo,nonmixture,perfectGas,constant,sutherland,*
+heheuPsiThermo,nonmixture,perfectGas,janaf,constant,*
+heheuPsiThermo,nonmixture,perfectGas,janaf,sutherland,*
+# The 8 rows above are the pre-built sixteen; those below compile on demand.
+heheuPsiThermo,mixture,perfectGas,constant,polynomial,*
+heheuPsiThermo,mixture,perfectGas,polynomial,constant,*
+heheuPsiThermo,mixture,perfectGas,polynomial,sutherland,*
+heheuPsiThermo,mixture,perfectGas,polynomial,polynomial,*
+heheuPsiThermo,mixture,perfectGas,janaf,polynomial,*
+heheuPsiThermo,mixture,PengRobinsonGas,constant,constant,*
+heheuPsiThermo,mixture,PengRobinsonGas,constant,sutherland,*
+heheuPsiThermo,mixture,PengRobinsonGas,constant,polynomial,*
+heheuPsiThermo,mixture,PengRobinsonGas,polynomial,constant,*
+heheuPsiThermo,mixture,PengRobinsonGas,polynomial,sutherland,*
+heheuPsiThermo,mixture,PengRobinsonGas,polynomial,polynomial,*
+heheuPsiThermo,mixture,PengRobinsonGas,janaf,constant,*
+heheuPsiThermo,mixture,PengRobinsonGas,janaf,sutherland,*
+heheuPsiThermo,mixture,PengRobinsonGas,janaf,polynomial,*
+heheuPsiThermo,nonmixture,perfectGas,constant,polynomial,*
+heheuPsiThermo,nonmixture,perfectGas,polynomial,constant,*
+heheuPsiThermo,nonmixture,perfectGas,polynomial,sutherland,*
+heheuPsiThermo,nonmixture,perfectGas,polynomial,polynomial,*
+heheuPsiThermo,nonmixture,perfectGas,janaf,polynomial,*
+heheuPsiThermo,nonmixture,PengRobinsonGas,constant,constant,*
+heheuPsiThermo,nonmixture,PengRobinsonGas,constant,sutherland,*
+heheuPsiThermo,nonmixture,PengRobinsonGas,constant,polynomial,*
+heheuPsiThermo,nonmixture,PengRobinsonGas,polynomial,constant,*
+heheuPsiThermo,nonmixture,PengRobinsonGas,polynomial,sutherland,*
+heheuPsiThermo,nonmixture,PengRobinsonGas,polynomial,polynomial,*
+heheuPsiThermo,nonmixture,PengRobinsonGas,janaf,constant,*
+heheuPsiThermo,nonmixture,PengRobinsonGas,janaf,sutherland,*
+heheuPsiThermo,nonmixture,PengRobinsonGas,janaf,polynomial,*
+# heRhoThermo compiled ON DEMAND (W3-P1, 2026-10-24).  heRhoThermo is a
+# codedBase: v13 compiles any slot combination of
+# etc/codeTemplates/dynamicCode/fluidThermo (pure) and
+# fluidMulticomponentThermo (mixtures) that is not pre-built
+# (basicThermoTemplates.C:56-77).  Listed: the equations of state the dialogs
+# offered with no admitting row -- incompressiblePerfectGas, polynomial
+# (icoPolynomial), perfectFluid (below, W4).  icoPolynomial cannot be coefficient-mixed
+# (noCoefficientMixing, icoPolynomialI.H:196), so its mixture rows are under
+# valueMulticomponentMixture, the model the writer emits for it.
+heRhoThermo,nonmixture,incompressiblePerfectGas,constant,carreau,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,constant,casson,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,constant,constant,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,constant,cross,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,constant,herschelBulkley,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,constant,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,constant,polynomial,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,constant,strainRateFunction,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,constant,sutherland,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,janaf,carreau,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,janaf,casson,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,janaf,constant,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,janaf,cross,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,janaf,herschelBulkley,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,janaf,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,janaf,polynomial,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,janaf,strainRateFunction,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,janaf,sutherland,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,polynomial,carreau,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,polynomial,casson,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,polynomial,constant,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,polynomial,cross,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,polynomial,herschelBulkley,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,polynomial,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,polynomial,polynomial,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,polynomial,strainRateFunction,*
+heRhoThermo,nonmixture,incompressiblePerfectGas,polynomial,sutherland,*
+heRhoThermo,mixture,incompressiblePerfectGas,constant,carreau,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,casson,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,constant,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,cross,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,herschelBulkley,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,nonNewtonianPowerLaw,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,polynomial,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,strainRateFunction,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,sutherland,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,carreau,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,casson,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,constant,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,cross,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,herschelBulkley,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,nonNewtonianPowerLaw,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,polynomial,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,strainRateFunction,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,sutherland,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,carreau,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,casson,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,constant,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,cross,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,herschelBulkley,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,nonNewtonianPowerLaw,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,polynomial,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,strainRateFunction,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,sutherland,multicomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,carreau,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,casson,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,constant,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,cross,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,herschelBulkley,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,nonNewtonianPowerLaw,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,polynomial,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,strainRateFunction,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,constant,sutherland,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,carreau,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,casson,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,constant,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,cross,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,herschelBulkley,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,nonNewtonianPowerLaw,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,polynomial,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,strainRateFunction,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,janaf,sutherland,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,carreau,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,casson,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,constant,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,cross,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,herschelBulkley,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,nonNewtonianPowerLaw,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,polynomial,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,strainRateFunction,coefficientWilkeMulticomponentMixture
+heRhoThermo,mixture,incompressiblePerfectGas,polynomial,sutherland,coefficientWilkeMulticomponentMixture
+heRhoThermo,nonmixture,polynomial,constant,carreau,*
+heRhoThermo,nonmixture,polynomial,constant,casson,*
+heRhoThermo,nonmixture,polynomial,constant,constant,*
+heRhoThermo,nonmixture,polynomial,constant,cross,*
+heRhoThermo,nonmixture,polynomial,constant,herschelBulkley,*
+heRhoThermo,nonmixture,polynomial,constant,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,polynomial,constant,polynomial,*
+heRhoThermo,nonmixture,polynomial,constant,strainRateFunction,*
+heRhoThermo,nonmixture,polynomial,constant,sutherland,*
+heRhoThermo,nonmixture,polynomial,janaf,carreau,*
+heRhoThermo,nonmixture,polynomial,janaf,casson,*
+heRhoThermo,nonmixture,polynomial,janaf,constant,*
+heRhoThermo,nonmixture,polynomial,janaf,cross,*
+heRhoThermo,nonmixture,polynomial,janaf,herschelBulkley,*
+heRhoThermo,nonmixture,polynomial,janaf,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,polynomial,janaf,polynomial,*
+heRhoThermo,nonmixture,polynomial,janaf,strainRateFunction,*
+heRhoThermo,nonmixture,polynomial,janaf,sutherland,*
+heRhoThermo,nonmixture,polynomial,polynomial,carreau,*
+heRhoThermo,nonmixture,polynomial,polynomial,casson,*
+heRhoThermo,nonmixture,polynomial,polynomial,constant,*
+heRhoThermo,nonmixture,polynomial,polynomial,cross,*
+heRhoThermo,nonmixture,polynomial,polynomial,herschelBulkley,*
+heRhoThermo,nonmixture,polynomial,polynomial,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,polynomial,polynomial,polynomial,*
+heRhoThermo,nonmixture,polynomial,polynomial,strainRateFunction,*
+heRhoThermo,nonmixture,polynomial,polynomial,sutherland,*
+heRhoThermo,mixture,polynomial,constant,carreau,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,constant,casson,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,constant,constant,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,constant,cross,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,constant,herschelBulkley,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,constant,nonNewtonianPowerLaw,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,constant,polynomial,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,constant,strainRateFunction,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,constant,sutherland,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,janaf,carreau,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,janaf,casson,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,janaf,constant,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,janaf,cross,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,janaf,herschelBulkley,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,janaf,nonNewtonianPowerLaw,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,janaf,polynomial,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,janaf,strainRateFunction,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,janaf,sutherland,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,polynomial,carreau,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,polynomial,casson,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,polynomial,constant,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,polynomial,cross,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,polynomial,herschelBulkley,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,polynomial,nonNewtonianPowerLaw,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,polynomial,polynomial,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,polynomial,strainRateFunction,valueMulticomponentMixture
+heRhoThermo,mixture,polynomial,polynomial,sutherland,valueMulticomponentMixture
+# heRhoThermo perfectFluid compiled ON DEMAND (W4 P-SET-6, 2026-10-24).
+# etc/codeTemplates/dynamicCode/fluidThermo lists perfectFluid (line 77)
+# and hConst/eConst; basicThermoTemplates.C:56-77 compiles the combination.
+# Non-mixture liquid only: noCoefficientMixing(perfectFluid).
+heRhoThermo,nonmixture,perfectFluid,constant,carreau,*
+heRhoThermo,nonmixture,perfectFluid,constant,casson,*
+heRhoThermo,nonmixture,perfectFluid,constant,constant,*
+heRhoThermo,nonmixture,perfectFluid,constant,cross,*
+heRhoThermo,nonmixture,perfectFluid,constant,herschelBulkley,*
+heRhoThermo,nonmixture,perfectFluid,constant,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,perfectFluid,constant,polynomial,*
+heRhoThermo,nonmixture,perfectFluid,constant,strainRateFunction,*
+heRhoThermo,nonmixture,perfectFluid,constant,sutherland,*
+# heRhoThermo tabulated (v70): rhoTabulated + hTabulated + tabulated
+# transport, the one forTabulated.H set; pureMixture and
+# valueMulticomponentMixture only.
+heRhoThermo,nonmixture,table,table,table,*
+heRhoThermo,mixture,table,table,table,valueMulticomponentMixture
+# heRhoThermo rhoConst compiled ON DEMAND (Q6, 2026-12-02, W3-P1 method).
+# fluidThermo lists rhoConst (line 79), janaf (65), sutherland (47);
+# basicThermoTemplates.C:56-77 compiles them. Pure rows, each compiled and
+# constructed (foamRun endTime 0); mixture rows not probed, not listed.
+heRhoThermo,nonmixture,constant,constant,polynomial,*
+heRhoThermo,nonmixture,constant,constant,sutherland,*
+heRhoThermo,nonmixture,constant,janaf,carreau,*
+heRhoThermo,nonmixture,constant,janaf,casson,*
+heRhoThermo,nonmixture,constant,janaf,constant,*
+heRhoThermo,nonmixture,constant,janaf,cross,*
+heRhoThermo,nonmixture,constant,janaf,herschelBulkley,*
+heRhoThermo,nonmixture,constant,janaf,nonNewtonianPowerLaw,*
+heRhoThermo,nonmixture,constant,janaf,polynomial,*
+heRhoThermo,nonmixture,constant,janaf,strainRateFunction,*
+heRhoThermo,nonmixture,constant,janaf,sutherland,*

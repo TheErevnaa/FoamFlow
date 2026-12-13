@@ -1,0 +1,400 @@
+{
+ "aliases": [],
+ "category": "condensed/pure",
+ "constants": {
+  "elements": {
+   "Be": 1,
+   "O": 4,
+   "S": 1
+  },
+  "molWeight": 105.074782,
+  "rho": null,
+  "rho_note": "not in thermo.inp; deliberately absent (no estimate)"
+ },
+ "formula": "BeSO4",
+ "id": "BeSO4",
+ "models": {
+  "liquid.hIcoTabulated": {
+   "Cp": {
+    "key": "liquid.hIcoTabulated.Cp",
+    "n": 33,
+    "npz": "BeSO4.models.npz"
+   },
+   "T_range": [1400.0, 6000.0],
+   "category": "thermo",
+   "h_max_abs_err": 0.66543228,
+   "hf": -11430683.8,
+   "max_rel_err": 2.02626537e-07,
+   "meets_tolerance": true,
+   "n_nodes": 33,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "L",
+   "precompiled": true,
+   "ramp_K": null,
+   "rms_rel_err": 2.02626537e-07,
+   "sf": 543.941909,
+   "uniform_nodes": false,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "liquid.hPolynomial": {
+   "CpCoeffs": [1427.55471, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [1400.0, 6000.0],
+   "T_range_nasa9": [1400.0, 6000.0],
+   "category": "thermo",
+   "h_max_abs_err": 0.00170126744,
+   "hf": -11430682.8,
+   "max_rel_err": 5.18042026e-10,
+   "meets_tolerance": true,
+   "order": 0,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "L",
+   "precompiled": false,
+   "range_limited": false,
+   "rms_rel_err": 5.18042026e-10,
+   "sf": 543.945281,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_a.eIcoTabulated": {
+   "Cp": {
+    "key": "solid_a.eIcoTabulated.Cp",
+    "n": 33,
+    "npz": "BeSO4.models.npz"
+   },
+   "T_range": [300.0, 861.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); table holds Cv(=Cp) for eIcoTabulated; rho absent",
+   "h_max_abs_err": 19.898735,
+   "hf": -11420421.2,
+   "max_rel_err": 0.00039945292,
+   "meets_tolerance": true,
+   "n_nodes": 33,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "a",
+   "precompiled": true,
+   "ramp_K": null,
+   "rms_rel_err": 8.90294421e-05,
+   "sf": 741.514638,
+   "uniform_nodes": false,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_a.ePolynomial": {
+   "CvCoeffs": [-176.583469, 5.47122996, -0.00972332556, 9.67522966e-06, -3.65484236e-09, 0.0, 0.0, 0.0],
+   "T_range": [300.0, 861.0],
+   "T_range_nasa9": [300.0, 861.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); e = h, the p/rho term (~1e2 J/kg at 1 bar) is neglected, rho is absent",
+   "h_max_abs_err": 50.7050787,
+   "hf": -11420440.7,
+   "max_rel_err": 0.00259018737,
+   "meets_tolerance": true,
+   "order": 4,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "a",
+   "precompiled": false,
+   "range_limited": false,
+   "rms_rel_err": 0.000700152922,
+   "sf": 741.4622,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_b.eIcoTabulated": {
+   "Cp": {
+    "key": "solid_b.eIcoTabulated.Cp",
+    "n": 33,
+    "npz": "BeSO4.models.npz"
+   },
+   "T_range": [861.0, 912.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); table holds Cv(=Cp) for eIcoTabulated; rho absent",
+   "h_max_abs_err": 0.00737759471,
+   "hf": -11507771.0,
+   "max_rel_err": 2.02626537e-07,
+   "meets_tolerance": true,
+   "n_nodes": 33,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "b",
+   "precompiled": true,
+   "ramp_K": null,
+   "rms_rel_err": 2.02626537e-07,
+   "sf": 481.243444,
+   "uniform_nodes": false,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_b.ePolynomial": {
+   "CvCoeffs": [1427.55471, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [861.0, 912.0],
+   "T_range_nasa9": [861.0, 912.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); e = h, the p/rho term (~1e2 J/kg at 1 bar) is neglected, rho is absent",
+   "h_max_abs_err": 1.88611448e-05,
+   "hf": -11507770.8,
+   "max_rel_err": 5.18042026e-10,
+   "meets_tolerance": true,
+   "order": 0,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "b",
+   "precompiled": false,
+   "range_limited": false,
+   "rms_rel_err": 5.18042026e-10,
+   "sf": 481.243785,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_c.eIcoTabulated": {
+   "Cp": {
+    "key": "solid_c.eIcoTabulated.Cp",
+    "n": 33,
+    "npz": "BeSO4.models.npz"
+   },
+   "T_range": [912.0, 1400.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); table holds Cv(=Cp) for eIcoTabulated; rho absent",
+   "h_max_abs_err": 0.0705936905,
+   "hf": -11487785.3,
+   "max_rel_err": 2.02626537e-07,
+   "meets_tolerance": true,
+   "n_nodes": 33,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "c",
+   "precompiled": true,
+   "ramp_K": null,
+   "rms_rel_err": 2.02626537e-07,
+   "sf": 503.157523,
+   "uniform_nodes": false,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_c.ePolynomial": {
+   "CvCoeffs": [1427.55471, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [912.0, 1400.0],
+   "T_range_nasa9": [912.0, 1400.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); e = h, the p/rho term (~1e2 J/kg at 1 bar) is neglected, rho is absent",
+   "h_max_abs_err": 0.000180481002,
+   "hf": -11487785.0,
+   "max_rel_err": 5.18042026e-10,
+   "meets_tolerance": true,
+   "order": 0,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "c",
+   "precompiled": false,
+   "range_limited": false,
+   "rms_rel_err": 5.18042026e-10,
+   "sf": 503.158002,
+   "unit_note": "J/kg, J/kg/K"
+  }
+ },
+ "name": "BeSO4",
+ "nasa9": {
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2; R=8.314510 J/mol/K (value used for the fit)",
+  "phase_order": ["a", "b", "c", "L"],
+  "phases": {
+   "L": {
+    "T_range_full": [1400.0, 6000.0],
+    "file_line": 11506,
+    "header": "BeSO4(L) Liquid. Gurvich,1996a pt1 p383 pt2 p308.",
+    "hf_ref_J_per_mol": -1200000.0,
+    "ranges": [
+     {
+      "H298_minus_H0_J_per_mol": 12970.0,
+      "T_range": [1400.0, 6000.0],
+      "a": [0.0, 0.0, 18.0407505, 0.0, 0.0, 0.0, 0.0],
+      "b": [-149834.327, -95.9148015],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     }
+    ],
+    "ref_code": "tpis96"
+   },
+   "a": {
+    "T_range_full": [300.0, 861.0],
+    "file_line": 11491,
+    "header": "BeSO4(a) CrIII,tetr. Gurvich,1996a pt1 p383 pt2 p308.",
+    "hf_ref_J_per_mol": -1200000.0,
+    "ranges": [
+     {
+      "H298_minus_H0_J_per_mol": 12970.0,
+      "T_range": [300.0, 861.0],
+      "a": [967405.285, -15259.7688, 90.7801934, -0.215132389, 0.000340581333, -2.6231198e-07, 8.13730308e-11],
+      "b": [-74170.5065, -502.438054],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     }
+    ],
+    "ref_code": "tpis96"
+   },
+   "b": {
+    "T_range_full": [861.0, 912.0],
+    "file_line": 11496,
+    "header": "BeSO4(b) CrII,rhombic. Gurvich,1996a pt1 p383 pt2 p308.",
+    "hf_ref_J_per_mol": -1200000.0,
+    "ranges": [
+     {
+      "H298_minus_H0_J_per_mol": 12970.0,
+      "T_range": [861.0, 912.0],
+      "a": [0.0, 0.0, 18.0407505, 0.0, 0.0, 0.0, 0.0],
+      "b": [-150808.527, -96.7071928],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     }
+    ],
+    "ref_code": "tpis96"
+   },
+   "c": {
+    "T_range_full": [912.0, 1400.0],
+    "file_line": 11501,
+    "header": "BeSO4(c) CrI,cubic. Gurvich,1996a pt1 p383 pt2 p308.",
+    "hf_ref_J_per_mol": -1200000.0,
+    "ranges": [
+     {
+      "H298_minus_H0_J_per_mol": 12970.0,
+      "T_range": [912.0, 1400.0],
+      "a": [0.0, 0.0, 18.0407505, 0.0, 0.0, 0.0, 0.0],
+      "b": [-150555.957, -96.4302515],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     }
+    ],
+    "ref_code": "tpis96"
+   }
+  }
+ },
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "good",
+   "note": "temperature where the last solid NASA-9 range ends and the liquid range begins (c -> L); T grid of thermo.inp has 1e-3 K resolution",
+   "origin": "nasa_glenn",
+   "source": ["McBride-NASA-TP-2002-211556", "Gurvich-1996a"],
+   "unit": "K",
+   "value": 1400.0
+  },
+  "T_solidus": null,
+  "cautions": ["Density is not in thermo.inp: rho is absent from this entry (not estimated).", "Melting at p_ref = 101325 Pa is assumed: thermo.inp is a 1-bar standard-state dataset."],
+  "cross_checks": [],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "good",
+   "method": "H_L(Tm) - H_solid(Tm) from NASA-9",
+   "molar": 5999.99985,
+   "molar_unit": "J/mol",
+   "origin": "nasa_glenn",
+   "source": ["McBride-NASA-TP-2002-211556", "Gurvich-1996a"],
+   "unit": "J/kg",
+   "value": 57102.187
+  },
+  "liquid": {
+   "T_range": [1400.0, 6000.0],
+   "model_ref": "liquid.hPolynomial",
+   "phase_label": "L"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "nasa_glenn",
+   "latent_heat_fusion": "nasa_glenn"
+  },
+  "solid": {
+   "T_range": [912.0, 1400.0],
+   "model_ref": "solid_c.ePolynomial",
+   "phase_label": "c",
+   "phases": [
+    {
+     "T_range": [300.0, 861.0],
+     "model_ref": "solid_a.ePolynomial",
+     "phase_label": "a"
+    },
+    {
+     "T_range": [861.0, 912.0],
+     "model_ref": "solid_b.ePolynomial",
+     "phase_label": "b"
+    },
+    {
+     "T_range": [912.0, 1400.0],
+     "model_ref": "solid_c.ePolynomial",
+     "phase_label": "c"
+    }
+   ]
+  },
+  "solid_transitions": [
+   {
+    "T": 861.0,
+    "dH": 5000.00021,
+    "from": "a",
+    "grade": "good",
+    "origin": "nasa_glenn",
+    "source": ["McBride-NASA-TP-2002-211556", "Gurvich-1996a"],
+    "to": "b",
+    "unit": "J/mol"
+   },
+   {
+    "T": 912.0,
+    "dH": 2099.99995,
+    "from": "b",
+    "grade": "good",
+    "origin": "nasa_glenn",
+    "source": ["McBride-NASA-TP-2002-211556", "Gurvich-1996a"],
+    "to": "c",
+    "unit": "J/mol"
+   }
+  ],
+  "version": 1
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["NASA Glenn thermo.inp (McBride/Gordon evaluated NASA-9 fits)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["NASA Glenn thermo.inp (McBride/Gordon evaluated NASA-9 fits)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "thermo_cp_h": {
+    "basis": "N",
+    "evidence": ["NASA Glenn NASA-9 evaluation; models meet 0.5 % Cp error after conversion (06)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["Density is not in thermo.inp: rho is absent from this entry (not estimated).", "Melting at p_ref = 101325 Pa is assumed: thermo.inp is a 1-bar standard-state dataset."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "compilations_cited": ["Gurvich,1996a"],
+  "data": ["McBride-NASA-TP-2002-211556", "Gurvich-1996a"],
+  "note": "Cited compilations without a verified bibliographic entry are kept only as the verbatim thermo.inp comment text.",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_codes": {
+   "L": "tpis96",
+   "a": "tpis96",
+   "b": "tpis96",
+   "c": "tpis96"
+  },
+  "species": {
+   "L": "Liquid. Gurvich,1996a pt1 p383 pt2 p308.",
+   "a": "CrIII,tetr. Gurvich,1996a pt1 p383 pt2 p308.",
+   "b": "CrII,rhombic. Gurvich,1996a pt1 p383 pt2 p308.",
+   "c": "CrI,cubic. Gurvich,1996a pt1 p383 pt2 p308."
+  }
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021'",
+  "file_line": 11491,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_condensed.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

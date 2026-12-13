@@ -1,0 +1,121 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 316.98,
+  "molWeight": 200.3204,
+  "molWeight_origin": "printed in Domalski-Hearing-JPCRD-1996 (g/mol = kg/kmol)"
+ },
+ "formula": "C12H24O2",
+ "id": "lauric_acid",
+ "missing": [
+  {
+   "property": "rho_solid, rho_liquid, kappa, mu, volume change on melting, liquid cp",
+   "reason": "no primary measurement could be read and verified from its source in this pass"
+  }
+ ],
+ "models": {},
+ "name": "Lauric acid (dodecanoic acid)",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "good",
+   "note": "calorimetric fusion temperature of entry 82SCH/MIL2 in Domalski-Hearing-JPCRD-1996",
+   "origin": "literature",
+   "source": ["Domalski-Hearing-JPCRD-1996", "Schaake-JCT-1982"],
+   "unit": "K",
+   "value": 316.98
+  },
+  "T_solidus": null,
+  "cautions": ["Pure compound only; paraffin waxes and commercial PCMs are mixtures with a melting range and are NOT represented by this entry.", "Latent heat is the enthalpy of fusion of the pure compound, not a product 'storage capacity'.", "Carboxylic acids dimerise in the melt; purity strongly affects the melting point (technical lauric acid melts lower)."],
+  "cross_checks": [
+   {
+    "evaluation": "B",
+    "origin": "domalski-hearing-1996",
+    "property": "latent_heat_fusion_molar",
+    "tag": "24GAR/RAN",
+    "unit": "J/mol",
+    "value": 36650.0
+   },
+   {
+    "evaluation": "B",
+    "origin": "domalski-hearing-1996",
+    "property": "T_melt",
+    "tag": "24GAR/RAN",
+    "unit": "K",
+    "value": 316.9
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "good",
+   "method": "as published; molar enthalpy of fusion of entry 82SCH/MIL2 divided by the molecular weight 200.3204 g/mol printed in the compilation",
+   "molar": 36295.0,
+   "molar_unit": "J/mol",
+   "note": "entry 82SCH/MIL2 (Schaake, van Miltenburg, de Kruif 1982), evaluation B. Older entry 24GAR/RAN: 316.9 K, 36650 J/mol (B, +1.0 %); 1885STO/WIL 327 K, 44940 J/mol (D, rejected)",
+   "origin": "literature",
+   "source": ["Domalski-Hearing-JPCRD-1996", "Schaake-JCT-1982"],
+   "unit": "J/kg",
+   "value": 181184.7
+  },
+  "liquid": null,
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": null,
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {
+  "cp_solid_298K": {
+   "T": 298.15,
+   "grade": "good",
+   "molar": 404.28,
+   "molar_unit": "J/mol/K",
+   "note": "solid (crystal) molar heat capacity at 298.15 K, 80-345 K calorimetry, evaluation B; ONE temperature only",
+   "source": ["Domalski-Hearing-JPCRD-1996", "Schaake-JCT-1982"],
+   "unit": "J/kg/K",
+   "value": 2018.167
+  }
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["peer-reviewed literature: Domalski-Hearing-JPCRD-1996, Schaake-JCT-1982"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "cp_solid_298K": {
+    "basis": "N",
+    "evidence": ["peer-reviewed correlation: ['Domalski-Hearing-JPCRD-1996', 'Schaake-JCT-1982']"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["peer-reviewed literature: Domalski-Hearing-JPCRD-1996, Schaake-JCT-1982"],
+    "grade": "good",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["Pure compound only; paraffin waxes and commercial PCMs are mixtures with a melting range and are NOT represented by this entry.", "Latent heat is the enthalpy of fusion of the pure compound, not a product 'storage capacity'.", "Carboxylic acids dimerise in the melt; purity strongly affects the melting point (technical lauric acid melts lower)."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["Domalski-Hearing-JPCRD-1996", "Schaake-JCT-1982"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "organic"
+}

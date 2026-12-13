@@ -1,0 +1,191 @@
+{
+ "aliases": [],
+ "category": "species/gas",
+ "constants": {
+  "elements": {
+   "Hg": 1
+  },
+  "hf298": 305997.308,
+  "hf298_J_per_kmol": 61380000.0,
+  "hf298_nasa9_check_J_per_kmol": 61380000.0,
+  "hf298_unit": "J/kg",
+  "molWeight": 200.59,
+  "phase": "gas"
+ },
+ "formula": "Hg",
+ "id": "Hg",
+ "id_transform": [],
+ "models": {
+  "gas.janaf": {
+   "T_at_max_cp_err": 1429.16458,
+   "T_range": [
+    300.0,
+    6000.0
+   ],
+   "Tcommon": 1000.0,
+   "Thigh": 6000.0,
+   "Tlow": 300.0,
+   "cp_jump_at_Tcommon_rel": 4.08552667e-15,
+   "highCpCoeffs": [
+    2.50997456,
+    -2.05116442e-05,
+    1.42028679e-08,
+    -4.00487661e-12,
+    3.96652439e-16,
+    6633.36894,
+    6.74594575
+   ],
+   "lowCpCoeffs": [
+    2.49540223,
+    3.00107244e-05,
+    -6.76034638e-08,
+    6.33162487e-11,
+    -2.10681832e-14,
+    6637.41155,
+    6.81991445
+   ],
+   "max_abs_err_h_J_per_kg": 10.9623958,
+   "max_abs_err_s_J_per_kg_K": 0.00623907555,
+   "max_rel_err_cp": 0.000162029957,
+   "meets_tolerance": true,
+   "nasa9_h_gap_at_Tcommon_K": -1.4313573e-06,
+   "origin": "nasa9-refit",
+   "p": null,
+   "precompiled": true,
+   "rms_rel_err_cp": 0.000106600808,
+   "single_range_duplicated": false
+  }
+ },
+ "name": "Hg",
+ "nasa9": {
+  "T_range_full": [
+   300.0,
+   20000.0
+  ],
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2",
+  "ranges": [
+   {
+    "H298_minus_H0_J_per_mol": 6197.428,
+    "T_range": [
+     300.0,
+     1000.0
+    ],
+    "a": [
+     0.0,
+     0.0,
+     2.5,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "b": [
+     6636.90008,
+     6.80020154
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 6197.428,
+    "T_range": [
+     1000.0,
+     6000.0
+    ],
+    "a": [
+     51465.7351,
+     -168.126985,
+     2.7183431,
+     -0.000144502619,
+     5.15897766e-08,
+     -9.47248501e-12,
+     7.03479741e-16
+    ],
+    "b": [
+     7688.68493,
+     5.27123609
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 6197.428,
+    "T_range": [
+     6000.0,
+     20000.0
+    ],
+    "a": [
+     535844393.0,
+     -443385.381,
+     146.322399,
+     -0.0231844167,
+     1.91633517e-06,
+     -7.419662e-11,
+     1.06722405e-15
+    ],
+    "b": [
+     3391999.92,
+     -1201.22599
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   }
+  ]
+ },
+ "quality": {
+  "by_property": {
+   "thermo": {
+    "basis": "N",
+    "evidence": [
+     "NASA Glenn thermo.inp NASA-9 fits (McBride-NASA-TP-2002-211556); reference thermochemical data"
+    ],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "data": "McBride-NASA-TP-2002-211556",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_code": "g 1/98",
+  "species": "Hf:Cox,1989. Moore,1971. Gordon,1999."
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021' (nasa/cea file last modified 2026-06-22)",
+  "file_line": 5919,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_glenn.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

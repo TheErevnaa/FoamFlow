@@ -1,0 +1,146 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 544.556,
+  "molWeight": null,
+  "molWeight_note": "not available from a verified source in this pass (no NASA condensed entry)"
+ },
+ "formula": "Bi",
+ "id": "bismuth",
+ "missing": [
+  {
+   "property": "rho_liquid, mu_liquid",
+   "reason": "Assael et al. 2012 (antimony, bismuth, lead, nickel, silver; HTHP) not accessible"
+  },
+  {
+   "property": "rho_solid, kappa_solid, volume change on melting",
+   "reason": "no primary measurement could be read and verified from its source in this pass (compilations and databases excluded by the licence rule)"
+  },
+  {
+   "property": "cp solid / liquid",
+   "reason": "no NASA condensed entry for Bi; no verified primary source"
+  }
+ ],
+ "models": {},
+ "name": "Bismuth (pure)",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "reference",
+   "note": "NIST SRM 2235 certified fusion temperature 544.556 +/- 0.005 K (platinum resistance thermometry, ITS-90); Assael-JPCRD-2017-Bi anchors its correlation at 544.55 K",
+   "origin": "literature",
+   "source": ["NIST-SRM-2235"],
+   "uncertainty": {
+    "unit": "K",
+    "value": 0.005
+   },
+   "unit": "K",
+   "value": 544.556
+  },
+  "T_solidus": null,
+  "cautions": ["Bismuth, like gallium, expands on freezing (liquid denser than solid); volume change not stored because no verified source was read.", "No NASA Glenn condensed entry exists for Bi at the time of writing, so there is no cp model to reference.", "[phase_resolve] values taken from the certificate URL under certificates/archives/ (SRM 2235); a newer certificate (issued 2015) exists at certificates/2235.pdf and was not compared - re-verify."],
+  "cross_checks": [],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "reference",
+   "method": "as published (certified value, adiabatic calorimetry)",
+   "molar": null,
+   "molar_unit": "J/mol",
+   "note": "SRM 2235 certified 53.146 +/- 0.082 J/g (expansion factor 2, 95 %), 24 adiabatic runs 514-576 K",
+   "origin": "literature",
+   "source": ["NIST-SRM-2235"],
+   "uncertainty": {
+    "unit": "J/kg",
+    "value": 82.0
+   },
+   "unit": "J/kg",
+   "value": 53146.0
+  },
+  "liquid": null,
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": null,
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {
+  "kappa_liquid": {
+   "T_range": [545, 1110],
+   "Tm": 544.55,
+   "c1": 13.19939,
+   "c2": 0.01147,
+   "expression": "kappa = c1 + c2*(T - Tm)",
+   "form": "linear",
+   "p": null,
+   "source": "Assael-JPCRD-2017-Bi",
+   "table_checks": [
+    {
+     "T": 600,
+     "recomputed": 13.8354,
+     "unit": "W/m/K",
+     "value": 13.84
+    },
+    {
+     "T": 900,
+     "recomputed": 17.2764,
+     "unit": "W/m/K",
+     "value": 17.28
+    },
+    {
+     "T": 1100,
+     "recomputed": 19.5704,
+     "unit": "W/m/K",
+     "value": 19.57
+    }
+   ],
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 10.0
+   },
+   "unit": "W/m/K"
+  }
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: NIST-SRM-2235"],
+    "grade": "reference",
+    "stated_uncertainty": 0.005
+   },
+   "kappa_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2017-Bi"],
+    "grade": "good",
+    "stated_uncertainty": "10.0 % (95 %)"
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: NIST-SRM-2235"],
+    "grade": "reference",
+    "stated_uncertainty": 82.0
+   }
+  },
+  "cautions": ["Bismuth, like gallium, expands on freezing (liquid denser than solid); volume change not stored because no verified source was read.", "No NASA Glenn condensed entry exists for Bi at the time of writing, so there is no cp model to reference.", "values taken from the certificate URL under certificates/archives/ (SRM 2235); a newer certificate (issued 2015) exists at certificates/2235.pdf and was not compared - re-verify."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["NIST-SRM-2235", "Assael-JPCRD-2017-Bi"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "metal"
+}

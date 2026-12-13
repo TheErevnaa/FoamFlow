@@ -1,0 +1,198 @@
+{
+ "aliases": ["HumidAir", "moist air", "HAPropsSI"],
+ "availability": {
+  "Hha": "coolprop",
+  "Tdp": "coolprop",
+  "Twb": "coolprop",
+  "W": "coolprop",
+  "cp_ha": "coolprop",
+  "cv_ha": null,
+  "kappa": "coolprop",
+  "mu": "coolprop",
+  "psat": "coolprop",
+  "rho": "coolprop"
+ },
+ "cas": null,
+ "category": "fluid/humid-air",
+ "constants": {
+  "Tfreeze": null,
+  "Tmax": 623.15,
+  "Tmin": 200.0,
+  "molWeight": null,
+  "molWeightDryAir": 28.96546,
+  "molWeightWater": 18.015268,
+  "pmax": 1000000.0,
+  "pmin": 10000.0,
+  "referenceState": "CoolProp HAPropsSI default (Hha per kg humid air; h=0 for dry air and liquid water at 0 C convention of CoolProp HumidAirProp; only differences are meaningful)"
+ },
+ "derived": {
+  "provenance": {
+   "note": "humid air: derived state values only (no model forms); per kg humid air; R = relative humidity"
+  },
+  "states": {
+   "dry_air_1atm_298K": {
+    "Hha": 25148.4647,
+    "Pr": 0.707287021,
+    "R": 0.0,
+    "T": 298.15,
+    "Tdp": null,
+    "Twb": 281.383439,
+    "W": 0.0,
+    "cp_ha": 1006.2905,
+    "kappa": 0.0262468177,
+    "mu": 1.84479864e-05,
+    "nu": 1.55760259e-05,
+    "p": 101325.0,
+    "rho": 1.18438339
+   },
+   "rh50_1atm_298K": {
+    "Hha": 50044.1444,
+    "Pr": 0.710371286,
+    "R": 0.5,
+    "T": 298.15,
+    "Tdp": 287.016396,
+    "Twb": 291.034218,
+    "W": 0.0099733149,
+    "cp_ha": 1014.96948,
+    "kappa": 0.0262301669,
+    "mu": 1.83583426e-05,
+    "nu": 1.55926705e-05,
+    "p": 101325.0,
+    "rho": 1.17737
+   },
+   "rh50_1atm_323K": {
+    "Hha": 149688.132,
+    "Pr": 0.717480847,
+    "R": 0.5,
+    "T": 323.15,
+    "Tdp": 309.848938,
+    "Twb": 311.882166,
+    "W": 0.0406888731,
+    "cp_ha": 1042.53738,
+    "kappa": 0.0278985282,
+    "mu": 1.91999443e-05,
+    "nu": 1.79875822e-05,
+    "p": 101325.0,
+    "rho": 1.06739995
+   },
+   "saturated_1atm_298K": {
+    "Hha": 75230.307,
+    "Pr": 0.713682951,
+    "R": 1.0,
+    "T": 298.15,
+    "Tdp": 298.149995,
+    "Twb": 298.149995,
+    "W": 0.02027567,
+    "cp_ha": 1024.05712,
+    "kappa": 0.0262132082,
+    "mu": 1.82684338e-05,
+    "nu": 1.56089094e-05,
+    "p": 101325.0,
+    "rho": 1.17038502
+   }
+  }
+ },
+ "formula": null,
+ "grid": {
+  "R": {
+   "max": 1.0,
+   "meaning": "relative humidity, HAPropsSI input 'R'",
+   "min": 0.0,
+   "n": 11,
+   "spacing": "linear"
+  },
+  "T": {
+   "max": 623.15,
+   "min": 200.0,
+   "n": 101,
+   "spacing": "linear"
+  },
+  "extra_arrays": ["psat"],
+  "fields": ["W", "Hha", "cp_ha", "mu", "kappa", "rho", "Tdp", "Twb"],
+  "file": "HumidAir.npz",
+  "p": {
+   "n": 5,
+   "spacing": "list",
+   "values": [10000.0, 50000.0, 101325.0, 500000.0, 1000000.0]
+  },
+  "saturation": null,
+  "shape": "(n_p, n_T, n_R)",
+  "units": {
+   "Hha": "J/kg humid air",
+   "Tdp": "K",
+   "Twb": "K",
+   "W": "kg water / kg dry air",
+   "cp_ha": "J/kg humid air/K",
+   "kappa": "W/m/K",
+   "mu": "Pa s",
+   "psat": "Pa (pure water over T, NaN below triple point)",
+   "rho": "kg/m3 (humid air, 1/Vha)"
+  }
+ },
+ "id": "HumidAir",
+ "models": {},
+ "name": "Humid air",
+ "notes": "HAPropsSI is documented valid for T up to 623.15 K and p 0.1 to 10 MPa; CoolProp reports cv_ha not available. NaN marks points HAPropsSI refuses, mainly R near 1 when the saturation pressure of water exceeds the total pressure (boiling) and Tdp at R = 0 (undefined). Wet bulb / dew point are in K.",
+ "quality": {
+  "by_property": {
+   "eos": {
+    "basis": "N",
+    "evidence": ["source: Lemmon-JPCRD-2000; Wagner-JPCRD-2002; Hyland-Wexler-1983 (virial cross terms / enhancement factor, as implemented in CoolProp HumidAirProp) (CoolProp HumidAirP..."],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": ["source: Herrmann et al. 2009 (Herrmann2009); no numeric check in studies 01-04"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "mu": {
+    "basis": "N",
+    "evidence": ["source: Herrmann et al. 2009 (Herrmann2009); no numeric check in studies 01-04"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "psat": {
+    "basis": "N",
+    "evidence": ["source: Lemmon-JPCRD-2000; Wagner-JPCRD-2002; Hyland-Wexler-1983 (virial cross terms / enhancement factor, as implemented in CoolProp HumidAirProp) (CoolProp HumidAirP..."],
+    "grade": "good",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["composition/dewpoint-dependent properties follow ASHRAE RP-1485 / Hyland-Wexler virial treatment as implemented in CoolProp; not checked here"],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "conductivity": "Herrmann2009",
+  "cp0": null,
+  "eos": "Lemmon-JPCRD-2000; Wagner-JPCRD-2002; Hyland-Wexler-1983 (virial cross terms / enhancement factor, as implemented in CoolProp HumidAirProp)",
+  "melting_line": null,
+  "surface_tension": null,
+  "viscosity": "Herrmann2009"
+ },
+ "sanitize": {
+  "nan_fraction_by_field": {
+   "Hha": 0.456166,
+   "R": 0.0,
+   "Tdp": 0.547075,
+   "Twb": 0.456166,
+   "W": 0.456166,
+   "cp_ha": 0.456166,
+   "kappa": 0.456166,
+   "mu": 0.456166,
+   "psat": 0.039604,
+   "rho": 0.456166
+  },
+  "nan_fraction_note": "computed from the current grid npz (NaN = masked, CoolProp failure, or structural NaN such as T < Tfreeze); the pass-1 masked counts were overwritten by the second sanitize pass and are not recoverable: D:/FoamFlow_MatLib/logs/sanitize_stats.json holds the pass-2 zeros only"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "backend": "HAPropsSI",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_humid_air.py",
+  "tool": "CoolProp",
+  "version": "8.0.0"
+ }
+}

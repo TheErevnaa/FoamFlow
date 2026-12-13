@@ -1,0 +1,291 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 993.0,
+  "emissivity": null,
+  "kappa": 4.2,
+  "kappa_Tref": 673.15,
+  "nu": null,
+  "rho": 2400.0
+ },
+ "functions": {
+  "cp": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 nodes, linear interpolation (ht refractory_VDI_Cp)",
+   "values": [
+    [
+     673.15,
+     993.0
+    ],
+    [
+     873.15,
+     1043.0
+    ],
+    [
+     1073.15,
+     1072.0
+    ],
+    [
+     1273.15,
+     1095.0
+    ],
+    [
+     1473.15,
+     1118.0
+    ]
+   ]
+  },
+  "kappa": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 equally spaced nodes, linear interpolation (ht refractory_VDI_k)",
+   "values": [
+    [
+     673.15,
+     4.2
+    ],
+    [
+     873.15,
+     4.41
+    ],
+    [
+     1073.15,
+     4.58
+    ],
+    [
+     1273.15,
+     4.73
+    ],
+    [
+     1473.15,
+     4.86
+    ]
+   ]
+  }
+ },
+ "id": "sic_40pct",
+ "models": {
+  "constIsoSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "kappa": 4.2,
+   "max_rel_err": 0.135802469,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0832882398
+  },
+  "eConst": {
+   "Cv": 993.0,
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "hf": 0.0,
+   "max_rel_err": 0.111806798,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0714971744
+  },
+  "eIcoTabulated": {
+   "Cv": [
+    [
+     673.15,
+     993.0
+    ],
+    [
+     873.15,
+     1043.0
+    ],
+    [
+     1073.15,
+     1072.0
+    ],
+    [
+     1273.15,
+     1095.0
+    ],
+    [
+     1473.15,
+     1118.0
+    ]
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0,
+   "sf": 0.0
+  },
+  "ePolynomial": {
+   "CvCoeffs": [
+    787.420529,
+    0.384409594,
+    -0.000110855905,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.00434949841,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.00196212661,
+   "sf": 0.0
+  },
+  "exponentialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "Tref": 995.816711,
+   "kappa0": 4.51562426,
+   "max_rel_err": 0.000919754288,
+   "meets_tolerance": true,
+   "n0": 0.187050849,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.000290916194
+  },
+  "polynomialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappaCoeffs": [
+    3.33363759,
+    0.00150654589,
+    -3.2189702e-07,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "max_rel_err": 0.00143610707,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.000509606921
+  },
+  "solidDisplacement": null,
+  "tabulatedSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappa": [
+    [
+     673.15,
+     4.2
+    ],
+    [
+     873.15,
+     4.41
+    ],
+    [
+     1073.15,
+     4.58
+    ],
+    [
+     1273.15,
+     4.73
+    ],
+    [
+     1473.15,
+     4.86
+    ]
+   ],
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  }
+ },
+ "name": "SIC 40%",
+ "notes": [
+  "kappa and cp constants are the lowest tabulated temperature (673.15 K); valid 673.15-1473.15 K only"
+ ],
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "VDI-HeatAtlas-2010",
+  "handbook": "VDI Heat Atlas 2nd ed. 2010",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "VDI",
+  "ht_key": "SIC 40%",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "refractory"
+}

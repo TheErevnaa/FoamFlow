@@ -1,0 +1,291 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 1013.0,
+  "emissivity": null,
+  "kappa": 3.01,
+  "kappa_Tref": 673.15,
+  "nu": null,
+  "rho": 3100.0
+ },
+ "functions": {
+  "cp": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 nodes, linear interpolation (ht refractory_VDI_Cp)",
+   "values": [
+    [
+     673.15,
+     1013.0
+    ],
+    [
+     873.15,
+     1067.0
+    ],
+    [
+     1073.15,
+     1100.0
+    ],
+    [
+     1273.15,
+     1126.0
+    ],
+    [
+     1473.15,
+     1152.0
+    ]
+   ]
+  },
+  "kappa": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 equally spaced nodes, linear interpolation (ht refractory_VDI_k)",
+   "values": [
+    [
+     673.15,
+     3.01
+    ],
+    [
+     873.15,
+     3.02
+    ],
+    [
+     1073.15,
+     3.03
+    ],
+    [
+     1273.15,
+     3.04
+    ],
+    [
+     1473.15,
+     3.05
+    ]
+   ]
+  }
+ },
+ "id": "corundum_spinel",
+ "models": {
+  "constIsoSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "kappa": 3.01,
+   "max_rel_err": 0.0131147541,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.00723997843
+  },
+  "eConst": {
+   "Cv": 1013.0,
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "hf": 0.0,
+   "max_rel_err": 0.120659722,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0768226804
+  },
+  "eIcoTabulated": {
+   "Cv": [
+    [
+     673.15,
+     1013.0
+    ],
+    [
+     873.15,
+     1067.0
+    ],
+    [
+     1073.15,
+     1100.0
+    ],
+    [
+     1273.15,
+     1126.0
+    ],
+    [
+     1473.15,
+     1152.0
+    ]
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0,
+   "sf": 0.0
+  },
+  "ePolynomial": {
+   "CvCoeffs": [
+    789.523976,
+    0.414846428,
+    -0.000116886076,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.00434702428,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.00190022174,
+   "sf": 0.0
+  },
+  "exponentialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "Tref": 995.816711,
+   "kappa0": 3.02739163,
+   "max_rel_err": 0.000840994748,
+   "meets_tolerance": true,
+   "n0": 0.0168609659,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.000375797128
+  },
+  "polynomialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappaCoeffs": [
+    2.9763425,
+    5e-05,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "max_rel_err": 1.47518291e-16,
+   "meets_tolerance": true,
+   "order": 1,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 5.05153201e-17
+  },
+  "solidDisplacement": null,
+  "tabulatedSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappa": [
+    [
+     673.15,
+     3.01
+    ],
+    [
+     873.15,
+     3.02
+    ],
+    [
+     1073.15,
+     3.03
+    ],
+    [
+     1273.15,
+     3.04
+    ],
+    [
+     1473.15,
+     3.05
+    ]
+   ],
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  }
+ },
+ "name": "Corundum Spinel",
+ "notes": [
+  "kappa and cp constants are the lowest tabulated temperature (673.15 K); valid 673.15-1473.15 K only"
+ ],
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "VDI-HeatAtlas-2010",
+  "handbook": "VDI Heat Atlas 2nd ed. 2010",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "VDI",
+  "ht_key": "Corundum Spinel",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "refractory"
+}

@@ -1,0 +1,132 @@
+﻿version: 1
+backend: openfoam_v13
+
+moving_boundary_motion_solvers:
+  displacementLaplacian:
+    display_name: Displacement Laplacian
+    coeffs_name: displacementLaplacianCoeffs
+    parameters: {}
+  velocityLaplacian:
+    display_name: Velocity Laplacian
+    coeffs_name: velocityLaplacianCoeffs
+    parameters: {}
+  velocityComponentLaplacian:
+    display_name: Velocity Component Laplacian
+    parameters:
+      component: {type: enum, values: [x, y, z], default: x}
+      diffusivity: {type: directionalVector, default: [1, 1, 1]}
+  # v13 displacementComponentLaplacianFvMotionSolver (libfvMotionSolvers.so):
+  # reads `component` (x|y|z) and `diffusivity` from the mover dictionary and
+  # the pointScalarField 0/pointDisplacement<component> (MUST_READ).
+  displacementComponentLaplacian:
+    display_name: Displacement Component Laplacian
+    parameters:
+      component: {type: enum, values: [x, y, z], default: x}
+      diffusivity: {type: motionDiffusivity, default: inverseDistance}
+  # SMC-041. None of these reads `diffusivity`; their parameters are written flat
+  # into the mover from advancedOptions.movingBoundarySolverCoeffs.
+  # displacementLinearMotionSolver.C:55-57: axis, xFixed, xMoving.
+  displacementLinear:
+    display_name: Displacement Linear
+    parameters: {}
+  # multiSolidBodyMotionSolver.C:65-84: one solidBodyMotionFunction sub-dict per cellZone.
+  multiSolidBody:
+    display_name: Multi Solid Body
+    parameters: {}
+  # interpolatingSolidBodyMotionSolver.C:96-101. (points0 is a virtual base with no
+  # run-time selection entry, so it is deliberately not offered.)
+  interpolatingSolidBody:
+    display_name: Interpolating Solid Body
+    parameters: {}
+  displacementSBRStress:
+    display_name: Displacement SBR Stress
+    coeffs_name: displacementSBRStressCoeffs
+    parameters: {}
+  # v13 registers TypeName("displacementLayered") — the longer
+  # "displacementLayeredMotion" is the C++ class name, NOT the dictionary type,
+  # and would fatal with "Unknown motionSolver type".
+  displacementLayered:
+    display_name: Displacement Layered Motion
+    coeffs_name: displacementLayeredCoeffs
+    parameters: {}
+    expert_only: true
+  # Single-body 6-DoF rigid-body motion solver (libsixDoFRigidBodyMotion.so).
+  # The motion solver owns the body itself and moves the named patches, so it
+  # needs no pointDisplacement boundary condition — v13 has no
+  # sixDoFRigidBodyDisplacement pointPatchField at all. Distinct from
+  # rigidBodyMotion, which is the multi-body articulated (joints) solver.
+  sixDoFRigidBodyMotion:
+    display_name: Six-DoF Rigid Body Motion
+    parameters:
+      innerDistance: {type: scalar, default: 0}
+      outerDistance: {type: scalar, default: 0}
+      velocity: {type: vector, default: [0, 0, 0]}
+      angularMomentum: {type: vector, default: [0, 0, 0]}
+      report: {type: bool, default: true}
+
+diffusivity:
+  inverseDistance:
+    display_name: Inverse Distance
+  uniform:
+    display_name: Uniform
+  directional:
+    display_name: Directional
+  # v13 src/fvMotionSolver/motionDiffusivity: each reads its own arguments after the type word.
+  inverseFaceDistance:
+    display_name: Inverse Face Distance
+  inversePointDistance:
+    display_name: Inverse Point Distance
+  inverseVolume:
+    display_name: Inverse Volume
+  motionDirectional:
+    display_name: Motion Directional
+  file:
+    display_name: From File (constant/)
+  quadratic:
+    display_name: Quadratic (wraps another)
+  exponential:
+    display_name: Exponential (wraps another)
+
+topo_changers:
+  none:
+    display_name: None
+    parameters: {}
+  meshToMesh:
+    display_name: Mesh To Mesh (pre-generated meshes)
+    evidence: engine2Valve2D, movingCone, kivaTest
+    parameters:
+      timesInclude: {type: string, default: '/constant/meshTimes'}
+      timesInline:  {type: list,   default: []}
+      repeat:       {type: number, default: ''}
+      timeDelta:    {type: number, default: '1e-6'}
+  refiner:
+    display_name: AMR Refiner
+    evidence: damBreak3D, floatingObject, rotatingCube, sloshingTank3D3DoF
+    parameters:
+      field:              {type: string,  default: alpha.water}
+      lowerRefineLevel:   {type: number,  default: 0.001}
+      upperRefineLevel:   {type: number,  default: 0.999}
+      nBufferLayers:      {type: integer, default: 1}
+      maxRefinement:      {type: integer, default: 2}
+      maxCells:           {type: integer, default: 200000}
+      dumpLevel:          {type: integer, default: 0}
+      correctFluxes:      {type: flux_pairs, default: []}
+
+distributors:
+  none:
+    display_name: None
+    parameters: {}
+  loadBalancer:
+    display_name: Load Balancer
+    evidence: cyclone, aachenBomb, counterFlowFlame2D_GRI
+    parallel_only: true
+    parameters:
+      redistributionInterval: {type: integer, default: 10}
+      multiConstraint:        {type: bool,    default: false}
+  distributor:
+    display_name: Distributor
+    evidence: floatingObject, rotatingCube
+    parallel_only: true
+    parameters:
+      redistributionInterval: {type: integer, default: 10}
+      maxImbalance:           {type: number,  default: 0.1}

@@ -1,0 +1,1368 @@
+# OpenFOAM v13 Boundary Condition Database
+# Searchable database for the BC browser dialog
+#
+# Each entry describes a boundary condition type with its
+# compatible fields, patch types, and solver modules.
+
+version: "13"
+
+boundary_conditions:
+  # ── Velocity ──
+  - name: fixedValue
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Fixed value at the boundary
+    parameters: {value: "uniform (...)"}
+    solver_modules: [all]
+
+  - name: zeroGradient
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Zero gradient (Neumann) condition
+    parameters: {}
+    solver_modules: [all]
+
+  - name: calculated
+    fields: [nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Value computed from other fields (derived-field BC, e.g. nut/alphat at inlets/outlets)
+    parameters: {value: "uniform (...)"}
+    solver_modules: [all]
+
+  - name: fixedGradient
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Fixed gradient at the boundary
+    source: "src/finiteVolume/fields/fvPatchFields/basic/fixedGradient/fixedGradientFvPatchField.C:57 (gradient is essential)"
+    parameters: {gradient: "uniform (...)"}
+    solver_modules: [all]
+
+  - name: inletOutlet
+    fields: [U, k, epsilon, omega]
+    patch_types: [patch]
+    description: Switches between fixed and zero-gradient based on flow direction
+    parameters: {inletValue: "uniform ...", value: "uniform ..."}
+    solver_modules: [all]
+
+  - name: pressureInletOutletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Velocity BC for pressure-driven inlet/outlet
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [incompressibleFluid, fluid]
+
+  - name: flowRateInletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Velocity BC that applies a specified inward flow rate
+    parameters: {volumetricFlowRate: "1", value: "uniform (0 0 0)"}
+    solver_modules: [all]
+
+  - name: flowRateOutletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Velocity BC that applies a specified outward flow rate
+    parameters: {volumetricFlowRate: "1", value: "uniform (0 0 0)"}
+    solver_modules: [all]
+
+  - name: variableHeightFlowRateInletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Open-channel inlet velocity BC using the phase height
+    parameters: {alpha: "alpha.water", flowRate: "1", value: "uniform (0 0 0)"}
+    solver_modules: [multiphaseEuler]
+
+  - name: outletPhaseMeanVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Open-channel outlet velocity BC with a specified phase mean velocity
+    parameters: {alpha: "alpha.water", UnMean: "1"}
+    solver_modules: [multiphaseEuler]
+
+  - name: noSlip
+    fields: [U]
+    patch_types: [wall]
+    description: No-slip velocity wall condition (U = 0)
+    parameters: {}
+    solver_modules: [all]
+
+  - name: slip
+    fields: [U]
+    patch_types: [wall, patch]
+    description: Slip condition (zero shear stress)
+    parameters: {}
+    solver_modules: [all]
+
+  - name: movingWallVelocity
+    fields: [U]
+    patch_types: [wall]
+    description: Velocity condition for moving walls
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [all]
+
+  - name: rotatingWallVelocity
+    fields: [U]
+    patch_types: [wall]
+    description: Rotating wall velocity
+    parameters: {origin: "(0 0 0)", axis: "(0 0 1)", omega: "constant 10.47"}
+    solver_modules: [all]
+
+  - name: surfaceNormalFixedValue
+    fields: [U]
+    patch_types: [patch]
+    description: Fixed velocity normal to surface
+    parameters: {refValue: "uniform -1"}
+    solver_modules: [all]
+
+  - name: surfaceNormalUniformFixedValue
+    fields: [U]
+    patch_types: [patch]
+    description: Uniform or time-varying velocity normal to surface
+    parameters: {uniformValue: "constant -1"}
+    solver_modules: [all]
+
+  - name: swirlInletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Swirl inlet velocity with axial, radial, and angular components
+    parameters: {origin: "(0 0 0)", axis: "(0 0 1)", axialVelocity: "constant 1", radialVelocity: "constant 0", omega: "constant 0"}
+    solver_modules: [all]
+
+  - name: freestream
+    fields: [U]
+    patch_types: [patch]
+    description: Freestream condition (external aerodynamics)
+    parameters: {freestreamValue: "uniform (...)"}
+    solver_modules: [incompressibleFluid, fluid]
+
+  - name: freestreamVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Freestream velocity condition for inlet/outlet external flow
+    parameters: {freestreamValue: "uniform (...)"}
+    solver_modules: [incompressibleFluid, fluid]
+
+  - name: pressureInletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Inlet velocity derived from flux for a pressure-specified inlet
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [incompressibleFluid, fluid]
+
+  - name: pressureInletOutletParSlipVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Pressure inlet/outlet velocity with tangential (par-slip) component on outflow
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: fixedNormalInletOutletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Fixed normal component with inletOutlet tangential behaviour
+    parameters: {fixTangentialInflow: "false", normalVelocity: "uniform (0 0 0)", value: "uniform (0 0 0)"}
+    solver_modules: [all]
+
+  - name: translatingWallVelocity
+    fields: [U]
+    patch_types: [wall]
+    description: Wall moving with a fixed translational velocity (no mesh motion)
+    parameters: {U: "(0 0 0)"}
+    solver_modules: [all]
+
+  - name: movingWallSlipVelocity
+    fields: [U]
+    patch_types: [wall]
+    description: Moving-wall velocity with slip (tangential) treatment
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [all]
+
+  - name: fluxCorrectedVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Velocity corrected to match the boundary flux (outlets)
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: freestreamPressure
+    fields: [p]
+    patch_types: [patch]
+    description: Freestream pressure condition
+    parameters: {freestreamValue: "uniform 0"}
+    solver_modules: [incompressibleFluid, fluid]
+
+  # ── Pressure ──
+  - name: fixedFluxPressure
+    fields: [p, p_rgh]
+    patch_types: [wall]
+    description: Adjusts pressure gradient for fixed-flux velocity
+    parameters: {value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: totalPressure
+    fields: [p]
+    patch_types: [patch]
+    description: Total pressure condition (static + dynamic)
+    parameters: {p0: "uniform 0", U: U, phi: phi}
+    solver_modules: [all]
+
+  - name: waveTransmissive
+    fields: [p, p_rgh, U]
+    patch_types: [patch]
+    description: Advective wave-transmissive outlet condition
+    parameters: {field: p, gamma: "1.4", value: "uniform 0"}
+    solver_modules: [fluid]
+
+  - name: fanPressure
+    fields: [p, p_rgh]
+    patch_types: [patch]
+    description: Pressure outlet/inlet condition with a fan pressure curve
+    parameters: {direction: out, fanCurve: table, p0: "uniform 0", value: "uniform 0"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: prghTotalPressure
+    fields: [p_rgh]
+    patch_types: [patch]
+    description: Total pressure minus hydrostatic component
+    parameters: {p0: "uniform 0"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: prghPressure
+    fields: [p_rgh]
+    patch_types: [patch, wall]
+    description: Buoyant static pressure (p_rgh) from a specified total pressure p
+    parameters: {p: "uniform 0", value: "uniform 0"}
+    solver_modules: [fluid, incompressibleFluid, incompressibleVoF, compressibleVoF]
+
+  - name: prghTotalHydrostaticPressure
+    fields: [p_rgh]
+    patch_types: [patch]
+    description: Total pressure with hydrostatic initialisation for buoyant flows
+    parameters: {value: "uniform 0"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: prghCyclicPressure
+    fields: [p_rgh]
+    patch_types: [cyclic]
+    description: Cyclic p_rgh with an imposed jump for buoyant periodic flows
+    source: "src/finiteVolume/fields/fvPatchFields/derived/prghCyclicPressure/prghCyclicPressureFvPatchScalarField.C:42-60 (FA-RP1-2: rhoInf on the owner side)"
+    parameters: {patchType: cyclic, rhoInf: "1", value: "uniform 0"}
+    optional: {rho: "rho", jump: "uniform 0"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: entrainmentPressure
+    fields: [p, p_rgh]
+    patch_types: [patch]
+    description: Open-boundary entrainment pressure (inflow/outflow) for atmospheric/buoyant flows
+    parameters: {value: "uniform 0"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: prghEntrainmentPressure
+    fields: [p_rgh]
+    patch_types: [patch]
+    description: Entrainment pressure on p_rgh for buoyant/atmospheric open boundaries
+    parameters: {value: "uniform 0"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: uniformTotalPressure
+    fields: [p]
+    patch_types: [patch]
+    description: Total pressure with a uniform, optionally time-varying p0
+    parameters: {p0: "uniform 0", value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: fixedFluxExtrapolatedPressure
+    fields: [p, p_rgh]
+    patch_types: [patch, wall]
+    description: Fixed-flux pressure with extrapolated boundary value
+    # FA-RF3-8 (D9): a fixedFluxPressure; value and gradient are read only together, both optional.
+    source: "src/finiteVolume/fields/fvPatchFields/derived/fixedFluxExtrapolatedPressure/fixedFluxExtrapolatedPressureFvPatchScalarField.C:32-39; derived/fixedFluxPressure/fixedFluxPressureFvPatchScalarField.C:41-57"
+    parameters: {}
+    optional: {value: "uniform 0", gradient: "uniform 0"}
+    solver_modules: [all]
+
+  - name: plenumPressure
+    fields: [p]
+    patch_types: [patch]
+    description: Plenum-chamber (0-D) pressure inlet for compressible flows
+    source: "src/finiteVolume/fields/fvPatchFields/derived/plenumPressure/plenumPressureFvPatchScalarField.C:43-62 (FA-RP1-2; values of tutorials/fluid/helmholtzResonance/0/p)"
+    parameters: {gamma: "1.4", R: "287.04", supplyMassFlowRate: "1e-4", supplyTotalTemperature: "300", plenumVolume: "1.25e-4", plenumDensity: "1.1613", plenumTemperature: "300", inletAreaRatio: "1", inletDischargeCoefficient: "0.8", value: "uniform 1e5"}
+    optional: {timeScale: "1e-4", rho: "1.2", phi: "phi", U: "U"}
+    solver_modules: [fluid]
+
+  - name: fanPressureJump
+    fields: [p, p_rgh]
+    patch_types: [cyclic]
+    description: Cyclic fan pressure-jump from a fan curve
+    parameters: {fanCurve: table, jumpTable: table, value: "uniform 0"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: fixedMean
+    fields: [p, U, T, scalar]
+    patch_types: [patch]
+    description: Constrains the patch-mean to a fixed value while keeping the profile
+    parameters: {meanValue: "0"}
+    solver_modules: [all]
+
+  # ── Turbulence ──
+  - name: kqRWallFunction
+    fields: [k, R]
+    patch_types: [wall]
+    description: Wall function for turbulent kinetic energy and Reynolds stress
+    parameters: {value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: epsilonWallFunction
+    fields: [epsilon]
+    patch_types: [wall]
+    description: Wall function for turbulence dissipation rate
+    parameters: {value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: omegaWallFunction
+    fields: [omega]
+    patch_types: [wall]
+    description: Wall function for specific dissipation rate
+    parameters: {value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: nutUSpaldingWallFunction
+    fields: [nut]
+    patch_types: [wall]
+    description: Continuous wall function for turbulent viscosity (Spalding)
+    parameters: {value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: nutkWallFunction
+    fields: [nut]
+    patch_types: [wall]
+    description: Wall function for nut based on turbulent KE
+    parameters: {value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: nutkRoughWallFunction
+    fields: [nut]
+    patch_types: [wall]
+    description: Rough wall function for nut based on k
+    parameters: {Ks: "uniform 0", Cs: "uniform 0.5", value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: nutURoughWallFunction
+    fields: [nut]
+    patch_types: [wall]
+    description: Rough wall function for nut based on velocity U
+    parameters: {Ks: "uniform 0", Cs: "uniform 0.5", value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: nutkAtmRoughWallFunction
+    fields: [nut]
+    patch_types: [wall]
+    description: Atmospheric rough-wall function for nut (surface roughness length z0); the only atmospheric wall function in Foundation-13
+    parameters: {z0: "uniform 0.1", value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: nutUWallFunction
+    fields: [nut]
+    patch_types: [wall]
+    description: Wall function for nut based on velocity U (high-Re)
+    parameters: {value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: nutLowReWallFunction
+    fields: [nut]
+    patch_types: [wall]
+    description: Low-Reynolds-number wall function for nut (resolved near-wall mesh)
+    parameters: {value: "uniform 0"}
+    solver_modules: [all]
+
+  - name: "compressible::alphatWallFunction"
+    fields: [alphat]
+    patch_types: [wall]
+    description: Compressible wall function for thermal diffusivity
+    parameters: {Prt: 0.85, value: "uniform 0"}
+    solver_modules: [fluid]
+
+  - name: "compressible::alphatJayatillekeWallFunction"
+    fields: [alphat]
+    patch_types: [wall]
+    description: Compressible Jayatilleke wall function for thermal diffusivity
+    parameters: {Prt: 0.85, value: "uniform 0"}
+    solver_modules: [fluid]
+
+  - name: turbulentIntensityKineticEnergyInlet
+    fields: [k]
+    patch_types: [patch]
+    description: Inlet k from turbulence intensity
+    parameters: {intensity: 0.05, value: "uniform 1"}
+    solver_modules: [all]
+
+  - name: turbulentMixingLengthDissipationRateInlet
+    fields: [epsilon]
+    patch_types: [patch]
+    description: Inlet epsilon from mixing length
+    parameters: {mixingLength: 0.1, value: "uniform 1"}
+    solver_modules: [all]
+
+  - name: turbulentMixingLengthFrequencyInlet
+    fields: [omega]
+    patch_types: [patch]
+    description: Inlet omega from mixing length
+    parameters: {mixingLength: 0.1, value: "uniform 1"}
+    solver_modules: [all]
+
+  - name: atmBoundaryLayerInletK
+    fields: [k]
+    patch_types: [patch]
+    description: Atmospheric boundary layer inlet for turbulent kinetic energy k
+    source: "src/atmosphericModels/derivedFvPatchFields/atmBoundaryLayer/atmBoundaryLayer.C:111-130 (FA-RP1-2)"
+    parameters: {flowDir: "(1 0 0)", zDir: "(0 0 1)", Uref: 10, Zref: 10, z0: "uniform 0.1", zGround: "uniform 0"}
+    solver_modules: [all]
+
+  - name: atmBoundaryLayerInletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Atmospheric boundary layer inlet for velocity
+    source: "src/atmosphericModels/derivedFvPatchFields/atmBoundaryLayer/atmBoundaryLayer.C:111-130 (FA-RP1-2)"
+    parameters: {flowDir: "(1 0 0)", zDir: "(0 0 1)", Uref: 10, Zref: 10, z0: "uniform 0.1", zGround: "uniform 0"}
+    solver_modules: [all]
+
+  - name: atmBoundaryLayerInletEpsilon
+    fields: [epsilon]
+    patch_types: [patch]
+    description: Atmospheric boundary layer inlet for dissipation rate epsilon
+    source: "src/atmosphericModels/derivedFvPatchFields/atmBoundaryLayer/atmBoundaryLayer.C:111-130 (FA-RP1-2)"
+    parameters: {flowDir: "(1 0 0)", zDir: "(0 0 1)", Uref: 10, Zref: 10, z0: "uniform 0.1", zGround: "uniform 0"}
+    solver_modules: [all]
+
+  # ── Thermal ──
+  - name: externalTemperature
+    fields: [T]
+    patch_types: [wall]
+    description: External heat transfer (fixed flux q, or convection h+Ta, plus optional radiation); kappa taken from the thermophysical transport model
+    parameters: {q: "constant 0", h: "constant 10", Ta: "constant 300", emissivity: 0}
+    solver_modules: [fluid]
+
+  - name: inletOutletTotalTemperature
+    fields: [T]
+    patch_types: [patch]
+    description: Total-temperature inlet with inletOutlet behaviour on outflow
+    source: "src/finiteVolume/fields/fvPatchFields/derived/inletOutletTotalTemperature/inletOutletTotalTemperatureFvPatchScalarField.C:42-46 (FA-RP1-2: gamma required, inletValue not read)"
+    parameters: {gamma: "1.4", T0: "uniform 300", value: "uniform 300"}
+    optional: {U: "U", phi: "phi", psi: "psi"}
+    solver_modules: [fluid]
+
+  - name: totalTemperature
+    fields: [T]
+    patch_types: [patch]
+    description: Total (stagnation) temperature inlet
+    parameters: {gamma: "1.4", T0: "uniform 300", value: "uniform 300"}
+    solver_modules: [fluid]
+
+  - name: externalCoupledTemperature
+    fields: [T]
+    patch_types: [wall]
+    description: Temperature coupled to an external solver via file exchange
+    parameters: {value: "uniform 300"}
+    solver_modules: [fluid]
+
+  - name: coupledTemperature
+    fields: [T]
+    patch_types: [wall]
+    description: Conjugate heat transfer (CHT) coupling with a neighbour region; radiation via qr/qrNbr. kappa taken from the thermophysical transport model (no kappaMethod)
+    parameters: {Tnbr: T, qrNbr: none, qr: none, value: "uniform 300"}
+    solver_modules: [fluid]
+
+  # ── VoF / Multiphase ──
+  - name: contactAngle
+    fields: [alpha]
+    patch_types: [wall]
+    description: Two-phase contact angle with a runtime-selectable model in a 'contactAngle' sub-dict (constant theta0, or dynamic theta0/uTheta/thetaAdv/thetaRec)
+    parameters: {contactAngle: "{ type constant; theta0 90; }", limit: "gradient", value: "uniform 0"}
+    solver_modules: [incompressibleVoF, compressibleVoF]
+
+  - name: alphaContactAngle
+    fields: [alpha]
+    patch_types: [wall]
+    description: Multiphase contact angle; contactAngleProperties keyed by the other phase name, each holding theta0 (degrees)
+    parameters: {contactAngleProperties: "{ <phase> { theta0 90; } }", value: "uniform 0"}
+    solver_modules: [incompressibleMultiphaseVoF, compressibleMultiphaseVoF]
+
+  - name: variableHeightFlowRate
+    fields: [alpha]
+    patch_types: [patch]
+    description: Variable height flow rate inlet for VoF
+    parameters: {lowerBound: 0, upperBound: 1}
+    solver_modules: [incompressibleVoF]
+
+  # ── Cyclic / Periodic ──
+  - name: cyclic
+    fields: [U, p, T, k, epsilon, omega, nut, alphat]
+    patch_types: [cyclic]
+    description: Cyclic (periodic) boundary condition
+    parameters: {}
+    solver_modules: [all]
+
+  # ── Symmetry / Empty ──
+  - name: symmetry
+    fields: [U, p, T, k, epsilon, omega, nut, alphat]
+    patch_types: [symmetry]
+    description: Symmetry condition (general, possibly curved)
+    parameters: {}
+    solver_modules: [all]
+
+  - name: symmetryPlane
+    fields: [U, p, T, k, epsilon, omega, nut, alphat]
+    patch_types: [symmetryPlane]
+    description: Planar symmetry condition (flat patch)
+    parameters: {}
+    solver_modules: [all]
+
+  - name: empty
+    fields: [U, p, T, k, epsilon, omega, nut, alphat]
+    patch_types: [empty]
+    description: Empty condition for 2D cases
+    parameters: {}
+    solver_modules: [all]
+
+  - name: wedge
+    fields: [U, p, T, k, epsilon, omega, nut, alphat]
+    patch_types: [wedge]
+    description: Wedge condition for axisymmetric cases
+    parameters: {}
+    solver_modules: [all]
+
+  # ── Advanced / Coded ──
+  - name: codedFixedValue
+    fields: [U, p, T, scalar]
+    patch_types: [patch, wall]
+    description: User-coded boundary condition with runtime compilation
+    parameters: {name: myBC, code: "// C++ code"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: codedMixed
+    fields: [U, p, T, scalar]
+    patch_types: [patch, wall]
+    description: User-coded mixed BC with runtime compilation
+    parameters: {name: myMixedBC, code: "// C++ code"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: uniformFixedValue
+    fields: [U, p, T, scalar]
+    patch_types: [patch, wall]
+    description: Uniform fixed value with time-varying support
+    parameters: {uniformValue: "constant ..."}
+    solver_modules: [all]
+
+  - name: uniformInletOutlet
+    fields: [U, k, epsilon, omega]
+    patch_types: [patch]
+    description: Uniform inlet-outlet with time-varying support
+    parameters: {uniformInletValue: "constant ...", phi: phi}
+    solver_modules: [all]
+
+  - name: mappedValue
+    fields: [U, p, T, k, epsilon, omega, scalar]
+    patch_types: [patch, wall]
+    description: Maps a value from a named source patch/region (v13 mapped framework)
+    parameters: {field: T, setAverage: false, average: "0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: fixedProfile
+    fields: [U, p, T, k, epsilon, omega, scalar]
+    patch_types: [patch, wall]
+    description: Fixed value following a Function1 profile along a direction (titaniaSynthesis wall temperature)
+    source: "src/finiteVolume/fields/fvPatchFields/derived/fixedProfile/fixedProfileFvPatchField.C:41-44 (profile, origin, direction)"
+    parameters: {profile: "table ((0 0) (1 1))", direction: "(1 0 0)", origin: "0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: mixed
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: "Generic mixed condition: blend of fixed value and fixed gradient"
+    source: "src/finiteVolume/fields/fvPatchFields/basic/mixed/mixedFvPatchField.H:100 (v13 gap BFS-021)"
+    parameters: {refValue: "uniform 0", refGradient: "uniform 0", valueFraction: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: outletInlet
+    fields: [U, p, T, k, epsilon, omega, scalar]
+    patch_types: [patch]
+    description: Zero gradient on outflow, outletValue on backflow (inverse of inletOutlet)
+    source: "src/finiteVolume/fields/fvPatchFields/derived/outletInlet/outletInletFvPatchField.H:108 (v13 gap BFS-022)"
+    parameters: {outletValue: "uniform 0"}
+    optional: {phi: "phi", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: fixedValueInletOutlet
+    fields: [U, p, T, k, epsilon, omega, scalar]
+    patch_types: [patch]
+    description: Fixed value on inflow, zero gradient on outflow
+    source: "src/finiteVolume/fields/fvPatchFields/derived/fixedValueInletOutlet/fixedValueInletOutletFvPatchField.H:89 (v13 gap BFS-023)"
+    parameters: {value: "uniform 0"}
+    optional: {phi: "phi"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: directionMixed
+    fields: [U]
+    patch_types: [patch, wall]
+    description: Mixed condition applied along the face normal direction only
+    source: "src/finiteVolume/fields/fvPatchFields/basic/directionMixed/directionMixedFvPatchField.H:69 (v13 gap BFS-024)"
+    parameters: {refValue: "uniform (0 0 0)", refGradient: "uniform (0 0 0)", valueFraction: "uniform (0 0 0 0 0 0)"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: uniformFixedGradient
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Fixed gradient given by a Function1 of time
+    source: "src/finiteVolume/fields/fvPatchFields/derived/uniformFixedGradient/uniformFixedGradientFvPatchField.H:88 (v13 gap BFS-025); uniformFixedGradientFvPatchField.C:34-48 (uniformGradient Function1 required)"
+    parameters: {uniformGradient: "constant 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: fixedJump
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [cyclic]
+    description: Fixed jump across a cyclic/baffle pair
+    source: "src/finiteVolume/fields/fvPatchFields/derived/fixedJump/fixedJumpFvPatchField.H:95 (v13 gap BFS-026); fixedJumpFvPatchField.C:52-64 (jump read on the owner patch); fvPatchFieldNew.C:150-165 (without patchType cyclic the constraint type replaces fixedJump)"
+    parameters: {patchType: cyclic, jump: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: uniformJump
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [cyclic]
+    description: Jump across a cyclic/baffle pair given by a Function1
+    source: "src/finiteVolume/fields/fvPatchFields/derived/uniformJump/uniformJumpFvPatchField.H:110 (v13 gap BFS-027); uniformJumpFvPatchField.C:38-58 (jumpTable Function1 read on the owner patch); fvPatchFieldNew.C:150-165"
+    parameters: {patchType: cyclic, jumpTable: "constant 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: pressureInletUniformVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Pressure-driven inlet velocity, uniform over the patch
+    source: "src/finiteVolume/fields/fvPatchFields/derived/pressureInletUniformVelocity/pressureInletUniformVelocityFvPatchVectorField.H:70 (v13 gap BFS-028)"
+    parameters: {value: "uniform (0 0 0)"}
+    optional: {phi: "phi", rho: "rho"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: pressureDirectedInletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Pressure-driven inlet velocity along inletDirection
+    source: "src/finiteVolume/fields/fvPatchFields/derived/pressureDirectedInletVelocity/pressureDirectedInletVelocityFvPatchVectorField.H:99 (v13 gap BFS-029)"
+    parameters: {inletDirection: "uniform (1 0 0)", value: "uniform (0 0 0)"}
+    optional: {phi: "phi", rho: "rho"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: pressureDirectedInletOutletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Pressure-driven inlet/outlet velocity along inletDirection
+    source: "src/finiteVolume/fields/fvPatchFields/derived/pressureDirectedInletOutletVelocity/pressureDirectedInletOutletVelocityFvPatchVectorField.H:101 (v13 gap BFS-030)"
+    parameters: {inletDirection: "uniform (1 0 0)", value: "uniform (0 0 0)"}
+    optional: {phi: "phi", rho: "rho"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: pressureNormalInletOutletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Pressure-driven inlet/outlet velocity along the patch normal
+    source: "src/finiteVolume/fields/fvPatchFields/derived/pressureNormalInletOutletVelocity/pressureNormalInletOutletVelocityFvPatchVectorField.H:96 (v13 gap BFS-031)"
+    parameters: {value: "uniform (0 0 0)"}
+    optional: {phi: "phi", rho: "rho"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: matchedFlowRateOutletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Outlet velocity that matches the flow rate of an inlet patch
+    source: "src/finiteVolume/fields/fvPatchFields/derived/matchedFlowRateOutletVelocity/matchedFlowRateOutletVelocityFvPatchVectorField.H:102 (v13 gap BFS-032)"
+    parameters: {inletPatch: "inlet"}
+    optional: {volumetric: "true", rho: "rho", value: "uniform (0 0 0)"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: mappedFlowRateVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Flow rate taken from the neighbour patch of a mapped pair
+    source: "src/finiteVolume/fields/fvPatchFields/derived/mappedFlowRateVelocity/mappedFlowRateVelocityFvPatchVectorField.H:94 (v13 gap BFS-033)"
+    parameters: {}
+    optional: {nbrPhi: "phi", phi: "phi", rho: "rho"}
+    requires: mappedPatch
+    solver_modules: [all]
+    advanced: true
+
+  - name: mappedVelocityFlux
+    fields: [p]
+    patch_types: [patch]
+    description: Velocity flux taken from the neighbour patch of a mapped pair
+    source: "src/finiteVolume/fields/fvPatchFields/derived/mappedVelocityFlux/mappedVelocityFluxFvPatchField.H:87 (v13 gap BFS-034)"
+    parameters: {}
+    optional: {phi: "phi"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: swirlFlowRateInletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: "Swirling inlet: flow rate plus tangential velocity about an axis"
+    source: "src/finiteVolume/fields/fvPatchFields/derived/swirlFlowRateInletVelocity/swirlFlowRateInletVelocityFvPatchVectorField.H:151 (v13 gap BFS-035)"
+    parameters: {volumetricFlowRate: "constant 0.1", origin: "(0 0 0)", axis: "(0 0 1)", rpm: "constant 100", radialVelocity: "constant 0", value: "uniform (0 0 0)"}
+    optional: {massFlowRate: "constant 0.1", rho: "rho", rhoInlet: "1", omega: "constant 10"}
+    either_or: [[omega, rpm]]
+    solver_modules: [all]
+    advanced: true
+
+  - name: rotatingPressureInletOutletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Pressure-driven inlet/outlet velocity in a rotating frame
+    source: "src/finiteVolume/fields/fvPatchFields/derived/rotatingPressureInletOutletVelocity/rotatingPressureInletOutletVelocityFvPatchVectorField.H:115 (v13 gap BFS-036)"
+    parameters: {origin: "(0 0 0)", axis: "(0 0 1)", omega: "constant 10", value: "uniform (0 0 0)"}
+    optional: {rpm: "constant 100", phi: "phi"}
+    either_or: [[rpm, omega]]
+    solver_modules: [all]
+    advanced: true
+
+  - name: rotatingTotalPressure
+    fields: [p]
+    patch_types: [patch]
+    description: Total pressure in a rotating frame
+    source: "src/finiteVolume/fields/fvPatchFields/derived/rotatingTotalPressure/rotatingTotalPressureFvPatchScalarField.H:107 (v13 gap BFS-037)"
+    parameters: {origin: "(0 0 0)", axis: "(0 0 1)", omega: "constant 10", p0: "uniform 0", value: "uniform 0"}
+    optional: {rpm: "constant 100", rho: "rho", psi: "none", gamma: "1"}
+    either_or: [[rpm, omega]]
+    solver_modules: [all]
+    advanced: true
+
+  - name: uniformDensityHydrostaticPressure
+    fields: [p]
+    patch_types: [patch]
+    description: Hydrostatic pressure from a uniform reference density
+    source: "src/finiteVolume/fields/fvPatchFields/derived/uniformDensityHydrostaticPressure/uniformDensityHydrostaticPressureFvPatchScalarField.H:105 (v13 gap BFS-039)"
+    parameters: {rhoRef: "1000", pRef: "1e5"}
+    optional: {pRefPoint: "(0 0 0)", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: prghUniformDensityHydrostaticPressure
+    fields: [p_rgh]
+    patch_types: [patch]
+    description: p_rgh variant of uniformDensityHydrostaticPressure
+    source: "src/finiteVolume/fields/fvPatchFields/derived/PrghPressure/prghPressureFvPatchScalarFields.C:43 (v13 gap BFS-040)"
+    parameters: {rhoRef: "1000", pRef: "1e5"}
+    optional: {pRefPoint: "(0 0 0)", rho: "rho", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: prghUniformTotalPressure
+    fields: [p_rgh]
+    patch_types: [patch]
+    description: p_rgh variant of uniformTotalPressure
+    source: "src/finiteVolume/fields/fvPatchFields/derived/PrghPressure/prghPressureFvPatchScalarFields.C:44 (v13 gap BFS-041)"
+    parameters: {p0: "constant 0"}
+    optional: {rho: "rho", psi: "none", gamma: "1", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: syringePressure
+    fields: [p]
+    patch_types: [patch]
+    description: Syringe (piston) pressure condition
+    source: "src/finiteVolume/fields/fvPatchFields/derived/syringePressure/syringePressureFvPatchScalarField.H:148 (v13 gap BFS-042); syringePressureFvPatchScalarField.C:35-49 (Ap Sp VsI tas tae tds tde psI psi ams all scalars, phi optional; psi is the gas compressibility number [m2/s2], not a field name)"
+    parameters: {Ap: "1e-4", Sp: "1e-3", VsI: "1e-6", tas: "0", tae: "1", tds: "2", tde: "3", psI: "1e5", psi: "1e-5", ams: "1e-4"}
+    optional: {phi: "phi"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: transonicEntrainmentPressure
+    fields: [p]
+    patch_types: [patch]
+    description: Transonic entrainment pressure condition
+    source: "src/finiteVolume/fields/fvPatchFields/derived/transonicEntrainmentPressure/transonicEntrainmentPressureFvPatchScalarField.H:104 (v13 gap BFS-043)"
+    parameters: {gamma: "1.4", p0: "uniform 0"}
+    optional: {rho: "rho", psi: "thermo:psi", phi: "phi", Mb: "0.5", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: phaseHydrostaticPressure
+    fields: [p]
+    patch_types: [patch]
+    description: Phase-wise hydrostatic pressure
+    source: "src/finiteVolume/fields/fvPatchFields/derived/phaseHydrostaticPressure/phaseHydrostaticPressureFvPatchScalarField.H:117 (v13 gap BFS-044)"
+    parameters: {rho: "rho", pRefValue: "1e5", pRefPoint: "(0 0 0)"}
+    optional: {phaseFraction: "alpha", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+    # GAP-V03-36 (D9): not offered; no OpenFOAM 13 module solves p with a phase fraction (VoF, driftFlux, Euler solve p_rgh).
+    offered: false
+
+  - name: fixedMeanOutletInlet
+    fields: [U, p, T, k, epsilon, omega, scalar]
+    patch_types: [patch]
+    description: Outlet-inlet condition that holds a mean value given by a Function1
+    source: "src/finiteVolume/fields/fvPatchFields/derived/fixedMeanOutletInlet/fixedMeanOutletInletFvPatchField.H:93 (v13 gap BFS-045)"
+    parameters: {meanValue: "constant 0", value: "uniform 0"}
+    optional: {phi: "phi"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: outletMappedUniformInlet
+    fields: [U, T, k, epsilon, omega, scalar]
+    patch_types: [patch]
+    description: Inlet value taken from the average over an outlet patch
+    source: "src/finiteVolume/fields/fvPatchFields/derived/outletMappedUniformInlet/outletMappedUniformInletFvPatchField.H:89 (v13 gap BFS-046)"
+    parameters: {outletPatch: "outlet", value: "uniform 0"}
+    optional: {phi: "phi"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: fixedShearStress
+    fields: [U]
+    patch_types: [wall]
+    description: Specified wall shear stress
+    source: "src/MomentumTransportModels/momentumTransportModels/derivedFvPatchFields/fixedShearStress/fixedShearStressFvPatchVectorField.H:63 (v13 gap BFS-047)"
+    parameters: {}
+    optional: {tau: "(0 0 0)"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: convectiveHeatTransfer
+    fields: [T]
+    patch_types: [wall]
+    description: Convective heat-transfer coefficient from a Nusselt correlation
+    source: "src/ThermophysicalTransportModels/fluid/derivedFvPatchFields/convectiveHeatTransfer/convectiveHeatTransferFvPatchScalarField.H:104 (v13 gap BFS-048)"
+    parameters: {L: "1", value: "uniform 300"}
+    solver_modules: [all]
+    advanced: true
+    # GAP-V03-8 (D9): not offered; no OpenFOAM 13 module creates the heat-transfer-coefficient field it belongs to.
+    offered: false
+
+  - name: lumpedMassTemperature
+    fields: [T]
+    patch_types: [wall]
+    description: Lumped-mass solid temperature
+    source: "src/ThermophysicalTransportModels/coupledThermophysicalTransportModels/lumpedMassTemperature/lumpedMassTemperatureFvPatchScalarField.H:128 (v13 gap BFS-049); lumpedMassTemperatureFvPatchScalarField.C:31-62 (rho, Cv, T required; Q Function1 and volume optional); looks up the thermophysicalTransportModel (.C:172)"
+    parameters: {rho: "7800", Cv: "500", T: "300"}
+    optional: {Q: "constant 0", volume: "1"}
+    solver_modules: [fluid, multicomponentFluid, solid]
+    advanced: true
+
+  - name: totalFlowRateAdvectiveDiffusive
+    fields: [scalar]
+    patch_types: [patch]
+    description: Total-flow-rate advective-diffusive specie condition
+    source: "src/ThermophysicalTransportModels/fluid/derivedFvPatchFields/totalFlowRateAdvectiveDiffusive/totalFlowRateAdvectiveDiffusiveFvPatchScalarField.H:72 (v13 gap BFS-050)"
+    parameters: {value: "uniform 0"}
+    optional: {phi: "phi", rho: "none", massFluxFraction: "1"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: hydrostaticDisplacement
+    fields: [D, pointDisplacement]
+    patch_types: [patch]
+    description: Hydrostatic load on a solid surface
+    source: "applications/modules/solidDisplacement/derivedFvPatchFields/hydrostaticDisplacement/hydrostaticDisplacementFvPatchVectorField.H:70 (v13 gap BFS-051)"
+    parameters: {rhoLiquid: "1000", liquidSurfacePressure: "1e5", liquidSurfacePoint: "(0 0 0)"}
+    solver_modules: [all]
+    advanced: true
+    # GAP-V03-25 (D9): not offered; it looks up g (hydrostaticDisplacementFvPatchVectorField.C:89-90), which solidDisplacement never registers.
+    offered: false
+
+  - name: alphaOne
+    fields: [alpha]
+    patch_types: [patch]
+    description: Film alpha fixed to 1
+    source: "applications/modules/isothermalFilm/derivedFvPatchFields/alphaOne/alphaOneFvPatchScalarField.H:57 (v13 gap BFS-052)"
+    parameters: {}
+    solver_modules: [all]
+    advanced: true
+
+  - name: waveInletOutlet
+    fields: [alpha, scalar]  # D9 GAP-V03-58: user scalars at a Wave patch too
+    patch_types: [patch]
+    description: Wave-driven inlet-outlet condition
+    source: "src/waves/derivedFvPatchFields/waveInletOutlet/waveInletOutletFvPatchField.H:95 (v13 gap BFS-053)"
+    parameters: {inletValueAbove: "constant 0", inletValueBelow: "constant 1"}
+    optional: {phi: "phi", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: adsorptionMassFraction
+    fields: [Y]
+    patch_types: [wall]
+    description: Specie adsorption at a wall
+    source: "src/specieTransfer/derivedFvPatchFields/adsorptionMassFraction/adsorptionMassFractionFvPatchScalarField.H:105 (v13 gap BFS-054)"
+    parameters: {}
+    optional: {phi: "phi", U: "U", c: "0", property: "rho", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: singleSizeGroup
+    fields: [f]
+    patch_types: [patch]
+    description: PBE single size-group patch condition
+    source: "applications/modules/multiphaseEuler/populationBalance/derivedFvPatchFields/singleSizeGroup/singleSizeGroupFvPatchScalarField.H:75 (v13 gap BFS-055)"
+    parameters: {index: "0", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: distributionSizeGroup
+    fields: [f]
+    patch_types: [patch]
+    description: PBE size-group fraction from a diameter distribution (multiphaseEuler)
+    source: "applications/modules/multiphaseEuler/populationBalance/derivedFvPatchFields/distributionSizeGroup/distributionSizeGroupFvPatchScalarField.C:39-44 (GAP-V03-11)"
+    parameters: {distribution: "{ type fixedValue; value 1e-6; }", value: "uniform 0"}
+    solver_modules: [multiphaseEuler]
+    advanced: true
+
+  - name: extrapolatedCalculated
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Calculated condition that extrapolates from the interior
+    source: "src/finiteVolume/fields/fvPatchFields/basic/extrapolatedCalculated/extrapolatedCalculatedFvPatchField.H:70 (v13 gap BFS-057); extrapolatedCalculatedFvPatchField.C:48 (no keyword read, any field type)"
+    parameters: {}
+    solver_modules: [all]
+    advanced: true
+
+  - name: zeroFixedValue
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Fixed value of zero
+    source: "src/finiteVolume/fields/fvPatchFields/derived/zeroFixedValue/zeroFixedValueFvPatchField.H:69 (v13 gap BFS-058); zeroFixedValueFvPatchField.C:53-60 (no keyword read, any field type)"
+    parameters: {}
+    solver_modules: [all]
+    advanced: true
+
+  - name: fixedInternalValue
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Value set from the adjacent internal cell
+    source: "src/finiteVolume/fields/fvPatchFields/derived/fixedInternalValue/fixedInternalValueFvPatchField.H:78 (v13 gap BFS-059); fixedInternalValueFvPatchField.C:40 (no keyword read)"
+    parameters: {}
+    solver_modules: [all]
+    advanced: true
+
+  - name: advective
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch]
+    description: "Advective (convective) outflow. lInf and fieldInf are read together: tick both, or neither (v13 reads fieldInf only when lInf is present)"
+    source: "src/finiteVolume/fields/fvPatchFields/derived/advective/advectiveFvPatchField.H:116 (v13 gap BFS-060); advectiveFvPatchField.C:46-79 (phi, rho, value optional; fieldInf required when lInf is given)"
+    parameters: {}
+    optional: {phi: "phi", rho: "rho", lInf: "1", fieldInf: "0", value: "uniform 0"}
+    vector_templates: {fieldInf: "(0 0 0)", value: "uniform (0 0 0)"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: fixedRho
+    fields: [rho]
+    patch_types: [patch]
+    description: shockFluid density fixed from the pressure
+    source: "applications/modules/shockFluid/derivedFvPatchFields/rho/fixedRhoFvPatchScalarField.H:94 (v13 gap BFS-061); fixedRhoFvPatchScalarField.C:36-44 (value required: fixedValue dictionary constructor; p, psi optional); only built into libshockFluid"
+    parameters: {value: "uniform 0"}
+    optional: {p: "p", psi: "thermo:psi"}
+    solver_modules: [shockFluid]
+    advanced: true
+
+  - name: mixedFixedValueSlip
+    fields: [U]
+    patch_types: [patch, wall]
+    description: shockFluid mixed fixed-value/slip condition
+    source: "applications/modules/shockFluid/derivedFvPatchFields/mixedFixedValueSlip/mixedFixedValueSlipFvPatchField.H:80 (v13 gap BFS-062); mixedFixedValueSlipFvPatchField.C:48-56 (refValue, valueFraction required; no value); only built into libshockFluid"
+    parameters: {refValue: "uniform (0 0 0)", valueFraction: "uniform 0"}
+    solver_modules: [shockFluid]
+    advanced: true
+
+  - name: fixedPressureCompressibleDensity
+    fields: [rho]
+    patch_types: [patch]
+    description: Density consistent with a fixed pressure
+    source: "src/finiteVolume/fields/fvPatchFields/derived/fixedPressureCompressibleDensity/fixedPressureCompressibleDensityFvPatchScalarField.H:99 (v13 gap BFS-063); ...FvPatchScalarField.C:36-42 (value required: fixedValue dictionary constructor; p optional); .C:84-92 reads constant/thermodynamicProperties rholSat, pSat, psil, which FoamFlow does not write"
+    parameters: {value: "uniform 0"}
+    optional: {p: "p"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: alphaFixedPressure
+    fields: [alpha]
+    patch_types: [patch]
+    description: Phase fraction consistent with a fixed pressure
+    source: "src/twoPhaseModels/twoPhaseProperties/alphaFixedPressure/alphaFixedPressureFvPatchScalarField.H:62 (v13 gap BFS-064)"
+    parameters: {p: "uniform 0"}
+    optional: {value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: wideBandDiffusiveRadiation
+    fields: [IDefault]  # FA-RC2-11: an fvDOM intensity condition (wideBandDiffusiveRadiationMixedFvPatchScalarField.C:159-160 looks up fvDOM)
+    patch_types: [wall]
+    description: Wide-band diffusive radiation condition
+    source: "src/radiationModels/derivedFvPatchFields/wideBandDiffusiveRadiation/wideBandDiffusiveRadiationMixedFvPatchScalarField.H:84 (v13 gap BFS-065)"
+    parameters: {emissivityMode: "lookup", emissivity: "uniform 1"}
+    optional: {T: "T", value: "uniform 0", refValue: "uniform 0", refGradient: "uniform 0", valueFraction: "uniform 1"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: wallBoilingPhaseChangeRate
+    fields: [scalar]
+    patch_types: [wall]
+    description: Wall-boiling phase change rate
+    source: "applications/modules/multiphaseEuler/fvModels/wallBoiling/wallBoilingPhaseChangeRateFvPatchScalarField.H:109 (v13 gap BFS-066)"
+    parameters: {wetFraction: "uniform 0", dDeparture: "uniform 0", fDeparture: "uniform 0", nucleationSiteDensity: "uniform 0", qQuenching: "uniform 0", qEvaporative: "uniform 0", alphatLiquid: "uniform 0", alphatVapour: "uniform 0", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+
+  - name: mappedFilmPressure
+    fields: [p]
+    patch_types: [patch, wall]
+    description: Film pressure mapped from the neighbouring fluid patch (isothermalFilm)
+    source: "applications/modules/isothermalFilm/derivedFvPatchFields/mappedFilmPressure/mappedFilmPressureFvPatchScalarField.C:35-40 (zeroGradient base, reads no keys) (v13 gap BFS-074)"
+    parameters: {}
+    solver_modules: [all]
+    advanced: true
+
+  - name: timeVaryingMappedFixedValue
+    fields: [U, p, T, scalar]
+    patch_types: [patch, wall]
+    description: Time-varying mapped values from file
+    source: "src/finiteVolume/fields/fvPatchFields/derived/timeVaryingMappedFixedValue/timeVaryingMappedFvPatchField.C:276-311 (every key optional; MA-037)"
+    parameters: {}
+    optional: {fieldTable: "U", dataDir: "constant/boundaryData/patchName", points: "points", sample: "", setAverage: "false", perturb: "1e-5", mapMethod: "planarInterpolation", offset: "constant (0 0 0)"}
+    solver_modules: [all]
+    advanced: true
+
+  # ── Radiation ──
+  - name: MarshakRadiation
+    fields: [G]  # FA-RA-13: P1 only (reads gammaRad, MarshakRadiationFvPatchScalarField.C:136-140); fatal on fvDOM IDefault
+    patch_types: [wall]
+    description: Marshak radiation condition for opaque walls
+    parameters: {emissivityMode: lookup, emissivity: "uniform 1.0"}
+    solver_modules: [fluid]
+  - name: greyDiffusiveRadiation
+    fields: [IDefault]  # FA-RC2-11: fvDOM rays only (greyDiffusiveRadiationMixedFvPatchScalarField.C:158-163); fatal on G
+    patch_types: [patch, wall]
+    description: Grey diffusive radiation for transparent boundaries
+    parameters: {emissivityMode: lookup, emissivity: "uniform 1.0"}
+    solver_modules: [fluid]
+
+  - name: MarshakRadiationFixedTemperature
+    fields: [G]  # FA-RA-13: P1 only (reads gammaRad, MarshakRadiationFvPatchScalarField.C:136-140); fatal on fvDOM IDefault
+    patch_types: [wall]
+    description: Marshak condition mapping equivalent temperature (Trad) for solar load
+    parameters: {emissivityMode: lookup, emissivity: "uniform 1.0", Trad: "uniform 300.0"}
+    solver_modules: [fluid]
+
+  - name: greyDiffusiveRadiationViewFactor
+    fields: [qr]
+    patch_types: [wall, patch]
+    description: Boundary condition for surface-to-surface radiation heat flux
+    source: "src/radiationModels/derivedFvPatchFields/greyDiffusiveViewFactor/greyDiffusiveViewFactorFixedValueFvPatchScalarField.C:41-43 (FA-RP1-2: qro required)"
+    parameters: {qro: "uniform 0", emissivityMode: lookup, emissivity: "uniform 1.0", value: "uniform 0.0"}
+    solver_modules: [fluid]
+
+  # ── MRF (multiple reference frame) ──
+  - name: MRFnoSlip
+    fields: [U]
+    patch_types: [wall]
+    description: No-slip wall that rotates with its MRF zone
+    parameters: {}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: movingMappedWallVelocity
+    fields: [U]
+    patch_types: [wall]
+    description: Wall velocity mapped from the neighbouring region's wall for moving-wall CHT (engine2Valve2D, notchedRoller)
+    source: "src/finiteVolume/fields/fvPatchFields/derived/movingMappedWallVelocity/movingMappedWallVelocityFvPatchVectorField.C:40 (fixedValue: value)"
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: MRFslip
+    fields: [U]
+    patch_types: [wall]
+    description: Slip wall consistent with its MRF zone rotation
+    parameters: {}
+    solver_modules: [fluid, incompressibleFluid]
+
+  - name: MRFFreestreamVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Freestream velocity in the rotating MRF frame (rotor2DSRF)
+    source: "src/finiteVolume/cfdTools/general/MRF/derivedFvPatchFields/MRFFreestreamVelocity/MRFFreestreamVelocityFvPatchVectorField.C:41 (freestreamValue0); freestreamVelocityFvPatchVectorField.C:40 (freestreamValue); MRFPatchField.C:37 (MRFZoneName)"
+    parameters: {freestreamValue0: "(1 0 0)", freestreamValue: "$internalField"}
+    optional: {MRFZoneName: "rotor", value: "$internalField"}
+    solver_modules: [fluid, incompressibleFluid]
+
+  # ── Waves (marine VoF) ──
+  - name: waveVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Velocity from the configured wave model (marine VoF)
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [incompressibleVoF, compressibleVoF]
+
+  - name: waveAlpha
+    fields: [alpha]
+    patch_types: [patch]
+    description: Phase fraction from the configured wave model (marine VoF)
+    parameters: {value: "uniform 0"}
+    solver_modules: [incompressibleVoF, compressibleVoF]
+
+  - name: waveSurfacePressure
+    fields: [p_rgh]
+    patch_types: [patch]
+    description: Surface-pressure condition coupling to a free-surface wave
+    parameters: {value: "uniform 0"}
+    solver_modules: [incompressibleVoF, compressibleVoF]
+
+  # ── Compressible / transonic ──
+  - name: supersonicFreestream
+    fields: [U, p, T]
+    patch_types: [patch]
+    description: Supersonic freestream inflow (Riemann-based)
+    parameters: {UInf: "(0 0 0)", pInf: "1e5", TInf: "300", gamma: "1.4"}
+    solver_modules: [fluid]
+
+  # ── VoF interface ──
+  - name: interfaceCompression
+    fields: [alpha]
+    patch_types: [patch]
+    description: Compresses the VoF interface at the boundary
+    parameters: {value: "uniform 0"}
+    solver_modules: [incompressibleVoF, compressibleVoF]
+
+  # ── Mesh motion / FSI displacement ──
+  - name: surfaceDisplacement
+    fields: [pointDisplacement]
+    patch_types: [wall]
+    description: Point displacement driven by projection onto a tri-surface
+    source: "src/fvMotionSolver/pointPatchFields/derived/surfaceDisplacement/surfaceDisplacementPointPatchVectorField.C:310-316 (FA-RP1-2)"
+    parameters: {velocity: "(10 10 10)", geometry: "{}", projectMode: nearest, projectDirection: "(0 0 0)", value: "uniform (0 0 0)"}
+    optional: {wedgePlane: "-1", frozenPointsZone: "frozenZone"}
+    solver_modules: [all]
+
+  - name: surfaceSlipDisplacement
+    fields: [pointDisplacement]
+    patch_types: [wall]
+    description: Point displacement that slides along a tri-surface
+    source: "src/fvMotionSolver/pointPatchFields/derived/surfaceSlipDisplacement/surfaceSlipDisplacementPointPatchVectorField.C:309-314 (FA-RP1-2)"
+    parameters: {geometry: "{}", projectMode: nearest, projectDirection: "(0 0 0)"}
+    optional: {wedgePlane: "-1", frozenPointsZone: "frozenZone"}
+    solver_modules: [all]
+
+  - name: oscillatingDisplacement
+    fields: [pointDisplacement]
+    patch_types: [wall]
+    description: Sinusoidally oscillating point displacement
+    parameters: {amplitude: "(0 0 0)", omega: "0", value: "uniform (0 0 0)"}
+    solver_modules: [all]
+
+  # ── Species transfer ──
+  - name: semiPermeableBaffleMassFraction
+    fields: [Yi, scalar]
+    patch_types: [patch]
+    description: Semi-permeable baffle for species mass fraction
+    parameters: {c: "0", value: "$internalField"}
+    solver_modules: [multicomponentFluid, fluid]
+
+  - name: specieTransferVelocity
+    fields: [U]
+    patch_types: [patch, wall]
+    description: Velocity induced by species transfer at the boundary (membrane)
+    source: "src/specieTransfer/derivedFvPatchFields/specieTransferVelocity/specieTransferVelocityFvPatchVectorField.C:45 (rho); fixedValueInletOutletFvPatchField.C:42 (phi, value)"
+    parameters: {value: "$internalField"}
+    optional: {phi: "phi", rho: "rho"}
+    solver_modules: [multicomponentFluid, fluid]
+
+  - name: specieTransferTemperature
+    fields: [T]
+    patch_types: [patch, wall]
+    description: Temperature condition consistent with species transfer
+    parameters: {value: "uniform 300"}
+    solver_modules: [multicomponentFluid, fluid]
+
+  # ── Generic mapped ──
+  - name: mappedInternalValue
+    fields: [U, p, T, k, epsilon, omega, scalar]
+    patch_types: [patch, wall]
+    description: Maps a value from a sampled internal cell set
+    source: "src/finiteVolume/fields/fvPatchFields/derived/mappedInternalValue/mappedInternalValueFvPatchField.C:69-87; src/meshTools/mappedPatches/mappedInternalPatchBase/mappedInternalPatchBase.C:54-82, 459-466 (FA-RP1-2)"
+    parameters: {interpolationScheme: cell, distance: "0.01", value: "uniform 0"}
+    optional: {field: T, setAverage: "true", average: "0"}
+    solver_modules: [all]
+    advanced: true
+
+  # ── multiphaseEuler (Euler-Euler) ──
+  - name: interstitialInletVelocity
+    fields: [U]
+    patch_types: [patch]
+    description: Phase inlet velocity scaled by the phase fraction (interstitial)
+    parameters: {inletVelocity: "uniform (0 0 0)", alpha: "alpha.particles", value: "uniform (0 0 0)"}
+    solver_modules: [multiphaseEuler]
+
+  - name: JohnsonJacksonParticleTheta
+    fields: [Theta]
+    patch_types: [wall]
+    description: Johnson-Jackson granular-temperature wall condition
+    parameters: {restitutionCoefficient: "0.2", specularityCoefficient: "0.1", value: "uniform 0"}
+    solver_modules: [multiphaseEuler]
+
+  - name: JohnsonJacksonParticleSlip
+    fields: [U]
+    patch_types: [wall]
+    description: Johnson-Jackson granular partial-slip wall velocity
+    parameters: {specularityCoefficient: "0.1", value: "uniform (0 0 0)"}
+    requires: kineticTheory
+    solver_modules: [multiphaseEuler]
+
+  - name: alphatBoilingWallFunction
+    fields: [alphat]
+    patch_types: [wall]
+    description: Wall function for thermal diffusivity with wall boiling
+    parameters: {value: "uniform 0"}
+    requires: wallBoiling
+    solver_modules: [multiphaseEuler]
+
+  - name: epsilonmWallFunction
+    fields: [epsilonm]
+    patch_types: [wall]
+    description: Wall function for the Euler-Euler mixture dissipation rate
+    parameters: {value: "uniform 0"}
+    solver_modules: [multiphaseEuler]
+
+  - name: multiphaseExternalTemperature
+    fields: [T]
+    patch_types: [wall]
+    description: External heat-transfer wall temperature for Euler-Euler multiphase
+    parameters: {value: "uniform 300"}
+    solver_modules: [multiphaseEuler]
+
+  # ── Film / spray interaction ──
+  - name: escapeVelocity
+    fields: [U]
+    patch_types: [wall]
+    description: Film/spray boundary where parcels escape
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [film]
+
+  - name: reboundVelocity
+    fields: [U]
+    patch_types: [wall]
+    description: Film/spray boundary where parcels rebound
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [film]
+
+  - name: stickVelocity
+    fields: [U]
+    patch_types: [wall]
+    description: Film/spray boundary where parcels stick
+    parameters: {value: "uniform (0 0 0)"}
+    solver_modules: [film]
+
+  # ── Rarefied gas (Maxwell slip) ──
+  - name: maxwellSlipU
+    fields: [U]
+    patch_types: [wall]
+    description: Maxwell velocity-slip wall for rarefied (high-Knudsen) flow
+    parameters: {accommodationCoeff: "1", Uwall: "uniform (0 0 0)", value: "uniform (0 0 0)"}
+    solver_modules: [fluid]
+
+  - name: smoluchowskiJumpT
+    fields: [T]
+    patch_types: [wall]
+    description: Smoluchowski temperature-jump wall for rarefied flow
+    parameters: {accommodationCoeff: "1", Twall: "uniform 300", gamma: "1.4", value: "uniform 300"}
+    solver_modules: [fluid]
+
+  # ── B1 completeness pass (2026-06-28): types used in official v13 tutorials
+  #    but previously absent from the catalog. Fields/patch_types/solver_modules
+  #    taken from observed tutorial usage. ──
+  - name: turbulentInlet
+    fields: [U, k, epsilon, omega, scalar]
+    patch_types: [patch]
+    description: Inlet with prescribed turbulent fluctuations about a mean value
+    parameters: {referenceField: "uniform 1", fluctuationScale: "0.1", value: "uniform 1"}
+    vector_templates: {referenceField: "uniform (1 0 0)", fluctuationScale: "(0.1 0.1 0.1)", value: "uniform (1 0 0)"}
+    solver_modules: [all]
+  - name: internal
+    fields: [alpha, scalar]
+    patch_types: [internal]
+    description: Patch value follows the adjacent internal cell value
+    parameters: {value: "uniform 0"}
+    solver_modules: [all]
+  - name: fixedNormalSlip
+    fields: [U, pointDisplacement]
+    patch_types: [patch, wall]
+    description: Fixed normal component with tangential slip
+    parameters: {fixedValue: "uniform (0 0 0)", value: "uniform (0 0 0)"}
+    solver_modules: [all]
+  - name: fWallFunction
+    fields: [f]
+    patch_types: [wall]
+    description: Wall function for the elliptic relaxation factor f (v2-f model)
+    parameters: {value: "uniform 0"}
+    solver_modules: [incompressibleFluid, fluid]
+  - name: v2WallFunction
+    fields: [v2]
+    patch_types: [wall]
+    description: Wall function for the wall-normal stress v2 (v2-f model)
+    parameters: {value: "uniform 0"}
+    solver_modules: [incompressibleFluid, fluid]
+  - name: filmContactAngle
+    fields: [delta, alpha]
+    patch_types: [wall]
+    description: Contact-angle condition for surface film thickness
+    parameters: {theta0: "45", value: "uniform 0"}
+    solver_modules: [isothermalFilm, film]
+  - name: tractionDisplacement
+    fields: [D, pointDisplacement]
+    patch_types: [patch, wall]
+    description: Traction/pressure boundary for solid-displacement analysis
+    parameters: {traction: "uniform (0 0 0)", pressure: "uniform 0", value: "uniform (0 0 0)"}
+    solver_modules: [solidDisplacement]
+  - name: pressure
+    fields: [p]
+    patch_types: [patch]
+    description: Static pressure given as a field entry p (fixed value)
+    source: "src/finiteVolume/fields/fvPatchFields/derived/pressure/pressureFvPatchScalarField.C:42-57 (p required; value optional; GAP-JOIN-2)"
+    parameters: {p: "uniform 0"}
+    optional: {value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true
+  - name: cyclicSlip
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [cyclicSlip]
+    description: Cyclic slip constraint; only on a cyclicSlip mesh patch, reads no keyword
+    source: "src/finiteVolume/fields/fvPatchFields/constraint/cyclicSlip/cyclicSlipFvPatchField.H:30-50 (GAP-V03-9)"
+    parameters: {}
+    solver_modules: [all]
+    advanced: true
+  - name: partialSlip
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Partial slip, valueFraction 0 = full slip and 1 = no slip
+    source: "src/finiteVolume/fields/fvPatchFields/derived/partialSlip/partialSlipFvPatchField.C:48-56 (valueFraction required; value is not read; GAP-V03-35)"
+    parameters: {valueFraction: "uniform 0.1"}
+    solver_modules: [all]
+    advanced: true
+  - name: externalCoupled
+    fields: [U, p, T, k, epsilon, omega, nut, alphat, scalar]
+    patch_types: [patch, wall]
+    description: Mixed condition exchanged with an external program through files in a communications directory
+    source: "src/finiteVolume/fields/fvPatchFields/derived/externalCoupledMixed/externalCoupledMixedFvPatchField.C:451-470 (commsDir, file, initByExternal required; waitInterval, timeOut, calcFrequency, log, value optional; GAP-V03-13)"
+    parameters: {commsDir: "\"$FOAM_CASE/comms\"", file: data, initByExternal: "yes"}
+    optional: {waitInterval: "1", timeOut: "100", calcFrequency: "1", log: "no", value: "uniform 0"}
+    solver_modules: [all]
+    advanced: true

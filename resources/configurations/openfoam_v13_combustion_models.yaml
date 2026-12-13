@@ -1,0 +1,165 @@
+backend: openfoam_foundation_v13
+runtime_version: 13
+
+models:
+  "off":
+    label: "Off"
+    openfoam_type: "none"
+    solver_family: "none"
+    requires: []
+    coeff_path: null
+
+  laminar:
+    label: "Laminar"
+    openfoam_type: "laminar"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species"]
+    coeff_path: null
+    uses_chemistry: true
+
+  pasr:
+    label: "PaSR"
+    openfoam_type: "PaSR"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species"]
+    coeff_path: "PaSRCoeffs"
+    uses_chemistry: true
+    coefficients:
+      Cmix:
+        type: float
+        default: 0.01
+
+  edc:
+    label: "EDC"
+    openfoam_type: "EDC"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species"]
+    coeff_path: "EDCCoeffs"
+    uses_chemistry: true
+    coefficients:
+      version:
+        type: enum
+        default: "v2016"
+        values: ["v2016", "v2005", "v1996", "v1981"]
+      C1:
+        type: float
+        default: 0.05774
+      C2:
+        type: float
+        default: 0.5
+
+  diffusion:
+    label: "Diffusion"
+    openfoam_type: "diffusion"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species", "specie:O2"]  # FF-0042: see the note at the end of this file
+    coeff_path: "diffusionCoeffs"
+    # Single-step / mixture-fraction models do not integrate ODE chemistry and
+    # carry no constant/chemistryProperties (uses_chemistry omitted == false).
+    uses_chemistry: false
+    coefficients:
+      semiImplicit: {type: bool, default: false}
+      C: {type: float, default: 1.0}
+      oxidant: {type: string, default: "O2"}
+
+  infinitelyFastChemistry:
+    label: "Infinitely Fast Chemistry"
+    openfoam_type: "infinitelyFastChemistry"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species", "specie:O2"]  # FF-0042: the shared singleStepCombustion base, not this model
+    coeff_path: "infinitelyFastChemistryCoeffs"
+    uses_chemistry: false
+    coefficients:
+      C:
+        type: float
+        default: 1.0
+      semiImplicit:
+        type: bool
+        default: false
+
+  fsd:
+    label: "FSD"
+    openfoam_type: "FSD"
+    solver_family: "reacting_multicomponent_combustion"
+    # FF-0066. `les` is a TURBULENCE requirement and this is the only model in
+    # v13 that carries one. FSD.C:179-182 reaches into the object registry for
+    # `lookupObject<compressible::LESModel>` and uses `lesModel.delta()` one
+    # line later, unguarded, so a RAS or laminar case does not get a diagnostic
+    # about turbulence modelling -- it gets a fatal from objectRegistry. The
+    # header says "only fit to work in a LES" (FSD.H:53) in words; a header
+    # comment in someone else's source is not a check this product can hold.
+    requires: ["compressible", "energy", "species", "les", "specie:O2"]  # FF-0042: FSD derives from singleStepCombustion too (FSD.H:79-81)
+    coeff_path: "FSDCoeffs"
+    uses_chemistry: false
+    coefficients:
+      # FF-0043. singleStepCombustion.C:155 reads this with a bare lookup for
+      # every model derived from it, FSD included (FSD.H:79-81). It was
+      # declared for the other two single-step models and not for this one.
+      semiImplicit: {type: bool, default: false}
+      Cv: {type: float, default: 0.5}
+      ftVarMin: {type: float, default: 1.0e-8}
+      reactionRateFlameArea:
+        type: enum
+        default: relaxation
+        values: [relaxation]
+      fuel: {type: string, default: "CH4"}
+      # FF-0042. Leaves UNDER /models/combustionModels/fsd (the two with a slash
+      # are the nested relaxationCoeffs pair); see the note at the end of the file.
+      "relaxation/C": {type: float, default: 1.0}
+      "relaxation/alpha": {type: float, default: 1.0}
+      omega0: {type: float, default: 1.0}
+      eta: {type: float, default: -1.0}
+      sigmaExt: {type: float, default: 1.0e+6}
+      omegaMin: {type: float, default: 1.0e-4}
+
+  zoneCombustion:
+    label: "Zone Combustion"
+    openfoam_type: "zoneCombustion"
+    solver_family: "reacting_multicomponent_combustion"
+    requires: ["compressible", "energy", "species", "cellZone"]
+    coeff_path: "zoneCombustionCoeffs"
+    coefficients:
+      cellZone:
+        type: string
+        default: ""
+      model:
+        type: enum
+        default: "PaSR"
+        values: ["laminar", "PaSR", "EDC", "diffusion", "infinitelyFastChemistry"]
+
+  premixed:
+    label: "Premixed (b-Xi model)"
+    openfoam_type: "Xi"
+    solver_family: "premixed_combustion"
+    requires: ["compressible", "energy"]
+    coeff_path: null
+
+# -- b25-salvage: FF-0042 notes, re-landed from e9044cce. They stood beside
+# the lines they explain; they are here so that the lines the register cites
+# above do not move.
+#
+# `specie:O2` (diffusion, infinitelyFastChemistry, fsd). It is a MIXTURE
+# requirement, and the three models that carry one are exactly v13's three
+# derivations of `singleStepCombustion` (`diffusion`, `infinitelyFastChemistry`,
+# `FSD`). That base class looks the oxidiser up BY NAME with an unguarded
+# `HashTable::operator[]` -- `singleStepCombustion.C:60` in
+# `massAndAirStoichRatios()` and `:261` in `fresCorrect()` -- so a mixture
+# whose oxidiser is spelled `oxygen` stops the run with `O2 not found in
+# table`, whatever else is configured. The `oxidant` keyword does NOT rescue
+# it: `diffusion.C:61` reads `oxidant` for its OWN term only, and the base
+# class still hardcodes `O2`.
+#
+# fsd `reactionRateFlameArea`. v13 registers exactly ONE
+# (`FSD/reactionRateFlameAreaModels/relaxation`), so there is no choice to put
+# on a page -- but the writer was emitting the word as a bare literal. It now
+# reads the declared default, so a second registered type is a one-line edit
+# here plus a combo, and not a second copy of the fact.
+#
+# fsd `relaxation/C` .. `omegaMin`. The keys name leaves UNDER
+# `/models/combustionModels/fsd`, which is what every key in that block has
+# always meant; the two with a slash are the nested `relaxationCoeffs` pair.
+# They are declared so the schema default, the writer's fallback and the
+# dialog's placeholder are one fact rather than three. v13 reads all six with
+# bare lookups and no defaults: `relaxation.C:61-62` for C and alpha, and
+# `consumptionSpeed.C:42-45` for the four inside the sub-dictionary named
+# after `fuel` (`relaxation.C:60` does `coeffDict.subDict(fuel_)`).

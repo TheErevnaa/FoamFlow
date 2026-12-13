@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ValveDialog</class>
+ <widget class="QDialog" name="ValveDialog">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>440</width><height>460</height></rect></property>
+  <property name="windowTitle"><string>Valve</string></property>
+  <!-- GW.6-D dynmesh/29 (2026-12-07): Valve / Lift profile / closed Mesh motion layers (the Advanced section is
+       built in engine_page.py around meshMotionLayersFields). -->
+  <layout class="QVBoxLayout" name="valveDialogLayout">
+   <item>
+    <widget class="QGroupBox" name="valveGroup">
+     <property name="title"><string>Valve</string></property>
+     <layout class="QFormLayout" name="formLayout">
+      <item row="0" column="0"><widget class="QLabel" name="nameLabel"><property name="text"><string>Name</string></property></widget></item>
+      <item row="0" column="1"><widget class="QLineEdit" name="name"></widget></item>
+      <item row="1" column="0"><widget class="QLabel" name="patchesLabel"><property name="text"><string>Patches (space-separated)</string></property></widget></item>
+      <item row="1" column="1"><widget class="QLineEdit" name="patches"></widget></item>
+      <item row="2" column="0"><widget class="QLabel" name="axisLabel"><property name="text"><string>Axis (x y z)</string></property></widget></item>
+      <item row="2" column="1"><widget class="QLineEdit" name="axis"></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="liftProfileGroup">
+     <property name="title"><string>Lift profile (crank angle → lift)</string></property>
+     <layout class="QFormLayout" name="liftProfileLayout">
+      <item row="0" column="0" colspan="2"><widget class="QLabel" name="liftTableLabel"><property name="text"><string>Lift (m) at each crank angle:</string></property></widget></item>
+      <item row="1" column="0" colspan="2">
+       <widget class="QWidget" name="liftTableContainer" native="true">
+        <layout class="QVBoxLayout" name="liftTableLayout"><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property></layout>
+       </widget>
+      </item>
+      <item row="2" column="0"><widget class="QLabel" name="outOfBoundsLabel"><property name="text"><string>Out Of Bounds</string></property></widget></item>
+      <item row="2" column="1"><widget class="QComboBox" name="outOfBounds"/></item>
+      <item row="3" column="0"><widget class="QLabel" name="interpLabel"><property name="text"><string>Interpolation</string></property></widget></item>
+      <item row="3" column="1"><widget class="QLineEdit" name="interp"></widget></item>
+      <item row="4" column="0"><widget class="QLabel" name="minLiftLabel"><property name="text"><string>Min Lift (m)</string></property></widget></item>
+      <item row="4" column="1"><widget class="QLineEdit" name="minLift"></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="meshMotionLayersFields" native="true">
+     <layout class="QFormLayout" name="meshMotionLayersForm"><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+      <item row="0" column="0"><widget class="QLabel" name="frozenLabel"><property name="text"><string>Moving Frozen Layer thickness (m)</string></property></widget></item>
+      <item row="0" column="1"><widget class="QLineEdit" name="frozen"><property name="placeholderText"><string>0 (v13 default)</string></property></widget></item>
+      <item row="1" column="0"><widget class="QLabel" name="travelLabel"><property name="text"><string>Travel Interval (m)</string></property></widget></item>
+      <item row="1" column="1"><widget class="QLineEdit" name="travel"><property name="placeholderText"><string>unlimited (v13 default)</string></property></widget></item>
+      <item row="2" column="0"><widget class="QLabel" name="cosineLabel"><property name="text"><string>Cosine Scale</string></property></widget></item>
+      <item row="2" column="1"><widget class="QLineEdit" name="cosine"><property name="placeholderText"><string>0 (v13 default)</string></property></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <spacer name="valveDialogStretch"><property name="orientation"><enum>Qt::Vertical</enum></property>
+     <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property></spacer>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttonBox">
+     <property name="standardButtons"><set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set></property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

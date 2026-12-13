@@ -1,0 +1,291 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 1047.0,
+  "emissivity": null,
+  "kappa": 7.5,
+  "kappa_Tref": 673.15,
+  "nu": null,
+  "rho": 3000.0
+ },
+ "functions": {
+  "cp": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 nodes, linear interpolation (ht refractory_VDI_Cp)",
+   "values": [
+    [
+     673.15,
+     1047.0
+    ],
+    [
+     873.15,
+     1088.0
+    ],
+    [
+     1073.15,
+     1125.0
+    ],
+    [
+     1273.15,
+     1158.0
+    ],
+    [
+     1473.15,
+     1188.0
+    ]
+   ]
+  },
+  "kappa": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 equally spaced nodes, linear interpolation (ht refractory_VDI_k)",
+   "values": [
+    [
+     673.15,
+     7.5
+    ],
+    [
+     873.15,
+     6.23
+    ],
+    [
+     1073.15,
+     5.37
+    ],
+    [
+     1273.15,
+     4.75
+    ],
+    [
+     1473.15,
+     4.28
+    ]
+   ]
+  }
+ },
+ "id": "magnesia",
+ "models": {
+  "constIsoSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "kappa": 7.5,
+   "max_rel_err": 0.752336449,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.421631467
+  },
+  "eConst": {
+   "Cv": 1047.0,
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "hf": 0.0,
+   "max_rel_err": 0.118686869,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0708306975
+  },
+  "eIcoTabulated": {
+   "Cv": [
+    [
+     673.15,
+     1047.0
+    ],
+    [
+     873.15,
+     1088.0
+    ],
+    [
+     1073.15,
+     1125.0
+    ],
+    [
+     1273.15,
+     1158.0
+    ],
+    [
+     1473.15,
+     1188.0
+    ]
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0,
+   "sf": 0.0
+  },
+  "ePolynomial": {
+   "CvCoeffs": [
+    931.75867,
+    0.177381728,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.00426646684,
+   "meets_tolerance": true,
+   "order": 1,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.00200164578,
+   "sf": 0.0
+  },
+  "exponentialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "Tref": 995.816711,
+   "kappa0": 5.69207186,
+   "max_rel_err": 0.00805914947,
+   "meets_tolerance": false,
+   "n0": -0.724870193,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.00222099994
+  },
+  "polynomialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappaCoeffs": [
+    -289.889719,
+    1.99971269,
+    -0.00561844029,
+    8.60246752e-06,
+    -7.79075162e-09,
+    4.18061052e-12,
+    -1.23191013e-15,
+    1.53875087e-19
+   ],
+   "max_rel_err": 0.00466652549,
+   "meets_tolerance": true,
+   "order": 7,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.00154967361
+  },
+  "solidDisplacement": null,
+  "tabulatedSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappa": [
+    [
+     673.15,
+     7.5
+    ],
+    [
+     873.15,
+     6.23
+    ],
+    [
+     1073.15,
+     5.37
+    ],
+    [
+     1273.15,
+     4.75
+    ],
+    [
+     1473.15,
+     4.28
+    ]
+   ],
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  }
+ },
+ "name": "Magnesia",
+ "notes": [
+  "kappa and cp constants are the lowest tabulated temperature (673.15 K); valid 673.15-1473.15 K only"
+ ],
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "VDI-HeatAtlas-2010",
+  "handbook": "VDI Heat Atlas 2nd ed. 2010",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "VDI",
+  "ht_key": "Magnesia",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "refractory"
+}

@@ -1,0 +1,191 @@
+{
+ "aliases": [],
+ "category": "species/gas",
+ "constants": {
+  "elements": {
+   "H": 1
+  },
+  "hf298": 216281552.0,
+  "hf298_J_per_kmol": 217998828.0,
+  "hf298_nasa9_check_J_per_kmol": 217998828.0,
+  "hf298_unit": "J/kg",
+  "molWeight": 1.00794,
+  "phase": "gas"
+ },
+ "formula": "H",
+ "id": "H",
+ "id_transform": [],
+ "models": {
+  "gas.janaf": {
+   "T_at_max_cp_err": 5471.93597,
+   "T_range": [
+    200.0,
+    6000.0
+   ],
+   "Tcommon": 1000.0,
+   "Thigh": 6000.0,
+   "Tlow": 200.0,
+   "cp_jump_at_Tcommon_rel": 0.0,
+   "highCpCoeffs": [
+    2.50000335,
+    -6.44830654e-09,
+    4.06225329e-12,
+    -1.01582181e-15,
+    8.70203602e-20,
+    25473.7068,
+    -0.446701248
+   ],
+   "lowCpCoeffs": [
+    2.50000024,
+    -2.37813396e-09,
+    7.78410388e-12,
+    -1.0178708e-14,
+    4.56269471e-18,
+    25473.708,
+    -0.446683797
+   ],
+   "max_abs_err_h_J_per_kg": 1.71275481,
+   "max_abs_err_s_J_per_kg_K": 0.000626861143,
+   "max_rel_err_cp": 1.08428028e-07,
+   "meets_tolerance": true,
+   "nasa9_h_gap_at_Tcommon_K": -2.70437158e-06,
+   "origin": "nasa9-refit",
+   "p": null,
+   "precompiled": true,
+   "rms_rel_err_cp": 6.96634549e-08,
+   "single_range_duplicated": false
+  }
+ },
+ "name": "H",
+ "nasa9": {
+  "T_range_full": [
+   200.0,
+   20000.0
+  ],
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2",
+  "ranges": [
+   {
+    "H298_minus_H0_J_per_mol": 6197.428,
+    "T_range": [
+     200.0,
+     1000.0
+    ],
+    "a": [
+     0.0,
+     0.0,
+     2.5,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "b": [
+     25473.708,
+     -0.446682853
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 6197.428,
+    "T_range": [
+     1000.0,
+     6000.0
+    ],
+    "a": [
+     60.7877425,
+     -0.181935442,
+     2.50021182,
+     -1.22651286e-07,
+     3.73287633e-11,
+     -5.68774456e-15,
+     3.4102102e-19
+    ],
+    "b": [
+     25474.864,
+     -0.448191777
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 6197.428,
+    "T_range": [
+     6000.0,
+     20000.0
+    ],
+    "a": [
+     217375769.0,
+     -131203.54,
+     33.991742,
+     -0.00381399968,
+     2.43285484e-07,
+     -7.69427554e-12,
+     9.64410563e-17
+    ],
+    "b": [
+     1067638.09,
+     -274.230105
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   }
+  ]
+ },
+ "quality": {
+  "by_property": {
+   "thermo": {
+    "basis": "N",
+    "evidence": [
+     "NASA Glenn thermo.inp NASA-9 fits (McBride-NASA-TP-2002-211556); reference thermochemical data"
+    ],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "data": "McBride-NASA-TP-2002-211556",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_code": "g 6/97",
+  "species": "D0(H2):Herzberg,1970. Moore,1972. Gordon,1999."
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021' (nasa/cea file last modified 2026-06-22)",
+  "file_line": 5372,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_glenn.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

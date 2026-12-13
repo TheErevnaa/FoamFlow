@@ -1,0 +1,351 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 429.7485,
+  "molWeight": 114.818,
+  "molWeight_origin": "nasa_glenn thermo.inp (same pure substance)",
+  "rho_liquid_at_Tmelt": 7022.0
+ },
+ "formula": "In",
+ "id": "indium",
+ "missing": [
+  {
+   "property": "rho_solid, kappa_solid, volume change on melting",
+   "reason": "no primary measurement could be read and verified from its source in this pass (compilations and databases excluded by the licence rule)"
+  },
+  {
+   "property": "cp solid / liquid",
+   "reason": "use NASA Glenn entry In"
+  }
+ ],
+ "models": {
+  "liquid.Andrade": {
+   "T_range": [430.0, 1000.0],
+   "kappaCoeffs": [4.37993911, 0.000302447994, -2.40831582e-08, -1592.93734, 1323.91822],
+   "kappa_max_rel_err": 3.67751652e-07,
+   "muCoeffs": [-7.74152134, 0.0, 0.0, 626.4413, 0.0],
+   "mu_max_rel_err": 0.0,
+   "note": "mu: exact rewrite of the cited correlation; kappa: Andrade fit to the cited linear correlation over the common range",
+   "origin": "literature",
+   "precompiled": false,
+   "source": ["Assael-JPCRD-2012", "Assael-HTHP-2017"]
+  },
+  "liquid.const": {
+   "Pr": null,
+   "T": 430.0,
+   "kappa": 36.5004,
+   "mu": 0.00186465,
+   "note": "values at the low end of the common range (just above the melting temperature); Pr needs cp, which this entry does not carry",
+   "origin": "literature",
+   "precompiled": true,
+   "source": ["Assael-JPCRD-2012", "Assael-HTHP-2017"]
+  },
+  "liquid.icoPolynomial": {
+   "T_range": [430, 1100],
+   "exact_rewrite_of": "properties.rho_liquid",
+   "max_rel_err": 0.0,
+   "origin": "literature",
+   "precompiled": false,
+   "rhoCoeffs": [7349.46798, -0.762, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "source": "Assael-JPCRD-2012"
+  },
+  "liquid.polynomial": {
+   "T_range": [430.0, 1000.0],
+   "kappaCoeffs": [23.9508046, 0.029185, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "kappa_max_rel_err": 0.0,
+   "muCoeffs": [0.013552881, -6.6935727e-05, 1.51246123e-07, -1.77829409e-10, 1.06542089e-13, -2.5764128e-17, 0.0, 0.0],
+   "mu_max_rel_err": 0.00198440127,
+   "mu_order": 5,
+   "note": "kappa: exact rewrite; mu: polynomial fit to the cited correlation over the common range",
+   "origin": "literature",
+   "precompiled": false,
+   "source": ["Assael-JPCRD-2012", "Assael-HTHP-2017"]
+  },
+  "liquid.rhoConst": {
+   "T": 429.748,
+   "note": "value at the melting temperature Tref",
+   "origin": "literature",
+   "precompiled": true,
+   "rho": 7022.0,
+   "source": "Assael-JPCRD-2012"
+  }
+ },
+ "name": "Indium (pure)",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "reference",
+   "note": "NIST SRM 2232a (156.5985 +/- 0.0003) degC = 429.7485 K; ITS-90 defining fixed point (freezing/melting plateau); exact by definition of the scale, realisation uncertainty far below any CFD need",
+   "origin": "literature",
+   "source": ["Preston-Thomas-ITS90-1990", "NIST-SRM-2232a"],
+   "uncertainty": {
+    "unit": "K",
+    "value": 0.0003
+   },
+   "unit": "K",
+   "value": 429.7485
+  },
+  "T_solidus": null,
+  "cautions": ["Liquid-density and viscosity correlations start at the melting point; below it nothing is stored here.", "Melting at p_ref = 101325 Pa."],
+  "cross_checks": [
+   {
+    "dev_rel": 8.261e-05,
+    "diff_abs": 0.0355,
+    "entry": "condensed/nasa_glenn/In.json",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "thermo.inp transition temperature (see that entry's source)",
+    "unit": "K",
+    "value": 429.784
+   },
+   {
+    "dev_rel": 0.0004576,
+    "diff_abs": 13.0778,
+    "entry": "condensed/nasa_glenn/In.json",
+    "origin": "nasa_glenn",
+    "property": "latent_heat_fusion",
+    "reference": "H_L(Tm) - H_cr(Tm) from NASA-9 (see that entry's source)",
+    "unit": "J/kg",
+    "value": 28593.0778
+   },
+   {
+    "dev_rel": -0.00244927,
+    "diff_abs": -70.0,
+    "origin": "literature",
+    "property": "latent_heat_fusion",
+    "reference": "NIST SRM 2232 (superseded by 2232a)",
+    "source": ["Razouk-EPJWC-2014"],
+    "uncertainty": {
+     "unit": "J/kg",
+     "value": 190.0
+    },
+    "unit": "J/kg",
+    "value": 28510.0
+   },
+   {
+    "dev_rel": 0.00454864,
+    "diff_abs": 130.0,
+    "origin": "literature",
+    "property": "latent_heat_fusion",
+    "reference": "LGC2601",
+    "source": ["Razouk-EPJWC-2014"],
+    "unit": "J/kg",
+    "value": 28710.0
+   },
+   {
+    "dev_rel": 0.00209937,
+    "diff_abs": 60.0,
+    "origin": "literature",
+    "property": "latent_heat_fusion",
+    "reference": "PTB ZRM 31402",
+    "source": ["Razouk-EPJWC-2014"],
+    "unit": "J/kg",
+    "value": 28640.0
+   },
+   {
+    "dev_rel": 0.00174948,
+    "diff_abs": 50.0,
+    "origin": "literature",
+    "property": "latent_heat_fusion",
+    "reference": "LNE",
+    "source": ["Razouk-EPJWC-2014"],
+    "uncertainty": {
+     "unit": "J/kg",
+     "value": 90.0
+    },
+    "unit": "J/kg",
+    "value": 28630.0
+   },
+   {
+    "by": "phase_resolve",
+    "dev_rel": 0.000159,
+    "diff_abs": 0.068167,
+    "item_label": "indium",
+    "n_statements": 1,
+    "origin": "wikidata",
+    "property": "T_melt",
+    "qid": "Q1094",
+    "reference": "",
+    "source": "Wikidata",
+    "unit": "K",
+    "value": 429.816667
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "reference",
+   "method": "as published (certified value, DSC)",
+   "molar": 3281.498,
+   "molar_unit": "J/mol",
+   "note": "certified 28.58 +/- 0.17 J/g (k = 1.93); DSC calibrated against another NMI's reference materials; the older SRM 2232 certified 28.51 +/- 0.19 J/g (0.25 % lower, within uncertainty)",
+   "origin": "literature",
+   "source": ["NIST-SRM-2232a"],
+   "uncertainty": {
+    "unit": "J/kg",
+    "value": 170.0
+   },
+   "unit": "J/kg",
+   "value": 28580.0
+  },
+  "liquid": {
+   "T_range": [429.784, 4731.7933],
+   "model_ref": "condensed/nasa_glenn/In.json#liquid.hPolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": {
+   "T_range": [100.0, 429.784],
+   "model_ref": "condensed/nasa_glenn/In.json#solid.ePolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {
+  "kappa_liquid": {
+   "T_range": [430, 1300],
+   "Tm": 429.748,
+   "c1": 36.493,
+   "c2": 0.029185,
+   "expression": "kappa = c1 + c2*(T - Tm)",
+   "form": "linear",
+   "p": null,
+   "source": "Assael-HTHP-2017",
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 9.7
+   },
+   "unit": "W/m/K"
+  },
+  "mu_liquid": {
+   "T_range": [429, 1000],
+   "a1": 0.3621,
+   "a2": 272.06,
+   "expression": "log10(mu/(1e-3 Pa s)) = -a1 + a2/T",
+   "form": "log10-over-T",
+   "p": null,
+   "source": "Assael-JPCRD-2012",
+   "table_checks": [
+    {
+     "T": 450,
+     "recomputed": 0.001747744,
+     "unit": "Pa s",
+     "value": 0.001748
+    },
+    {
+     "T": 700,
+     "recomputed": 0.001063058,
+     "unit": "Pa s",
+     "value": 0.001063
+    },
+    {
+     "T": 1000,
+     "recomputed": 0.0008127557,
+     "unit": "Pa s",
+     "value": 0.000813
+    }
+   ],
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 7.3
+   },
+   "unit": "Pa s"
+  },
+  "rho_liquid": {
+   "T_range": [430, 1100],
+   "Tref": 429.748,
+   "c1": 7022,
+   "c2": 0.762,
+   "expression": "rho = c1 - c2*(T - Tref)",
+   "form": "linear",
+   "p": null,
+   "p_note": "source gives no pressure dependence (atmospheric-pressure data)",
+   "source": "Assael-JPCRD-2012",
+   "table_checks": [
+    {
+     "T": 450,
+     "recomputed": 7006.568,
+     "unit": "kg/m3",
+     "value": 7007
+    },
+    {
+     "T": 700,
+     "recomputed": 6816.068,
+     "unit": "kg/m3",
+     "value": 6816
+    },
+    {
+     "T": 1000,
+     "recomputed": 6587.468,
+     "unit": "kg/m3",
+     "value": 6587
+    }
+   ],
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 0.5
+   },
+   "unit": "kg/m3"
+  }
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: Preston-Thomas-ITS90-1990, NIST-SRM-2232a"],
+    "grade": "reference",
+    "stated_uncertainty": 0.0003
+   },
+   "kappa_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-HTHP-2017"],
+    "grade": "good",
+    "stated_uncertainty": "9.7 % (95 %)"
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: NIST-SRM-2232a"],
+    "grade": "reference",
+    "stated_uncertainty": 170.0
+   },
+   "mu_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2012"],
+    "grade": "good",
+    "stated_uncertainty": "7.3 % (95 %)"
+   },
+   "rho_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2012"],
+    "grade": "good",
+    "stated_uncertainty": "0.5 % (95 %)"
+   }
+  },
+  "cautions": ["Liquid-density and viscosity correlations start at the melting point; below it nothing is stored here.", "Melting at p_ref = 101325 Pa."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["Preston-Thomas-ITS90-1990", "NIST-SRM-2232a", "Razouk-EPJWC-2014", "Assael-JPCRD-2012", "Assael-HTHP-2017"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "metal"
+}

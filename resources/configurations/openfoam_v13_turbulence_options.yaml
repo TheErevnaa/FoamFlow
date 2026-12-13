@@ -1,0 +1,1298 @@
+backend: openfoam_foundation_v13
+runtime_version: 13
+
+# gui_status (per model, optional; default 'implemented'):
+#   implemented -> the model MUST be selectable in the turbulence dialog.
+#                  The reachability test asserts it round-trips through
+#                  setModelKey/getModelKey.
+#   hidden      -> deliberately not exposed yet; requires a gui_reason string.
+# This is the single source of truth for which turbulence models the GUI
+# offers. The dialog selector is generated from this registry.
+#
+# Multiphase sub-families (TurbulenceRegistry.get_models resolves the
+# coarse "multiphase" family to these from the active multiphase model):
+#   multiphaseVoF          incompressibleVoF/compressibleVoF/driftFlux: the
+#                          mixture uses the single-phase RTS tables
+#   multiphaseCompressible compressibleVoF + incompressibleDriftFlux
+#                          (compressible::momentumTransportModel,
+#                          incompressibleDriftFlux.H:109)
+#   multiphaseEuler        phaseCompressibleMomentumTransportModels.C:66-83 +
+#                          multiphaseEuler/momentumTransportModels.C:31-49
+# LaheyKEpsilon/mixtureKEpsilon exist ONLY for multiphaseEuler; written for
+# incompressibleVoF foamRun aborts "Unknown RASModel type" (RASModel.C:121).
+# phaseIncompressible    incompressibleDenseParticleFluid builds
+#                        phaseIncompressible::momentumTransportModel
+#                        (incompressibleDenseParticleFluid.C:203): laminar,
+#                        kEpsilon, kOmegaSST, Smagorinsky, kEqn only
+#                        (phaseIncompressibleMomentumTransportModels.C:40-80).
+
+simulationTypes:
+  laminar:
+    label: "Laminar"
+    dictionary: "laminar"
+    requiredFields: []
+  RAS:
+    label: "RAS"
+    dictionary: "RAS"
+    requiredKeys: ["model", "turbulence"]
+  LES:
+    label: "LES / DES"
+    dictionary: "LES"
+    requiredKeys: ["model", "turbulence", "delta"]
+
+models:
+  laminar:
+    simulationType: "laminar"
+    label: "Laminar"
+    family: "laminar"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "phaseIncompressible"]
+    requiredFields: []
+    coeff_path: null
+    coefficients: {}
+
+  kEpsilon:
+    simulationType: "RAS"
+    label: "k-Epsilon"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF", "multiphaseEuler", "phaseIncompressible"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "kEpsilonCoeffs"
+    coefficients:
+      Cmu:
+        type: float
+        default: 0.09
+      C1:
+        type: float
+        default: 1.44
+      C2:
+        type: float
+        default: 1.92
+      C3:
+        type: float
+        default: 0.0
+      sigmak:
+        type: float
+        default: 1.0
+      sigmaEps:
+        type: float
+        default: 1.3
+
+  RNGkEpsilon:
+    simulationType: "RAS"
+    label: "RNG k-Epsilon"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF", "multiphaseEuler"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "RNGkEpsilonCoeffs"
+    coefficients:
+      Cmu:
+        type: float
+        default: 0.0845
+      C1:
+        type: float
+        default: 1.42
+      C2:
+        type: float
+        default: 1.68
+      sigmak:
+        type: float
+        default: 0.71942
+      sigmaEps:
+        type: float
+        default: 0.71942
+      eta0:
+        type: float
+        default: 4.38
+      beta:
+        type: float
+        default: 0.012
+      C3:
+        type: float
+        default: 0.0
+        optional: true
+
+  realizableKE:
+    simulationType: "RAS"
+    label: "Realizable k-Epsilon"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "realizableKECoeffs"
+    coefficients:
+      C2:
+        type: float
+        default: 1.9
+      sigmak:
+        type: float
+        default: 1.0
+      sigmaEps:
+        type: float
+        default: 1.2
+      A0:
+        type: float
+        default: 4.0
+        optional: true
+
+  # MOD-004..007: incompressible-only RAS models (incompressible/Make/files; not in the compressible tables)
+  LienCubicKE:
+    simulationType: "RAS"
+    label: "Lien Cubic k-Epsilon"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "LienCubicKECoeffs"
+    coefficients:
+      Ceps1:
+        type: float
+        default: 1.44
+        optional: true
+      Ceps2:
+        type: float
+        default: 1.92
+        optional: true
+      sigmak:
+        type: float
+        default: 1.0
+        optional: true
+      sigmaEps:
+        type: float
+        default: 1.3
+        optional: true
+      Cmu:
+        type: float
+        default: 0.09
+        optional: true
+      Cmu1:
+        type: float
+        default: 1.25
+        optional: true
+      Cmu2:
+        type: float
+        default: 0.9
+        optional: true
+      Cbeta:
+        type: float
+        default: 1000.0
+        optional: true
+      Cbeta1:
+        type: float
+        default: 3.0
+        optional: true
+      Cbeta2:
+        type: float
+        default: 15.0
+        optional: true
+      Cbeta3:
+        type: float
+        default: -19.0
+        optional: true
+      Cgamma1:
+        type: float
+        default: 16.0
+        optional: true
+      Cgamma2:
+        type: float
+        default: 16.0
+        optional: true
+      Cgamma4:
+        type: float
+        default: -80.0
+        optional: true
+      kappa:
+        type: float
+        default: 0.41
+        optional: true
+      Anu:
+        type: float
+        default: 0.0198
+        optional: true
+      AE:
+        type: float
+        default: 0.00375
+        optional: true
+
+  ShihQuadraticKE:
+    simulationType: "RAS"
+    label: "Shih Quadratic k-Epsilon"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "ShihQuadraticKECoeffs"
+    coefficients:
+      Ceps1:
+        type: float
+        default: 1.44
+        optional: true
+      Ceps2:
+        type: float
+        default: 1.92
+        optional: true
+      sigmak:
+        type: float
+        default: 1.0
+        optional: true
+      sigmaEps:
+        type: float
+        default: 1.3
+        optional: true
+      Cmu:
+        type: float
+        default: 0.09
+        optional: true
+      Cmu1:
+        type: float
+        default: 1.25
+        optional: true
+      Cmu2:
+        type: float
+        default: 0.9
+        optional: true
+      Cbeta:
+        type: float
+        default: 1000.0
+        optional: true
+      Cbeta1:
+        type: float
+        default: 3.0
+        optional: true
+      Cbeta2:
+        type: float
+        default: 15.0
+        optional: true
+      Cbeta3:
+        type: float
+        default: -19.0
+        optional: true
+
+  LamBremhorstKE:
+    simulationType: "RAS"
+    label: "Lam-Bremhorst k-Epsilon"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "LamBremhorstKECoeffs"
+    coefficients:
+      Cmu:
+        type: float
+        default: 0.09
+        optional: true
+      Ceps1:
+        type: float
+        default: 1.44
+        optional: true
+      Ceps2:
+        type: float
+        default: 1.92
+        optional: true
+      alphaEps:
+        type: float
+        default: 1.3
+        optional: true
+
+  # GAP-V02-1: qZeta (incompressible/RAS/qZeta/qZeta.C:50-55, coefficients :119-124 all optional;
+  # k and epsilon MUST_READ, q and zeta READ_IF_PRESENT; incompressible/Make/files:4)
+  qZeta:
+    simulationType: "RAS"
+    label: "q-Zeta"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible"]
+    requiredFields: ["k", "epsilon", "q", "zeta", "nut"]
+    coeff_path: "qZetaCoeffs"
+    coefficients:
+      Cmu:
+        type: float
+        default: 0.09
+        optional: true
+      C1:
+        type: float
+        default: 1.44
+        optional: true
+      C2:
+        type: float
+        default: 1.92
+        optional: true
+      sigmaZeta:
+        type: float
+        default: 1.3
+        optional: true
+      anisotropic:
+        type: word
+        default: "false"
+        choices: ["false", "true"]
+        optional: true
+
+  LienLeschziner:
+    simulationType: "RAS"
+    label: "Lien-Leschziner k-Epsilon"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "LienLeschzinerCoeffs"
+    coefficients:
+      Ceps1:
+        type: float
+        default: 1.44
+        optional: true
+      Ceps2:
+        type: float
+        default: 1.92
+        optional: true
+      sigmak:
+        type: float
+        default: 1.0
+        optional: true
+      sigmaEps:
+        type: float
+        default: 1.3
+        optional: true
+      Cmu:
+        type: float
+        default: 0.09
+        optional: true
+      kappa:
+        type: float
+        default: 0.41
+        optional: true
+      Anu:
+        type: float
+        default: 0.016
+        optional: true
+      Aeps:
+        type: float
+        default: 0.263
+        optional: true
+      AE:
+        type: float
+        default: 0.00222
+        optional: true
+
+  # MOD-030: atmospheric canopy k-epsilon (v13 src/atmosphericModels/
+  # atmosphericTurbulentTransportModels.C:33 -> makeRASModel under
+  # makeIncompressibleMomentumTransportModel only; kEpsilonLopesdaCosta.C
+  # reads Cmu 0.09, C1 1.44, C2 1.92, sigmak 1.0, sigmaEps 1.3 from its
+  # coeffDict). Lives in libatmosphericModels: `libs` names the case-level
+  # controlDict library the writer must load (foamRun does not autoload it).
+  kEpsilonLopesdaCosta:
+    simulationType: "RAS"
+    label: "k-Epsilon Lopes da Costa (canopy; equals k-Epsilon without a porosityForce fvModel)"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "kEpsilonLopesdaCostaCoeffs"
+    libs: ["atmosphericModels"]
+    coefficients:
+      Cmu:
+        type: float
+        default: 0.09
+      C1:
+        type: float
+        default: 1.44
+      C2:
+        type: float
+        default: 1.92
+      sigmak:
+        type: float
+        default: 1.0
+      sigmaEps:
+        type: float
+        default: 1.3
+
+  LaunderSharmaKE:
+    simulationType: "RAS"
+    label: "Launder-Sharma k-Epsilon"
+    family: "k-epsilon"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "LaunderSharmaKECoeffs"
+    coefficients:
+      Cmu:
+        type: float
+        default: 0.09
+        optional: true
+      C1:
+        type: float
+        default: 1.44
+        optional: true
+      C2:
+        type: float
+        default: 1.92
+        optional: true
+      C3:
+        type: float
+        default: 0.0
+        optional: true
+      sigmak:
+        type: float
+        default: 1.0
+        optional: true
+      sigmaEps:
+        type: float
+        default: 1.3
+        optional: true
+
+  kOmega:
+    simulationType: "RAS"
+    label: "k-Omega"
+    family: "k-omega"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "omega", "nut"]
+    coeff_path: "kOmegaCoeffs"
+    coefficients:
+      gamma:
+        type: float
+        default: 0.52
+      beta:
+        type: float
+        default: 0.072
+      betaStar:
+        type: float
+        default: 0.09
+      alphaOmega:
+        type: float
+        default: 0.5
+      alphaK:
+        type: float
+        default: 0.5
+
+  # MOD-003: kOmega2006 (kOmega2006.C:160-166), incompressible + compressible tables
+  kOmega2006:
+    simulationType: "RAS"
+    label: "k-Omega 2006"
+    family: "k-omega"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "omega", "nut"]
+    coeff_path: "kOmega2006Coeffs"
+    coefficients:
+      betaStar:
+        type: float
+        default: 0.09
+        optional: true
+      beta0:
+        type: float
+        default: 0.0708
+        optional: true
+      gamma:
+        type: float
+        default: 0.52
+        optional: true
+      Clim:
+        type: float
+        default: 0.875
+        optional: true
+      sigmaDo:
+        type: float
+        default: 0.125
+        optional: true
+      alphaK:
+        type: float
+        default: 0.6
+        optional: true
+      alphaOmega:
+        type: float
+        default: 0.5
+        optional: true
+
+  kOmegaSST:
+    simulationType: "RAS"
+    label: "k-Omega SST"
+    family: "k-omega"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF", "multiphaseEuler", "phaseIncompressible"]
+    requiredFields: ["k", "omega", "nut"]
+    coeff_path: "kOmegaSSTCoeffs"
+    coefficients:
+      alphaK1:
+        type: float
+        default: 0.85
+      alphaK2:
+        type: float
+        default: 1.0
+      alphaOmega1:
+        type: float
+        default: 0.5
+      alphaOmega2:
+        type: float
+        default: 0.856
+      gamma1:
+        type: float
+        default: 0.5555555555555556
+      gamma2:
+        type: float
+        default: 0.44
+      beta1:
+        type: float
+        default: 0.075
+      beta2:
+        type: float
+        default: 0.0828
+      betaStar:
+        type: float
+        default: 0.09
+      a1:
+        type: float
+        default: 0.31
+      b1:
+        type: float
+        default: 1.0
+        optional: true
+      c1:
+        type: float
+        default: 10.0
+        optional: true
+      F3:
+        type: word
+        default: "false"
+        optional: true
+
+  kOmegaSSTSAS:
+    simulationType: "RAS"
+    label: "k-Omega SST SAS"
+    family: "k-omega"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "omega", "nut"]
+    coeff_path: "kOmegaSSTSASCoeffs"
+    coefficients:
+      Cs:
+        type: float
+        default: 0.11
+        optional: true
+      kappa:
+        type: float
+        default: 0.41
+        optional: true
+      zeta2:
+        type: float
+        default: 3.51
+        optional: true
+      sigmaPhi:
+        type: float
+        default: 0.6666666666666666
+        optional: true
+      C:
+        type: float
+        default: 2.0
+        optional: true
+      alphaK1:
+        type: float
+        default: 0.85
+        optional: true
+      alphaK2:
+        type: float
+        default: 1.0
+        optional: true
+      alphaOmega1:
+        type: float
+        default: 0.5
+        optional: true
+      alphaOmega2:
+        type: float
+        default: 0.856
+        optional: true
+      gamma1:
+        type: float
+        default: 0.5555555555555556
+        optional: true
+      gamma2:
+        type: float
+        default: 0.44
+        optional: true
+      beta1:
+        type: float
+        default: 0.075
+        optional: true
+      beta2:
+        type: float
+        default: 0.0828
+        optional: true
+      betaStar:
+        type: float
+        default: 0.09
+        optional: true
+      a1:
+        type: float
+        default: 0.31
+        optional: true
+      b1:
+        type: float
+        default: 1.0
+        optional: true
+      c1:
+        type: float
+        default: 10.0
+        optional: true
+      F3:
+        type: word
+        default: "false"
+        optional: true
+
+  kOmegaSSTLM:
+    simulationType: "RAS"
+    label: "k-Omega SST LM (Transition)"
+    family: "transition"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "omega", "gammaInt", "ReThetat", "nut"]
+    coeff_path: "kOmegaSSTLMCoeffs"
+    coefficients:
+      ca1:
+        type: float
+        default: 2.0
+        optional: true
+      ca2:
+        type: float
+        default: 0.06
+        optional: true
+      ce1:
+        type: float
+        default: 1.0
+        optional: true
+      ce2:
+        type: float
+        default: 50.0
+        optional: true
+      cThetat:
+        type: float
+        default: 0.03
+        optional: true
+      sigmaThetat:
+        type: float
+        default: 2.0
+        optional: true
+      lambdaErr:
+        type: float
+        default: 1.0e-06
+        optional: true
+      maxLambdaIter:
+        type: float
+        default: 10
+        optional: true
+      alphaK1:
+        type: float
+        default: 0.85
+        optional: true
+      alphaK2:
+        type: float
+        default: 1.0
+        optional: true
+      alphaOmega1:
+        type: float
+        default: 0.5
+        optional: true
+      alphaOmega2:
+        type: float
+        default: 0.856
+        optional: true
+      gamma1:
+        type: float
+        default: 0.5555555555555556
+        optional: true
+      gamma2:
+        type: float
+        default: 0.44
+        optional: true
+      beta1:
+        type: float
+        default: 0.075
+        optional: true
+      beta2:
+        type: float
+        default: 0.0828
+        optional: true
+      betaStar:
+        type: float
+        default: 0.09
+        optional: true
+      a1:
+        type: float
+        default: 0.31
+        optional: true
+      b1:
+        type: float
+        default: 1.0
+        optional: true
+      c1:
+        type: float
+        default: 10.0
+        optional: true
+      F3:
+        type: word
+        default: "false"
+        optional: true
+
+  kkLOmega:
+    simulationType: "RAS"
+    label: "k-kL-Omega (Transition)"
+    family: "transition"
+    solverFamilies: ["incompressible"]  # FA-RG-1: incompressible/RAS/kkLOmega only
+    requiredFields: ["k", "kl", "kt", "omega", "nut"]
+    coeff_path: "kkLOmegaCoeffs"
+    coefficients: {}
+
+  SpalartAllmaras:
+    simulationType: "RAS"
+    label: "Spalart-Allmaras"
+    family: "spalart-allmaras"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["nuTilda", "nut"]
+    coeff_path: "SpalartAllmarasCoeffs"
+    coefficients:
+      sigmaNut:
+        type: float
+        default: 0.66666
+      Cb1:
+        type: float
+        default: 0.1355
+      Cb2:
+        type: float
+        default: 0.622
+      Cw2:
+        type: float
+        default: 0.3
+      Cw3:
+        type: float
+        default: 2.0
+      Cv1:
+        type: float
+        default: 7.1
+      kappa:
+        type: float
+        default: 0.41
+        optional: true
+      Cs:
+        type: float
+        default: 0.3
+        optional: true
+
+  v2f:
+    simulationType: "RAS"
+    label: "v2-f"
+    family: "v2f"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "epsilon", "v2", "f", "nut"]
+    coeff_path: "v2fCoeffs"
+    coefficients:
+      Cmu:
+        type: float
+        default: 0.22
+        optional: true
+      CmuKEps:
+        type: float
+        default: 0.09
+        optional: true
+      C1:
+        type: float
+        default: 1.4
+        optional: true
+      C2:
+        type: float
+        default: 0.3
+        optional: true
+      CL:
+        type: float
+        default: 0.23
+        optional: true
+      Ceta:
+        type: float
+        default: 70.0
+        optional: true
+      Ceps2:
+        type: float
+        default: 1.9
+        optional: true
+      Ceps3:
+        type: float
+        default: -0.33
+        optional: true
+      sigmaK:
+        type: float
+        default: 1.0
+        optional: true
+      sigmaEps:
+        type: float
+        default: 1.3
+        optional: true
+
+  LRR:
+    simulationType: "RAS"
+    label: "LRR"
+    family: "reynolds-stress"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "epsilon", "R", "nut"]
+    coeff_path: "LRRCoeffs"
+    coefficients:
+      Cmu:
+        type: float
+        default: 0.09
+        optional: true
+      C1:
+        type: float
+        default: 1.8
+        optional: true
+      C2:
+        type: float
+        default: 0.6
+        optional: true
+      Ceps1:
+        type: float
+        default: 1.44
+        optional: true
+      Ceps2:
+        type: float
+        default: 1.92
+        optional: true
+      Cs:
+        type: float
+        default: 0.25
+        optional: true
+      Ceps:
+        type: float
+        default: 0.15
+        optional: true
+      wallReflection:
+        type: word
+        default: "true"
+        optional: true
+      kappa:
+        type: float
+        default: 0.41
+        optional: true
+      Cref1:
+        type: float
+        default: 0.5
+        optional: true
+      Cref2:
+        type: float
+        default: 0.3
+        optional: true
+
+  SSG:
+    simulationType: "RAS"
+    label: "SSG"
+    family: "reynolds-stress"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "epsilon", "R", "nut"]
+    coeff_path: "SSGCoeffs"
+    coefficients:
+      Cmu:
+        type: float
+        default: 0.09
+        optional: true
+      C1:
+        type: float
+        default: 3.4
+        optional: true
+      C1s:
+        type: float
+        default: 1.8
+        optional: true
+      C2:
+        type: float
+        default: 4.2
+        optional: true
+      C3:
+        type: float
+        default: 0.8
+        optional: true
+      C3s:
+        type: float
+        default: 1.3
+        optional: true
+      C4:
+        type: float
+        default: 1.25
+        optional: true
+      C5:
+        type: float
+        default: 0.4
+        optional: true
+      Ceps1:
+        type: float
+        default: 1.44
+        optional: true
+      Ceps2:
+        type: float
+        default: 1.92
+        optional: true
+      Cs:
+        type: float
+        default: 0.25
+        optional: true
+      Ceps:
+        type: float
+        default: 0.15
+        optional: true
+
+  buoyantKEpsilon:
+    simulationType: "RAS"
+    label: "Buoyant k-Epsilon"
+    family: "k-epsilon"
+    solverFamilies: ["compressible", "combustion", "multiphase", "multiphaseCompressible"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "buoyantKEpsilonCoeffs"
+    coefficients: {Cmu: {type: float, default: 0.09}, C1: {type: float, default: 1.44}, C2: {type: float, default: 1.92}, C3: {type: float, default: 0.0}, sigmak: {type: float, default: 1.0}, sigmaEps: {type: float, default: 1.3}, Cg: {type: float, default: 1.0}}  # kEpsilon.C:113-118 (same coeffDict) + buoyantKEpsilon.C:63
+
+  LaheyKEpsilon:
+    simulationType: "RAS"
+    label: "Lahey k-Epsilon"
+    family: "multiphase-rans"
+    solverFamilies: ["multiphase", "multiphaseEuler"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "LaheyKEpsilonCoeffs"
+    coefficients: {}
+
+  mixtureKEpsilon:
+    simulationType: "RAS"
+    label: "Mixture k-Epsilon"
+    family: "multiphase-rans"
+    solverFamilies: ["multiphase", "multiphaseEuler"]
+    requiredFields: ["k", "epsilon", "nut"]
+    coeff_path: "mixtureKEpsilonCoeffs"
+    coefficients: {}
+
+  Smagorinsky:
+    simulationType: "LES"
+    label: "Smagorinsky"
+    family: "subgrid-scale"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF", "multiphaseEuler", "phaseIncompressible"]
+    requiredFields: ["nut"]
+    coeff_path: "SmagorinskyCoeffs"
+    coefficients:
+      Ck:
+        type: float
+        default: 0.094
+      Ce:
+        type: float
+        default: 1.048
+
+  WALE:
+    simulationType: "LES"
+    label: "WALE"
+    family: "subgrid-scale"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["nut"]
+    coeff_path: "WALECoeffs"
+    coefficients:
+      Cw:
+        type: float
+        default: 0.325
+      Ck:
+        type: float
+        default: 0.094
+        optional: true
+      Ce:
+        type: float
+        default: 1.048
+        optional: true
+
+  kEqn:
+    simulationType: "LES"
+    label: "k-Equation"
+    family: "subgrid-scale"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF", "multiphaseEuler", "phaseIncompressible"]
+    requiredFields: ["k", "nut"]
+    coeff_path: "kEqnCoeffs"
+    coefficients:
+      Ck:
+        type: float
+        default: 0.094
+      Ce:
+        type: float
+        default: 1.048
+        optional: true
+
+  # MOD-008: DeardorffDiffStress (a ReynoldsStress LES model: reads R, DeardorffDiffStress.C:73-76)
+  DeardorffDiffStress:
+    simulationType: "LES"
+    label: "Deardorff Differential Stress"
+    family: "subgrid-scale"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["R", "nut"]
+    coeff_path: "DeardorffDiffStressCoeffs"
+    coefficients:
+      Ck:
+        type: float
+        default: 0.094
+        optional: true
+      Cm:
+        type: float
+        default: 4.13
+        optional: true
+      Ce:
+        type: float
+        default: 1.05
+        optional: true
+      Cs:
+        type: float
+        default: 0.25
+        optional: true
+
+  dynamicKEqn:
+    simulationType: "LES"
+    label: "Dynamic k-Equation"
+    family: "subgrid-scale"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "nut"]
+    coeff_path: "dynamicKEqnCoeffs"
+    # dynamicKEqn REQUIRES a `filter` selector in its coeffs dict; OpenFOAM aborts
+    # ("keyword filter is undefined") without it. `type: word` is a non-float
+    # (selector) coefficient — the writer emits `filter simple;` via the default.
+    coefficients:
+      filter:
+        type: word
+        default: simple
+        choices: [simple, laplace, anisotropic]   # LESfilters/{simple,laplace,anisotropic}Filter
+      widthCoeff:   # laplaceFilter.C:67, anisotropicFilter.C:122: required by laplace and anisotropic only
+        type: float
+        optional: true
+
+  # MOD-008: dynamicLagrangian (LES/dynamicLagrangian/dynamicLagrangian.C:84-103
+  # reads MUST_READ flm and fmm; filter selector :100; theta :105, default 1.5).
+  # Registered for incompressible and compressible (makeLESModel in both
+  # *MomentumTransportModels.C). Delta-free: no `delta` is needed.
+  dynamicLagrangian:
+    simulationType: "LES"
+    label: "Dynamic Lagrangian"
+    family: "subgrid-scale"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["flm", "fmm", "nut"]
+    coeff_path: "dynamicLagrangianCoeffs"
+    coefficients:
+      filter:
+        type: word
+        default: simple
+        choices: [simple, laplace, anisotropic]   # LESfilters/{simple,laplace,anisotropic}Filter
+      widthCoeff:   # laplaceFilter.C:67, anisotropicFilter.C:122: required by laplace and anisotropic only
+        type: float
+        optional: true
+      theta:
+        type: float
+        default: 1.5
+        optional: true
+      # FA-RL9-5: laplace and anisotropic read widthCoeff with no default
+      # (laplaceFilter.C:67, anisotropicFilter.C:122); written only when set.
+      widthCoeff:
+        type: float
+        default: ''
+        optional: true
+
+  kOmegaSSTDES:
+    simulationType: "LES"
+    label: "k-Omega SST DES"
+    family: "DES"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["k", "omega", "nut"]
+    coeff_path: "kOmegaSSTDESCoeffs"
+    coefficients:
+      CDES:
+        type: float
+        default: 0.61
+      FSST:
+        type: float
+        default: 2
+        optional: true
+      alphaK1:
+        type: float
+        default: 0.85
+        optional: true
+      alphaK2:
+        type: float
+        default: 1.0
+        optional: true
+      alphaOmega1:
+        type: float
+        default: 0.5
+        optional: true
+      alphaOmega2:
+        type: float
+        default: 0.856
+        optional: true
+      gamma1:
+        type: float
+        default: 0.5555555555555556
+        optional: true
+      gamma2:
+        type: float
+        default: 0.44
+        optional: true
+      beta1:
+        type: float
+        default: 0.075
+        optional: true
+      beta2:
+        type: float
+        default: 0.0828
+        optional: true
+      betaStar:
+        type: float
+        default: 0.09
+        optional: true
+      a1:
+        type: float
+        default: 0.31
+        optional: true
+      b1:
+        type: float
+        default: 1.0
+        optional: true
+      c1:
+        type: float
+        default: 10.0
+        optional: true
+      F3:
+        type: word
+        default: "false"
+        optional: true
+
+  SpalartAllmarasDES:
+    simulationType: "LES"
+    label: "Spalart-Allmaras DES"
+    family: "DES"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["nuTilda", "nut"]
+    coeff_path: "SpalartAllmarasDESCoeffs"
+    coefficients:
+      CDES:
+        type: float
+        default: 0.65
+      sigmaNut:
+        type: float
+        default: 0.66666
+        optional: true
+      kappa:
+        type: float
+        default: 0.41
+        optional: true
+      Cb1:
+        type: float
+        default: 0.1355
+        optional: true
+      Cb2:
+        type: float
+        default: 0.622
+        optional: true
+      Cw2:
+        type: float
+        default: 0.3
+        optional: true
+      Cw3:
+        type: float
+        default: 2.0
+        optional: true
+      Cv1:
+        type: float
+        default: 7.1
+        optional: true
+      Cs:
+        type: float
+        default: 0.3
+        optional: true
+      ck:
+        type: float
+        default: 0.07
+        optional: true
+
+  SpalartAllmarasDDES:
+    simulationType: "LES"
+    label: "Spalart-Allmaras DDES"
+    family: "DES"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["nuTilda", "nut"]
+    coeff_path: "SpalartAllmarasDDESCoeffs"
+    coefficients:
+      CDES:
+        type: float
+        default: 0.65
+      sigmaNut:
+        type: float
+        default: 0.66666
+        optional: true
+      kappa:
+        type: float
+        default: 0.41
+        optional: true
+      Cb1:
+        type: float
+        default: 0.1355
+        optional: true
+      Cb2:
+        type: float
+        default: 0.622
+        optional: true
+      Cw2:
+        type: float
+        default: 0.3
+        optional: true
+      Cw3:
+        type: float
+        default: 2.0
+        optional: true
+      Cv1:
+        type: float
+        default: 7.1
+        optional: true
+      Cs:
+        type: float
+        default: 0.3
+        optional: true
+      ck:
+        type: float
+        default: 0.07
+        optional: true
+
+  SpalartAllmarasIDDES:
+    simulationType: "LES"
+    label: "Spalart-Allmaras IDDES"
+    family: "DES"
+    solverFamilies: ["incompressible", "compressible", "combustion", "multiphase", "multiphaseVoF"]
+    requiredFields: ["nuTilda", "nut"]
+    coeff_path: "SpalartAllmarasIDDESCoeffs"
+    coefficients:
+      CDES:
+        type: float
+        default: 0.65
+      sigmaNut:
+        type: float
+        default: 0.66666
+        optional: true
+      kappa:
+        type: float
+        default: 0.41
+        optional: true
+      Cb1:
+        type: float
+        default: 0.1355
+        optional: true
+      Cb2:
+        type: float
+        default: 0.622
+        optional: true
+      Cw2:
+        type: float
+        default: 0.3
+        optional: true
+      Cw3:
+        type: float
+        default: 2.0
+        optional: true
+      Cv1:
+        type: float
+        default: 7.1
+        optional: true
+      Cs:
+        type: float
+        default: 0.3
+        optional: true
+      ck:
+        type: float
+        default: 0.07
+        optional: true
+      fwStar:
+        type: float
+        default: 0.424
+        optional: true
+      cl:
+        type: float
+        default: 3.55
+        optional: true
+      ct:
+        type: float
+        default: 1.63
+        optional: true

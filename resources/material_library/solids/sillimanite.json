@@ -1,0 +1,291 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 978.0,
+  "emissivity": null,
+  "kappa": 1.66,
+  "kappa_Tref": 673.15,
+  "nu": null,
+  "rho": 2530.0
+ },
+ "functions": {
+  "cp": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 nodes, linear interpolation (ht refractory_VDI_Cp)",
+   "values": [
+    [
+     673.15,
+     978.0
+    ],
+    [
+     873.15,
+     1024.0
+    ],
+    [
+     1073.15,
+     1052.0
+    ],
+    [
+     1273.15,
+     1072.0
+    ],
+    [
+     1473.15,
+     1093.0
+    ]
+   ]
+  },
+  "kappa": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 equally spaced nodes, linear interpolation (ht refractory_VDI_k)",
+   "values": [
+    [
+     673.15,
+     1.66
+    ],
+    [
+     873.15,
+     1.76
+    ],
+    [
+     1073.15,
+     1.84
+    ],
+    [
+     1273.15,
+     1.92
+    ],
+    [
+     1473.15,
+     1.98
+    ]
+   ]
+  }
+ },
+ "id": "sillimanite",
+ "models": {
+  "constIsoSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "kappa": 1.66,
+   "max_rel_err": 0.161616162,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0995866608
+  },
+  "eConst": {
+   "Cv": 978.0,
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "hf": 0.0,
+   "max_rel_err": 0.105215005,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0674996436
+  },
+  "eIcoTabulated": {
+   "Cv": [
+    [
+     673.15,
+     978.0
+    ],
+    [
+     873.15,
+     1024.0
+    ],
+    [
+     1073.15,
+     1052.0
+    ],
+    [
+     1273.15,
+     1072.0
+    ],
+    [
+     1473.15,
+     1093.0
+    ]
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0,
+   "sf": 0.0
+  },
+  "ePolynomial": {
+   "CvCoeffs": [
+    781.921826,
+    0.367793162,
+    -0.000108506015,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.00433694059,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.001765262,
+   "sf": 0.0
+  },
+  "exponentialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "Tref": 995.816711,
+   "kappa0": 1.81164522,
+   "max_rel_err": 0.00211903544,
+   "meets_tolerance": true,
+   "n0": 0.227804845,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.000964013003
+  },
+  "polynomialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappaCoeffs": [
+    1.26003947,
+    0.000684725113,
+    -1.32656417e-07,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "max_rel_err": 0.00183457143,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.00079723941
+  },
+  "solidDisplacement": null,
+  "tabulatedSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappa": [
+    [
+     673.15,
+     1.66
+    ],
+    [
+     873.15,
+     1.76
+    ],
+    [
+     1073.15,
+     1.84
+    ],
+    [
+     1273.15,
+     1.92
+    ],
+    [
+     1473.15,
+     1.98
+    ]
+   ],
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  }
+ },
+ "name": "Sillimanite",
+ "notes": [
+  "kappa and cp constants are the lowest tabulated temperature (673.15 K); valid 673.15-1473.15 K only"
+ ],
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "VDI-HeatAtlas-2010",
+  "handbook": "VDI Heat Atlas 2nd ed. 2010",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "VDI",
+  "ht_key": "Sillimanite",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "refractory"
+}

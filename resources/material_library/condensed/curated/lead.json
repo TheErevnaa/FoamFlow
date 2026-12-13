@@ -1,0 +1,127 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 600.61,
+  "molWeight": 207.2,
+  "molWeight_origin": "nasa_glenn thermo.inp (same pure substance)"
+ },
+ "formula": "Pb",
+ "id": "lead",
+ "missing": [
+  {
+   "property": "latent_heat_fusion",
+   "reason": "no verifiable primary source in this pass"
+  },
+  {
+   "property": "rho_liquid, mu_liquid",
+   "reason": "Assael et al. 2012 (antimony, bismuth, lead, nickel, silver; HTHP) not accessible"
+  },
+  {
+   "property": "rho_solid, kappa_solid, volume change on melting",
+   "reason": "no primary measurement could be read and verified from its source in this pass (compilations and databases excluded by the licence rule)"
+  },
+  {
+   "property": "cp solid / liquid",
+   "reason": "use NASA Glenn entry Pb"
+  }
+ ],
+ "models": {},
+ "name": "Lead (pure)",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "good",
+   "note": "melting temperature adopted by Assael-HTHP-2017 as the anchor of its liquid-lead correlation; lead is not an ITS-90 defining fixed point and no independent certificate was read",
+   "origin": "literature",
+   "source": ["Assael-HTHP-2017"],
+   "unit": "K",
+   "value": 600.61
+  },
+  "T_solidus": null,
+  "cautions": ["No verified heat of fusion for lead was found in a licence-compatible primary source (no NIST SRM for lead enthalpy of fusion); the heat of fusion is NOT stored - the NASA Glenn entry Pb carries one for comparison only.", "Melting at p_ref = 101325 Pa."],
+  "cross_checks": [
+   {
+    "dev_rel": 6.66e-05,
+    "diff_abs": 0.04,
+    "entry": "condensed/nasa_glenn/Pb.json",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "thermo.inp transition temperature (see that entry's source)",
+    "unit": "K",
+    "value": 600.65
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": null,
+  "liquid": {
+   "T_range": [600.65, 3600.0],
+   "model_ref": "condensed/nasa_glenn/Pb.json#liquid.hPolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "nasa_glenn:Pb"
+  },
+  "solid": {
+   "T_range": [300.0, 600.65],
+   "model_ref": "condensed/nasa_glenn/Pb.json#solid.ePolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {
+  "kappa_liquid": {
+   "T_range": [602, 1150],
+   "Tm": 600.61,
+   "c1": 16.093,
+   "c2": 0.0078526,
+   "expression": "kappa = c1 + c2*(T - Tm)",
+   "form": "linear",
+   "p": null,
+   "source": "Assael-HTHP-2017",
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 16.9
+   },
+   "unit": "W/m/K"
+  }
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["peer-reviewed literature: Assael-HTHP-2017"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "kappa_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-HTHP-2017"],
+    "grade": "good",
+    "stated_uncertainty": "16.9 % (95 %)"
+   }
+  },
+  "cautions": ["No verified heat of fusion for lead was found in a licence-compatible primary source (no NIST SRM for lead enthalpy of fusion); the heat of fusion is NOT stored - the NASA Glenn entry Pb carries one for comparison only.", "Melting at p_ref = 101325 Pa."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["Assael-HTHP-2017"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "metal"
+}

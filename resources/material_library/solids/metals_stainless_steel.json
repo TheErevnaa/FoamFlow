@@ -1,0 +1,105 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 460.0,
+  "emissivity": null,
+  "kappa": 17.0,
+  "kappa_Tref": null,
+  "nu": null,
+  "rho": 7900.0
+ },
+ "functions": {},
+ "id": "metals_stainless_steel",
+ "models": {
+  "constIsoSolid": {
+   "T_range": null,
+   "T_used": null,
+   "kappa": 17.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eConst": {
+   "Cv": 460.0,
+   "T_range": null,
+   "T_used": null,
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eIcoTabulated": null,
+  "ePolynomial": null,
+  "exponentialSolid": null,
+  "polynomialSolid": null,
+  "solidDisplacement": null,
+  "tabulatedSolid": null
+ },
+ "name": "Metals, stainless steel",
+ "notes": [
+  "single design value; reference temperature not specified by the handbook"
+ ],
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific",
+     "02: cp_ht_vs_stainless_steel_316_pct_at_293K = 5.64 %",
+     "02: cp_ht_vs_stainless_steel_304_pct_at_293K = 2.02 %",
+     "02: cp_ht_vs_stainless_steel_310_pct_at_293K = 1.62 %"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific",
+     "02: kappa_ht_vs_stainless_steel_310_pct_at_293K = -32.5 %",
+     "02: kappa_ht_vs_stainless_steel_304_pct_at_293K = -11 %",
+     "02: kappa_ht_vs_stainless_steel_304l_pct_at_293K = -11 %"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic value: differs from NIST named alloys by up to 32.5 % in kappa at 293 K (02)"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "DIN-EN-12524-2000",
+  "handbook": "DIN EN 12524:2000",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "DIN",
+  "ht_key": "Metals, stainless steel",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "alloy"
+}

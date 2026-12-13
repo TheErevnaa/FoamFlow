@@ -1,0 +1,404 @@
+{
+ "aliases": ["gallium", "Ga", "gallium (liquid)"],
+ "availability": {
+  "cp": "nasa-glenn",
+  "kappa": "literature",
+  "mu": "literature",
+  "psat": null,
+  "rho": "literature"
+ },
+ "cas": null,
+ "category": "fluid/incompressible",
+ "constants": {
+  "Tfreeze": null,
+  "Tmax": 800.0,
+  "Tmelt": 302.9146,
+  "Tmin": 304.0,
+  "TminPsat": null,
+  "fractionBasis": null,
+  "molWeight": 69.723,
+  "referenceState": "none: h and s are not on the grid; hf/sf come from the fitted Cp polynomial",
+  "xmax": null,
+  "xmin": null
+ },
+ "derived": {
+  "B_virial": null,
+  "delta_hildebrand": null,
+  "liquid": {
+   "Pr": 0.00693957437,
+   "T": 552.0,
+   "a": null,
+   "beta": 0.000103132559,
+   "cp": 383.619019,
+   "cv": 383.619019,
+   "h": null,
+   "hf": null,
+   "kappa": 46.3112869,
+   "mu": 0.000837759872,
+   "nu": 1.41398639e-07,
+   "p": 100000.0,
+   "rho": 5924.80859,
+   "s": null,
+   "sf": null,
+   "sigma": null
+  },
+  "provenance": {
+   "note": "INCOMP correlations are pressure independent; cv taken equal to cp; hf/sf extrapolated to Tstd with the fitted Cp polynomial",
+   "transport_origin": {}
+  }
+ },
+ "formula": "Ga",
+ "grid": {
+  "T": {
+   "max": 800.0,
+   "min": 304.0,
+   "n": 201,
+   "spacing": "linear"
+  },
+  "fields": ["rho", "cp", "mu", "kappa"],
+  "file": "PCM_Gallium.npz",
+  "p": {
+   "note": "the cited correlations are atmospheric-pressure data without a pressure dependence",
+   "spacing": "single",
+   "value": 101325.0
+  },
+  "saturation": null
+ },
+ "id": "PCM_Gallium",
+ "models": {
+  "liquid.Andrade": {
+   "T_range": [304.0, 800.0],
+   "category": "transport",
+   "kappaCoeffs": [4.17532029, 0.00082529887, -1.47869375e-07, -632.557908, 290.90819],
+   "kappa_max_rel_err": 1.90726168e-05,
+   "max_rel_err": 4.31491326e-05,
+   "meets_tolerance": true,
+   "muCoeffs": [-7.93585906, -6.63888418e-10, 3.40217879e-13, 469.796305, -2.73865585e-05],
+   "mu_max_rel_err": 4.31491326e-05,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 1.07899058e-05
+  },
+  "liquid.Boussinesq": {
+   "T0": 552.0,
+   "T_range": [304.0, 800.0],
+   "beta": 0.000103125693,
+   "category": "eos",
+   "max_rel_err": 6.51442473e-08,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rho0": 5924.80859,
+   "rms_rel_err": 3.00458058e-08
+  },
+  "liquid.const": {
+   "Pr": 0.00924684329,
+   "T_range": [304.0, 800.0],
+   "category": "transport",
+   "kappa": 39.4465174,
+   "kappa_max_rel_err": 0.385007824,
+   "max_rel_err": 0.445497457,
+   "meets_tolerance": false,
+   "mu": 0.000930153985,
+   "mu_max_rel_err": 0.445497457,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.265426799
+  },
+  "liquid.eConst": {
+   "Cv": 392.14557,
+   "T_range": [304.0, 800.0],
+   "Tref": 298.15,
+   "category": "thermo",
+   "max_rel_err": 0.038073417,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.0260441147
+  },
+  "liquid.ePolynomial": {
+   "CvCoeffs": [457.821482, -0.214513176, 0.00014491974, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [304.0, 800.0],
+   "category": "thermo",
+   "hf": null,
+   "max_rel_err": 0.0040828938,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.00139696242,
+   "sf": null
+  },
+  "liquid.hConst": {
+   "Cp": 392.14557,
+   "T_range": [304.0, 800.0],
+   "Tref": 298.15,
+   "category": "thermo",
+   "max_rel_err": 0.038073417,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.0260441147
+  },
+  "liquid.hPolynomial": {
+   "CpCoeffs": [457.821482, -0.214513176, 0.00014491974, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [304.0, 800.0],
+   "category": "thermo",
+   "hf": null,
+   "max_rel_err": 0.0040828938,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.00139696242,
+   "sf": null
+  },
+  "liquid.icoPolynomial": {
+   "T_range": [304.0, 800.0],
+   "category": "eos",
+   "max_rel_err": 4.1564672e-08,
+   "meets_tolerance": true,
+   "order": 1,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rhoCoeffs": [6262.08045, -0.610999991, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "rms_rel_err": 1.84499187e-08
+  },
+  "liquid.icoTabulated": {
+   "T_range": [304.0, 800.0],
+   "category": "eos",
+   "max_rel_err": 6.75898767e-08,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rho": {
+    "key": "liquid.icoTabulated.rho",
+    "n": 16,
+    "npz": "PCM_Gallium.models.npz"
+   },
+   "rms_rel_err": 2.38880915e-08
+  },
+  "liquid.icoTabulatedTransport": {
+   "T_range": [304.0, 800.0],
+   "category": "transport",
+   "kappa": {
+    "key": "liquid.icoTabulatedTransport.kappa",
+    "n": 16,
+    "npz": "PCM_Gallium.models.npz"
+   },
+   "max_rel_err": 0.000424626731,
+   "meets_tolerance": true,
+   "mu": {
+    "key": "liquid.icoTabulatedTransport.mu",
+    "n": 64,
+    "npz": "PCM_Gallium.models.npz"
+   },
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.000108952519
+  },
+  "liquid.logPolynomial": {
+   "T_range": [304.0, 800.0],
+   "category": "transport",
+   "kappaLogCoeffs": [1.05384403, 0.0258171856, 0.0656880035, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "kappa_max_rel_err": 0.000824681588,
+   "kappa_order": 2,
+   "max_rel_err": 0.000824681588,
+   "meets_tolerance": true,
+   "muLogCoeffs": [55.37945, -25.2624264, 3.43601607, -0.158669947, 0.0, 0.0, 0.0, 0.0],
+   "mu_max_rel_err": 0.000623985947,
+   "mu_order": 3,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.000252207562
+  },
+  "liquid.polynomial": {
+   "T_range": [304.0, 800.0],
+   "category": "transport",
+   "kappaCoeffs": [6.62469503, 0.071896, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "kappa_max_rel_err": 5.70639831e-08,
+   "kappa_order": 1,
+   "max_rel_err": 0.00464399615,
+   "meets_tolerance": true,
+   "muCoeffs": [0.0110564552, -7.17643744e-05, 2.12127131e-07, -3.24804056e-10, 2.52393306e-13, -7.88728445e-17, 0.0, 0.0],
+   "mu_max_rel_err": 0.00464399615,
+   "mu_order": 5,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.00102881418
+  },
+  "liquid.rPolynomial": {
+   "C": [0.000159210597, 1.74065088e-08, 0.0, 0.0, 0.0],
+   "T_range": [304.0, 800.0],
+   "category": "eos",
+   "max_rel_err": 0.000438670257,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.000195458369
+  },
+  "liquid.rhoConst": {
+   "T_range": [304.0, 800.0],
+   "category": "eos",
+   "max_rel_err": 0.0255751862,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": 100000.0,
+   "precompiled": true,
+   "rho": 5920.93299,
+   "rms_rel_err": 0.0147844475
+  }
+ },
+ "name": "Gallium (liquid metal, PCM)",
+ "notes": "Liquid Gallium (liquid metal, PCM) as a phase-change material. rho: linear in T; mu: log10(mu) = -a1 + a2/T; kappa: linear in T (all cited by condensed/curated/gallium.json); cp: NASA Glenn liquid fit. The grid is the correlations evaluated at 201 temperatures over their common cited range 304..800 K. The `phaseChange` block is the curated one (heat of fusion and fusion temperature from certified/ITS-90 values, not a benchmark set); the benchmark property set of Gau & Viskanta / Brent et al. is in condensed/curated/gallium.json.",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "reference",
+   "note": "NIST SRM 2234 certified fusion temperature = freezing point on ITS-90; ITS-90 defining fixed point (freezing/melting plateau); exact by definition of the scale, realisation uncertainty far below any CFD need",
+   "origin": "literature",
+   "source": ["Preston-Thomas-ITS90-1990", "NIST-SRM-2234"],
+   "uncertainty": {
+    "unit": "K",
+    "value": 0.0001
+   },
+   "unit": "K",
+   "value": 302.9146
+  },
+  "T_solidus": null,
+  "cautions": ["Gallium is a classic benchmark metal: the commonly used benchmark property set (see benchmark_gau_viskanta_brent) is NOT this material's primary-literature set.", "Solid gallium (alpha-Ga, orthorhombic) expands on freezing and its liquid is denser: do not use a single rho for melt and solid without a volume-change model.", "Melting at p_ref = 101325 Pa; gallium's melting point falls with pressure (not stored).", "[phase_resolve] latent heat taken from NIST SRM 2234 as listed under certificates/archives/ (certificate dated 2004, expiry 2018); no current certificate was found - re-verify.", "Liquid properties are defined over 304..800 K. Below Tsolidus (frozen cells) the liquid values are held at their 304 K values by Add to case (plan 5.4), never extrapolated."],
+  "cross_checks": [
+   {
+    "dev_rel": 1.783e-05,
+    "diff_abs": 0.0054,
+    "entry": "condensed/nasa_glenn/Ga.json",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "thermo.inp transition temperature (see that entry's source)",
+    "unit": "K",
+    "value": 302.92
+   },
+   {
+    "dev_rel": -0.005838,
+    "diff_abs": -467.609,
+    "entry": "condensed/nasa_glenn/Ga.json",
+    "origin": "nasa_glenn",
+    "property": "latent_heat_fusion",
+    "reference": "H_L(Tm) - H_cr(Tm) from NASA-9 (see that entry's source)",
+    "unit": "J/kg",
+    "value": 79629.3906
+   }
+  ],
+  "entry_ref": {
+   "curated": "condensed/curated/gallium.json",
+   "nasa_glenn": "condensed/nasa_glenn/Ga.json"
+  },
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "reference",
+   "method": "as published (certified value, adiabatic calorimetry)",
+   "molar": 5584.603,
+   "molar_unit": "J/mol",
+   "note": "SRM 2234 certified 80.097 +/- 0.032 J/g (95 %) at the fusion temperature; from 35 adiabatic calorimetric runs 288.6-314.35 K",
+   "origin": "literature",
+   "source": ["NIST-SRM-2234", "Archer-JCED-2002"],
+   "uncertainty": {
+    "unit": "J/kg",
+    "value": 32.0
+   },
+   "unit": "J/kg",
+   "value": 80097.0
+  },
+  "liquid": {
+   "model_ref": "liquid.hPolynomial",
+   "note": "liquid models of this entry: rho/mu/kappa from the cited correlations, cp from the NASA Glenn liquid fit (condensed/nasa_glenn/Ga.json)",
+   "origin": "nasa_glenn"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": {
+   "model_ref": "condensed/nasa_glenn/Ga.json#solid.ePolynomial",
+   "note": "solid cp / enthalpy is carried by the NASA Glenn entry; solid rho and kappa are not cited"
+  },
+  "solid_transitions": [],
+  "version": 1
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: Preston-Thomas-ITS90-1990, NIST-SRM-2234"],
+    "grade": "reference",
+    "stated_uncertainty": 0.0001
+   },
+   "cp": {
+    "basis": "N",
+    "evidence": ["NASA Glenn NASA-9 evaluation (liquid hPolynomial refit, <= 0.5 %)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-HTHP-2017"],
+    "grade": "good",
+    "stated_uncertainty": "15.9 % (95 %)"
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: NIST-SRM-2234, Archer-JCED-2002"],
+    "grade": "reference",
+    "stated_uncertainty": 32.0
+   },
+   "mu": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2012"],
+    "grade": "good",
+    "stated_uncertainty": "13.5 % (95 %)"
+   },
+   "rho": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2012"],
+    "grade": "good",
+    "stated_uncertainty": "0.4 % (95 %)"
+   }
+  },
+  "cautions": ["Gallium is a classic benchmark metal: the commonly used benchmark property set (see benchmark_gau_viskanta_brent) is NOT this material's primary-literature set.", "Solid gallium (alpha-Ga, orthorhombic) expands on freezing and its liquid is denser: do not use a single rho for melt and solid without a volume-change model.", "Melting at p_ref = 101325 Pa; gallium's melting point falls with pressure (not stored).", "latent heat taken from NIST SRM 2234 as listed under certificates/archives/ (certificate dated 2004, expiry 2018); no current certificate was found - re-verify."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "conductivity": "Assael-HTHP-2017",
+  "cp0": "McBride-NASA-TP-2002-211556",
+  "data": ["Archer-JCED-2002", "Assael-HTHP-2017", "Assael-JPCRD-2012", "McBride-NASA-TP-2002-211556", "NIST-SRM-2234", "Preston-Thomas-ITS90-1990"],
+  "eos": "Assael-JPCRD-2012",
+  "melting_line": null,
+  "viscosity": "Assael-JPCRD-2012"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "from": ["condensed/curated/gallium.json", "condensed/nasa_glenn/Ga.json"],
+  "generated": "2026-11-07",
+  "generator": "tools/material_library/extract_pcm.py",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature",
+  "version": "extract_pcm 2026-11-07"
+ },
+ "subcategory": "pcm"
+}

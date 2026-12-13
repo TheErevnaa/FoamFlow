@@ -1,0 +1,680 @@
+{
+ "aliases": ["R501.mix", "r501.mix"],
+ "availability": {
+  "a": "coolprop",
+  "beta": "coolprop",
+  "cp": "coolprop",
+  "cv": "coolprop",
+  "h": "coolprop",
+  "kappa": "coolprop",
+  "mu": "coolprop",
+  "psat": "coolprop",
+  "rho": "coolprop",
+  "s": "coolprop",
+  "sigma": null
+ },
+ "cas": null,
+ "category": "fluid/mixture",
+ "constants": {
+  "GWP100": null,
+  "ODP": null,
+  "Tb": null,
+  "Tc": 368.086004,
+  "Tmax": 545.187742,
+  "Tmin": 115.801029,
+  "Ttriple": null,
+  "Vc": 0.175850399,
+  "Zc": 0.273088878,
+  "composition": {
+   "R12": 0.192490322,
+   "R22": 0.807509678
+  },
+  "dipole": null,
+  "molWeight": 93.0983291,
+  "omega": null,
+  "pc": 4752740.96,
+  "pmax": 86948645.1,
+  "ptriple": null,
+  "referenceState": "CoolProp per-component reference states (mixture h, s are mole-fraction sums of component values plus mixing terms); see fluids/pure referenceState per component",
+  "rhoc": 529.417788
+ },
+ "derived": {
+  "B_virial": {
+   "B": [-0.0131205644, -0.0110230085, -0.00938621086, -0.00808846922, -0.00704403528, -0.00619162409, -0.00548681529, -0.00489697201, -0.00439780082, -0.00397099286, -0.00360258542, -0.00328180983, -0.00300027151, -0.00275135969, -0.00252981771, -0.00233142693, -0.002152772, -0.00199106466, -0.00184401047, -0.00170970694, -0.00158656526, -0.00147324937, -0.00136862846, -0.00127173946, -0.00118175732, -0.00109797129, -0.00101976582, -0.000946605098, -0.000878020542, -0.000813600469],
+   "T": [184.043002, 196.496269, 208.949536, 221.402803, 233.85607, 246.309336, 258.762603, 271.21587, 283.669137, 296.122404, 308.575671, 321.028938, 333.482205, 345.935472, 358.388739, 370.842005, 383.295272, 395.748539, 408.201806, 420.655073, 433.10834, 445.561607, 458.014874, 470.468141, 482.921408, 495.374674, 507.827941, 520.281208, 532.734475, 545.187742],
+   "unit": "m3/kg"
+  },
+  "delta_hildebrand": null,
+  "gas": {
+   "Pr": 0.775503371,
+   "T": 298.15,
+   "a": 174.074555,
+   "beta": 0.00353033929,
+   "cp": 649.31756,
+   "cv": 553.367516,
+   "h": 414850.767,
+   "hf": 414866.179,
+   "kappa": 0.0112010458,
+   "mu": 1.33778128e-05,
+   "nu": 3.45996529e-06,
+   "p": 101325.0,
+   "rho": 3.86645866,
+   "s": 1956.31343,
+   "sf": 1956.12404,
+   "sigma": null
+  },
+  "isobars": [
+   {
+    "T_range": [115.901029, 231.489296],
+    "Tsat": 231.989296,
+    "n": 117,
+    "p": 101325.0,
+    "phase": "liquid"
+   },
+   {
+    "T_range": [232.513571, 545.187742],
+    "Tsat": 232.013571,
+    "n": 314,
+    "p": 101325.0,
+    "phase": "gas"
+   },
+   {
+    "T_range": [115.901029, 296.452972],
+    "Tsat": 296.952972,
+    "n": 182,
+    "p": 1000000.0,
+    "phase": "liquid"
+   },
+   {
+    "T_range": [297.616341, 545.187742],
+    "Tsat": 297.116341,
+    "n": 249,
+    "p": 1000000.0,
+    "phase": "gas"
+   },
+   {
+    "T_range": [115.801029, 545.187742],
+    "Tsat": null,
+    "n": 431,
+    "p": 10000000.0,
+    "phase": "supercritical"
+   }
+  ],
+  "liquid": {
+   "Pr": null,
+   "T": 173.695163,
+   "a": 1087.00288,
+   "beta": 0.00168027881,
+   "cp": 997.403335,
+   "cv": 630.930667,
+   "h": 100893.413,
+   "hf": 231147.173,
+   "kappa": 0.144525817,
+   "mu": null,
+   "nu": null,
+   "p": 101325.0,
+   "rho": 1593.13942,
+   "s": 584.817469,
+   "sf": 1147.08351,
+   "sigma": null
+  },
+  "provenance": {
+   "cp0_h0_s0_B_virial": "CoolProp 8.0.0 ideal-gas cp0/h0/s0 and virial B called at derive time (not on the grid)",
+   "hf_sf": "h, s extrapolated to Tstd=298.15 K with the fitted Cp polynomial of the phase (equals h(Tstd) when Tstd is inside the phase range); s referred to Pstd=1e5 Pa for gases (ideal-gas p term)",
+   "isobars": "dense 1-D isobars (T step <= 1 K, <= 2000 points per run) sampled directly from CoolProp at derive time and stored in <id>.models.npz as isobar/<p>/<phase>/<field>; all 1-D T fits of the phase at that p_ref use them instead of the coarse grid",
+   "transport_origin": {}
+  }
+ },
+ "extraction": {
+  "critical_point_found": true,
+  "point_timeouts": 1,
+  "truncated": false
+ },
+ "formula": null,
+ "grid": {
+  "T": {
+   "max": 545.187742,
+   "min": 115.801029,
+   "n": 101,
+   "spacing": "linear"
+  },
+  "fields": ["rho", "cp", "cv", "h", "s", "a", "beta", "mu", "kappa", "phase"],
+  "file": "R501.npz",
+  "p": {
+   "max": 86948645.1,
+   "min": 1000.0,
+   "n": 21,
+   "spacing": "log10"
+  },
+  "phase_codes": {
+   "-1": "CoolProp raised / timed out at this point",
+   "0": "liquid",
+   "1": "supercritical",
+   "2": "supercritical_gas",
+   "3": "supercritical_liquid",
+   "4": "critical_point",
+   "5": "gas",
+   "6": "twophase",
+   "7": "unknown"
+  },
+  "saturation": {
+   "Tmax": 385.12,
+   "Tmin": 115.801029,
+   "fields": ["satL_T", "satL_psat", "satL_rho", "satL_h", "satL_s", "satL_cp", "satL_mu", "satL_kappa", "satV_T", "satV_psat", "satV_rho", "satV_h", "satV_s", "satV_cp", "satV_mu", "satV_kappa"],
+   "n": 60,
+   "note": "satL_* bubble line (Q=0), satV_* dew line (Q=1), bulk properties at the overall composition; NaN where the flash did not converge"
+  }
+ },
+ "id": "R501",
+ "models": {
+  "gas.Boussinesq": {
+   "T0": 298.15,
+   "T_range": [237.508366, 545.187742],
+   "beta": 0.00216568319,
+   "category": "eos",
+   "max_rel_err": 0.138179686,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rho0": 3.86351998,
+   "rms_rel_err": 0.0555241056
+  },
+  "gas.adiabaticPerfectFluid": {
+   "B": 9.16562186e-26,
+   "T_range": [298.15, 298.15],
+   "category": "eos",
+   "gamma": 1.0,
+   "max_rel_err": 0.15480297,
+   "meets_tolerance": false,
+   "note": "isotherm at T0 = T_range[0]; no temperature dependence",
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": [17171.7954, 919512.614],
+   "p0": 17171.7954,
+   "precompiled": true,
+   "ref_audit": 0.000215298386,
+   "rho0": 0.646530825,
+   "rms_rel_err": 0.0856553076
+  },
+  "gas.eConst": {
+   "Cv": 597.738849,
+   "T_range": [237.508366, 545.187742],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 13733.832,
+   "hf": 392699.263,
+   "max_rel_err": 0.218276717,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rms_rel_err": 0.134747896
+  },
+  "gas.ePolynomial": {
+   "CvCoeffs": [245.302291, 0.894584098, 0.000912185498, -1.48466662e-06, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [237.508366, 545.187742],
+   "category": "thermo",
+   "h_max_abs_err": 467.744084,
+   "hf": 388774.468,
+   "max_rel_err": 0.00265824947,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "order": 3,
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": false,
+   "rms_rel_err": 0.000643925048,
+   "sf": 1978.72393
+  },
+  "gas.hConst": {
+   "Cp": 702.703849,
+   "T_range": [237.508366, 545.187742],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 11503.9731,
+   "hf": 417606.201,
+   "max_rel_err": 0.178097794,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rms_rel_err": 0.109618352
+  },
+  "gas.hIcoTabulated": {
+   "Cp": {
+    "key": "gas.hIcoTabulated.Cp",
+    "n": 16,
+    "npz": "R501.models.npz"
+   },
+   "T_range": [237.508366, 545.187742],
+   "category": "thermo",
+   "hf": 414854.256,
+   "max_rel_err": 0.0008398438,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rms_rel_err": 0.000188425954,
+   "sf": 1956.08648
+  },
+  "gas.hPolynomial": {
+   "CpCoeffs": [459.98295, 0.073334847, 0.00274077731, -2.84738668e-06, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [237.508366, 545.187742],
+   "category": "thermo",
+   "h_max_abs_err": 27.3407411,
+   "hf": 414866.179,
+   "max_rel_err": 0.00438213378,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "order": 3,
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": false,
+   "rms_rel_err": 0.00100502583,
+   "sf": 1956.12404
+  },
+  "gas.hTabulated": {
+   "Cp": {
+    "high": [919512.614, 540.893875],
+    "key": "gas.hTabulated.Cp",
+    "low": [17171.7954, 296.143448],
+    "m": 33,
+    "n": 129,
+    "npz": "R501.models.npz"
+   },
+   "Cv": {
+    "high": [919512.614, 540.893875],
+    "key": "gas.hTabulated.Cv",
+    "low": [17171.7954, 296.143448],
+    "m": 33,
+    "n": 129,
+    "npz": "R501.models.npz"
+   },
+   "T_range": [296.143448, 540.893875],
+   "category": "thermo",
+   "hf": 414866.179,
+   "hs": {
+    "high": [919512.614, 540.893875],
+    "key": "gas.hTabulated.hs",
+    "low": [17171.7954, 296.143448],
+    "m": 33,
+    "n": 129,
+    "npz": "R501.models.npz"
+   },
+   "max_rel_err": 0.000984063112,
+   "meets_tolerance": true,
+   "note": "sf from the Cp polynomial recipe",
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": [17171.7954, 919512.614],
+   "precompiled": true,
+   "ref_audit": 0.000215298386,
+   "rms_rel_err": 7.19445777e-05,
+   "sf": 1956.12404
+  },
+  "gas.icoPolynomial": {
+   "T_range": [237.508366, 545.187742],
+   "category": "eos",
+   "max_rel_err": 0.00324918866,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "order": 4,
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": false,
+   "rhoCoeffs": [18.0592186, -0.105423455, 0.000292709307, -3.92349918e-07, 2.04670139e-10, 0.0, 0.0, 0.0],
+   "rms_rel_err": 0.000770917319
+  },
+  "gas.icoTabulated": {
+   "T_range": [237.508366, 545.187742],
+   "category": "eos",
+   "max_rel_err": 0.000597869398,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rho": {
+    "key": "gas.icoTabulated.rho",
+    "n": 32,
+    "npz": "R501.models.npz"
+   },
+   "rms_rel_err": 0.000188028428
+  },
+  "gas.incompressiblePerfectGas": {
+   "T_range": [237.508366, 545.187742],
+   "category": "eos",
+   "max_rel_err": 0.0335543136,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "pRef": 101325.0,
+   "precompiled": false,
+   "rms_rel_err": 0.0119662462
+  },
+  "gas.perfectFluid": {
+   "R": 86.4311958,
+   "T_range": [296.143448, 540.893875],
+   "category": "eos",
+   "max_rel_err": 0.134157992,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": [17171.7954, 919512.614],
+   "precompiled": false,
+   "ref_audit": 0.000215298386,
+   "rho0": -0.0241468007,
+   "rms_rel_err": 0.0256837101
+  },
+  "gas.perfectGas": {
+   "T_range": [237.508366, 545.187742],
+   "category": "eos",
+   "max_rel_err": 0.0335543136,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rms_rel_err": 0.0119662462
+  },
+  "gas.rPolynomial": {
+   "C": [-0.0161882633, 0.00181623054, -4.88508917e-08, -8.41632736e-09, 8.69465799e-09],
+   "T_range": [296.143448, 540.893875],
+   "category": "eos",
+   "max_rel_err": 0.00191107587,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": [96500.0, 106391.25],
+   "precompiled": true,
+   "ref_audit": 0.000215298386,
+   "rms_rel_err": 0.000799789727
+  },
+  "gas.rhoConst": {
+   "T_range": [237.508366, 545.187742],
+   "category": "eos",
+   "max_rel_err": 0.406725507,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rho": 2.93240282,
+   "rms_rel_err": 0.234127088
+  },
+  "gas.rhoTabulated": {
+   "T_range": [296.143448, 540.893875],
+   "category": "eos",
+   "high": [919512.614, 540.893875],
+   "key": "gas.rhoTabulated",
+   "low": [17171.7954, 296.143448],
+   "m": 33,
+   "max_rel_err": 0.000984063112,
+   "meets_tolerance": true,
+   "n": 129,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "npz": "R501.models.npz",
+   "origin": "coolprop",
+   "p": [17171.7954, 919512.614],
+   "precompiled": true,
+   "ref_audit": 0.000215298386,
+   "rms_rel_err": 7.19445777e-05
+  },
+  "gas.tabulated": {
+   "T_range": [296.143448, 420.665595],
+   "category": "transport",
+   "kappa": {
+    "high": [919512.614, 420.665595],
+    "key": "gas.tabulated.kappa",
+    "low": [17171.7954, 296.143448],
+    "m": 9,
+    "n": 33,
+    "npz": "R501.models.npz"
+   },
+   "max_rel_err": 0.000422959545,
+   "meets_tolerance": true,
+   "mu": {
+    "high": [919512.614, 420.665595],
+    "key": "gas.tabulated.mu",
+    "low": [17171.7954, 296.143448],
+    "m": 9,
+    "n": 33,
+    "npz": "R501.models.npz"
+   },
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": [17171.7954, 919512.614],
+   "precompiled": true,
+   "ref_audit": 1.22858618e-05,
+   "rms_rel_err": 5.81064299e-05
+  },
+  "liquid.Boussinesq": {
+   "T0": 173.695163,
+   "T_range": [115.901029, 231.489296],
+   "beta": 0.0016967914,
+   "category": "eos",
+   "max_rel_err": 0.00349582684,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rho0": 1593.14391,
+   "rms_rel_err": 0.00113325926
+  },
+  "liquid.eConst": {
+   "Cv": 654.121103,
+   "T_range": [115.901029, 231.489296],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 20457.467,
+   "hf": 182334.739,
+   "max_rel_err": 0.0470448492,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rms_rel_err": 0.0358946725
+  },
+  "liquid.ePolynomial": {
+   "CvCoeffs": [1214.27414, -8.18195807, 0.0378488091, -5.82469938e-05, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [115.901029, 231.489296],
+   "category": "thermo",
+   "h_max_abs_err": 21848.5475,
+   "hf": 178468.048,
+   "max_rel_err": 0.00392857992,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "order": 3,
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": false,
+   "rms_rel_err": 0.00145974865,
+   "sf": 915.836094
+  },
+  "liquid.hConst": {
+   "Cp": 1014.75249,
+   "T_range": [115.901029, 231.489296],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 781.234534,
+   "hf": 227280.921,
+   "max_rel_err": 0.0186214041,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rms_rel_err": 0.0139363465
+  },
+  "liquid.hIcoTabulated": {
+   "Cp": {
+    "key": "liquid.hIcoTabulated.Cp",
+    "n": 16,
+    "npz": "R501.models.npz"
+   },
+   "T_range": [115.901029, 231.489296],
+   "category": "thermo",
+   "hf": 228192.136,
+   "max_rel_err": 0.000328824835,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rms_rel_err": 0.000125435886,
+   "sf": 1136.42287
+  },
+  "liquid.hPolynomial": {
+   "CpCoeffs": [1192.27185, -2.43847354, 0.0075446125, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [115.901029, 231.489296],
+   "category": "thermo",
+   "h_max_abs_err": 15.7076447,
+   "hf": 231147.173,
+   "max_rel_err": 0.00269778165,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "order": 2,
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": false,
+   "rms_rel_err": 0.000972391545,
+   "sf": 1147.08351
+  },
+  "liquid.icoPolynomial": {
+   "T_range": [115.901029, 231.489296],
+   "category": "eos",
+   "max_rel_err": 0.0024589443,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "order": 1,
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": false,
+   "rhoCoeffs": [2062.06672, -2.70698706, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "rms_rel_err": 0.000803246282
+  },
+  "liquid.icoTabulated": {
+   "T_range": [115.901029, 231.489296],
+   "category": "eos",
+   "max_rel_err": 4.37221662e-05,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rho": {
+    "key": "liquid.icoTabulated.rho",
+    "n": 16,
+    "npz": "R501.models.npz"
+   },
+   "rms_rel_err": 1.44539622e-05
+  },
+  "liquid.rhoConst": {
+   "T_range": [115.901029, 231.489296],
+   "category": "eos",
+   "max_rel_err": 0.0989520855,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 101325 Pa (derived.isobars)"],
+   "origin": "coolprop",
+   "p": 101325.0,
+   "precompiled": true,
+   "rho": 1573.59741,
+   "rms_rel_err": 0.0572263234
+  }
+ },
+ "name": "R501",
+ "quality": {
+  "by_property": {
+   "eos": {
+    "basis": "M",
+    "evidence": ["03: 1 pairs: 0 dedicated with departure function, 0 dedicated without departure function, 1 generic Bell automatic-fit, 0 interim-model", "03: generic automatic fit: R12/R22 (Bell-JCED-2016)"],
+    "grade": "estimated",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": ["03: mixture transport model unknown; not stated by CoolProp for this blend"],
+    "grade": "estimated",
+    "stated_uncertainty": null
+   },
+   "mu": {
+    "basis": "N",
+    "evidence": ["03: mixture transport model unknown; not stated by CoolProp for this blend"],
+    "grade": "estimated",
+    "stated_uncertainty": null
+   },
+   "psat": {
+    "basis": "M",
+    "evidence": ["03: bubble/dew pressure from the same mixture model", "03: 1 pairs: 0 dedicated with departure function, 0 dedicated without departure function, 1 generic Bell automatic-fit, 0 interim-model"],
+    "grade": "estimated",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["near critical point (0.95-1.05 Tc and 0.8-1.2 pc): table interpolation unreliable", "includes generic Bell-JCED-2016/2025 automatic-fit binary pair(s)", "grid NaN fraction above 5 % (kappa 9.8 %, mu 16.3 %): masked/unavailable points"],
+  "overall": "estimated",
+  "version": 1
+ },
+ "references": {
+  "conductivity": "McLinden-IJR-2000",
+  "cp0": null,
+  "eos": "Kamei-IJT-1995,Marx-BOOK-1992",
+  "melting_line": null,
+  "mixing": "Bell-JCED-2016",
+  "surface_tension": null,
+  "viscosity": "Bell-PURDUE-2016-ETA,Klein-IJR-1997"
+ },
+ "sanitize": {
+  "fraction_masked": 0.0,
+  "masked_points": {},
+  "nan_fraction_by_field": {
+   "a": 0.002829,
+   "beta": 0.002357,
+   "cp": 0.002357,
+   "cv": 0.002357,
+   "h": 0.002357,
+   "kappa": 0.097595,
+   "mu": 0.163131,
+   "rho": 0.002357,
+   "s": 0.002357,
+   "satL_T": 0.0,
+   "satL_cp": 0.1,
+   "satL_h": 0.1,
+   "satL_kappa": 0.1,
+   "satL_mu": 0.4,
+   "satL_psat": 0.1,
+   "satL_rho": 0.1,
+   "satL_s": 0.1,
+   "satV_T": 0.0,
+   "satV_cp": 0.1,
+   "satV_h": 0.1,
+   "satV_kappa": 0.233333,
+   "satV_mu": 0.133333,
+   "satV_psat": 0.1,
+   "satV_rho": 0.1,
+   "satV_s": 0.1
+  },
+  "nan_fraction_note": "computed from the current grid npz (NaN = masked, CoolProp failure, or structural NaN such as T < Tfreeze); the pass-1 masked counts were overwritten by the second sanitize pass and are not recoverable: D:/FoamFlow_MatLib/logs/sanitize_stats.json holds the pass-2 zeros only",
+  "reeval_checked": 2115,
+  "reeval_failed": 0,
+  "rules": "rho,cp,cv>0; cp>=cv; mu,kappa,a>0; sat hV>hL, rhoV<rhoL; mixtures re-evaluated with a fresh AbstractState (rel tol 1e-3)",
+  "version": 1
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "backend": "HEOS",
+  "coolprop_name": "R501.mix",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_mixtures.py",
+  "tool": "CoolProp",
+  "version": "8.0.0"
+ },
+ "status": "ok"
+}

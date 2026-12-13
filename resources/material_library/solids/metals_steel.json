@@ -1,0 +1,105 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 450.0,
+  "emissivity": null,
+  "kappa": 50.0,
+  "kappa_Tref": null,
+  "nu": null,
+  "rho": 7800.0
+ },
+ "functions": {},
+ "id": "metals_steel",
+ "models": {
+  "constIsoSolid": {
+   "T_range": null,
+   "T_used": null,
+   "kappa": 50.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eConst": {
+   "Cv": 450.0,
+   "T_range": null,
+   "T_used": null,
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eIcoTabulated": null,
+  "ePolynomial": null,
+  "exponentialSolid": null,
+  "polynomialSolid": null,
+  "solidDisplacement": null,
+  "tabulatedSolid": null
+ },
+ "name": "Metals, steel",
+ "notes": [
+  "single design value; reference temperature not specified by the handbook"
+ ],
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific",
+     "02: cp_ht_vs_nickel_steel_2_25ni_pct_at_293K = 1.51 %",
+     "02: cp_ht_vs_nickel_steel_3_25ni_pct_at_293K = 1.51 %",
+     "02: cp_ht_vs_nickel_steel_5_0ni_pct_at_293K = 1.51 %"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific",
+     "02: kappa_ht_vs_nickel_steel_9_0ni_pct_at_293K = -44.6 %",
+     "02: kappa_ht_vs_nickel_steel_5_0ni_pct_at_293K = -37.7 %",
+     "02: kappa_ht_vs_nickel_steel_3_25ni_pct_at_293K = -31.4 %"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic value: differs from NIST named alloys by up to 44.6 % in kappa at 293 K (02)"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "DIN-EN-12524-2000",
+  "handbook": "DIN EN 12524:2000",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "DIN",
+  "ht_key": "Metals, steel",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "alloy"
+}

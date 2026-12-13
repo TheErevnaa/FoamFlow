@@ -1,0 +1,191 @@
+{
+ "aliases": [],
+ "category": "species/gas",
+ "constants": {
+  "elements": {
+   "Xe": 1
+  },
+  "hf298": 0.0,
+  "hf298_J_per_kmol": 0.0,
+  "hf298_nasa9_check_J_per_kmol": 0.0,
+  "hf298_unit": "J/kg",
+  "molWeight": 131.293,
+  "phase": "gas"
+ },
+ "formula": "Xe",
+ "id": "Xe",
+ "id_transform": [],
+ "models": {
+  "gas.janaf": {
+   "T_at_max_cp_err": 1568.88444,
+   "T_range": [
+    300.0,
+    6000.0
+   ],
+   "Tcommon": 1000.0,
+   "Thigh": 6000.0,
+   "Tlow": 300.0,
+   "cp_jump_at_Tcommon_rel": 1.59871994e-15,
+   "highCpCoeffs": [
+    2.50023952,
+    -4.64894347e-07,
+    2.95420481e-10,
+    -7.4609656e-14,
+    6.4646994e-18,
+    -745.46319,
+    6.16314007
+   ],
+   "lowCpCoeffs": [
+    2.50002809,
+    -2.27252479e-07,
+    6.50004002e-10,
+    -7.76876876e-13,
+    3.27937706e-16,
+    -745.377502,
+    6.16433938
+   ],
+   "max_abs_err_h_J_per_kg": 0.68981271,
+   "max_abs_err_s_J_per_kg_K": 0.000344858173,
+   "max_rel_err_cp": 7.40043495e-06,
+   "meets_tolerance": true,
+   "nasa9_h_gap_at_Tcommon_K": 6.86295607e-08,
+   "origin": "nasa9-refit",
+   "p": null,
+   "precompiled": true,
+   "rms_rel_err_cp": 4.79609021e-06,
+   "single_range_duplicated": false
+  }
+ },
+ "name": "Xe",
+ "nasa9": {
+  "T_range_full": [
+   300.0,
+   20000.0
+  ],
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2",
+  "ranges": [
+   {
+    "H298_minus_H0_J_per_mol": 6197.428,
+    "T_range": [
+     300.0,
+     1000.0
+    ],
+    "a": [
+     0.0,
+     0.0,
+     2.5,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "b": [
+     -745.375,
+     6.16445421
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 6197.428,
+    "T_range": [
+     1000.0,
+     6000.0
+    ],
+    "a": [
+     4025.22668,
+     -12.0950752,
+     2.51415335,
+     -8.24810208e-06,
+     2.53023262e-09,
+     -3.89233323e-13,
+     2.36043914e-17
+    ],
+    "b": [
+     -668.580073,
+     6.06371072
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 6197.428,
+    "T_range": [
+     6000.0,
+     20000.0
+    ],
+    "a": [
+     254039746.0,
+     -110537.377,
+     13.826441,
+     0.00150061461,
+     -3.93535903e-07,
+     2.76579058e-11,
+     -5.94399057e-16
+    ],
+    "b": [
+     928544.383,
+     -110.983456
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   }
+  ]
+ },
+ "quality": {
+  "by_property": {
+   "thermo": {
+    "basis": "N",
+    "evidence": [
+     "NASA Glenn thermo.inp NASA-9 fits (McBride-NASA-TP-2002-211556); reference thermochemical data"
+    ],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "data": "McBride-NASA-TP-2002-211556",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_code": "g 1/99",
+  "species": "Ref-Elm. Moore,1971. Moore,1970a. Gordon,1999."
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021' (nasa/cea file last modified 2026-06-22)",
+  "file_line": 10867,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_glenn.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

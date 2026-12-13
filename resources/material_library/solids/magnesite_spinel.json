@@ -1,0 +1,291 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 1050.0,
+  "emissivity": null,
+  "kappa": 3.8,
+  "kappa_Tref": 673.15,
+  "nu": null,
+  "rho": 2850.0
+ },
+ "functions": {
+  "cp": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 nodes, linear interpolation (ht refractory_VDI_Cp)",
+   "values": [
+    [
+     673.15,
+     1050.0
+    ],
+    [
+     873.15,
+     1093.0
+    ],
+    [
+     1073.15,
+     1131.0
+    ],
+    [
+     1273.15,
+     1164.0
+    ],
+    [
+     1473.15,
+     1194.0
+    ]
+   ]
+  },
+  "kappa": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 equally spaced nodes, linear interpolation (ht refractory_VDI_k)",
+   "values": [
+    [
+     673.15,
+     3.8
+    ],
+    [
+     873.15,
+     3.44
+    ],
+    [
+     1073.15,
+     3.18
+    ],
+    [
+     1273.15,
+     2.98
+    ],
+    [
+     1473.15,
+     2.82
+    ]
+   ]
+  }
+ },
+ "id": "magnesite_spinel",
+ "models": {
+  "constIsoSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "kappa": 3.8,
+   "max_rel_err": 0.34751773,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.201908487
+  },
+  "eConst": {
+   "Cv": 1050.0,
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "hf": 0.0,
+   "max_rel_err": 0.120603015,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0725600791
+  },
+  "eIcoTabulated": {
+   "Cv": [
+    [
+     673.15,
+     1050.0
+    ],
+    [
+     873.15,
+     1093.0
+    ],
+    [
+     1073.15,
+     1131.0
+    ],
+    [
+     1273.15,
+     1164.0
+    ],
+    [
+     1473.15,
+     1194.0
+    ]
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0,
+   "sf": 0.0
+  },
+  "ePolynomial": {
+   "CvCoeffs": [
+    933.247846,
+    0.180999259,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.00493040569,
+   "meets_tolerance": true,
+   "order": 1,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0023990059,
+   "sf": 0.0
+  },
+  "exponentialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "Tref": 995.816711,
+   "kappa0": 3.27873232,
+   "max_rel_err": 0.00291306589,
+   "meets_tolerance": true,
+   "n0": -0.38420569,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.000963782466
+  },
+  "polynomialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappaCoeffs": [
+    6.05935656,
+    -0.00488236922,
+    2.67281379e-06,
+    -5.77627128e-10,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "max_rel_err": 0.00277008029,
+   "meets_tolerance": true,
+   "order": 3,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.000867531718
+  },
+  "solidDisplacement": null,
+  "tabulatedSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappa": [
+    [
+     673.15,
+     3.8
+    ],
+    [
+     873.15,
+     3.44
+    ],
+    [
+     1073.15,
+     3.18
+    ],
+    [
+     1273.15,
+     2.98
+    ],
+    [
+     1473.15,
+     2.82
+    ]
+   ],
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  }
+ },
+ "name": "Magnesite Spinel",
+ "notes": [
+  "kappa and cp constants are the lowest tabulated temperature (673.15 K); valid 673.15-1473.15 K only"
+ ],
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "VDI-HeatAtlas-2010",
+  "handbook": "VDI Heat Atlas 2nd ed. 2010",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "VDI",
+  "ht_key": "Magnesite Spinel",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "refractory"
+}

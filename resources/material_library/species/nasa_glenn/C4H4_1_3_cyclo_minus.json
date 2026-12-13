@@ -1,0 +1,167 @@
+{
+ "aliases": [
+  "C4H4,1,3-cyclo-"
+ ],
+ "category": "species/gas",
+ "constants": {
+  "elements": {
+   "C": 4,
+   "H": 4
+  },
+  "hf298": 7393245.38,
+  "hf298_J_per_kmol": 385000000.0,
+  "hf298_nasa9_check_J_per_kmol": 385000000.0,
+  "hf298_unit": "J/kg",
+  "molWeight": 52.07456,
+  "phase": "gas"
+ },
+ "formula": "C4H4",
+ "id": "C4H4_1_3_cyclo_minus",
+ "id_transform": [
+  "name 'C4H4,1,3-cyclo-' -> id 'C4H4_1_3_cyclo_minus' (OpenFOAM/filesystem-safe)"
+ ],
+ "models": {
+  "gas.janaf": {
+   "T_at_max_cp_err": 1272.33617,
+   "T_range": [
+    300.0,
+    6000.0
+   ],
+   "Tcommon": 1000.0,
+   "Thigh": 6000.0,
+   "Tlow": 300.0,
+   "cp_jump_at_Tcommon_rel": 1.97229526e-13,
+   "highCpCoeffs": [
+    7.76412191,
+    0.0129957186,
+    -4.78314716e-06,
+    7.8724113e-10,
+    -4.77847261e-14,
+    42630.8535,
+    -19.5541774
+   ],
+   "lowCpCoeffs": [
+    -2.04348518,
+    0.0381948771,
+    -2.27726259e-05,
+    -1.2585908e-09,
+    4.59597455e-12,
+    45418.0804,
+    31.5109572
+   ],
+   "max_abs_err_h_J_per_kg": 8762.29926,
+   "max_abs_err_s_J_per_kg_K": 4.23139762,
+   "max_rel_err_cp": 0.00446216226,
+   "meets_tolerance": true,
+   "nasa9_h_gap_at_Tcommon_K": -8.53456368e-05,
+   "origin": "nasa9-refit",
+   "p": null,
+   "precompiled": true,
+   "rms_rel_err_cp": 0.00294574792,
+   "single_range_duplicated": false
+  }
+ },
+ "name": "C4H4,1,3-cyclo-",
+ "nasa9": {
+  "T_range_full": [
+   300.0,
+   6000.0
+  ],
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2",
+  "ranges": [
+   {
+    "H298_minus_H0_J_per_mol": 12103.534,
+    "T_range": [
+     300.0,
+     1000.0
+    ],
+    "a": [
+     -27784.2805,
+     1768.17692,
+     -17.5789517,
+     0.0938351292,
+     -0.000119552428,
+     7.97808619e-08,
+     -2.1527511e-11
+    ],
+    "b": [
+     38116.2712,
+     112.847812
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 12103.534,
+    "T_range": [
+     1000.0,
+     6000.0
+    ],
+    "a": [
+     2991498.95,
+     -14167.815,
+     30.0197888,
+     -0.00257920042,
+     4.78999045e-07,
+     -4.77532971e-11,
+     1.97492366e-15
+    ],
+    "b": [
+     127466.692,
+     -172.753206
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   }
+  ]
+ },
+ "quality": {
+  "by_property": {
+   "thermo": {
+    "basis": "N",
+    "evidence": [
+     "NASA Glenn thermo.inp NASA-9 fits (McBride-NASA-TP-2002-211556); reference thermochemical data"
+    ],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "data": "McBride-NASA-TP-2002-211556",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_code": "g 8/00",
+  "species": "1,3-Cyclobutadiene. Dorofeeva,1986."
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021' (nasa/cea file last modified 2026-06-22)",
+  "file_line": 3415,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_glenn.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

@@ -1,0 +1,93 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 880.0,
+  "emissivity": null,
+  "kappa": 0.23529411764705885,
+  "kappa_Tref": null,
+  "nu": null,
+  "rho": null
+ },
+ "functions": {},
+ "id": "concrete_blocks_low_mass_aggregate_200_mm_9_kg_1250_kgm3_with_molded_eps_filled_cores",
+ "models": {
+  "constIsoSolid": {
+   "T_range": null,
+   "T_used": null,
+   "kappa": 0.235294118,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eConst": {
+   "Cv": 880.0,
+   "T_range": null,
+   "T_used": null,
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eIcoTabulated": null,
+  "ePolynomial": null,
+  "exponentialSolid": null,
+  "polynomialSolid": null,
+  "solidDisplacement": null,
+  "tabulatedSolid": null
+ },
+ "name": "Concrete blocks, low-mass aggregate, 200 mm, 9 kg, 1250 kg/m^3, with molded-EPS-filled cores",
+ "notes": [
+  "kappa derived by ht from the tabulated R-value and thickness (R_to_k); a layer/assembly value",
+  "single design value; reference temperature not specified by the handbook"
+ ],
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific",
+   "not a solid: ASHRAE layer/assembly entry: kappa derived from a tabulated R-value and thickness (kappa = thickness / R), not a bulk-material property"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "ASHRAE-Fundamentals-2013",
+  "handbook": "ASHRAE Handbook Fundamentals 2013",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "ASHRAE",
+  "ht_key": "Concrete blocks, low-mass aggregate, 200 mm, 9 kg, 1250 kg/m^3, with molded-EPS-filled cores",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "building"
+}

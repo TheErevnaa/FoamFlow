@@ -1,0 +1,291 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 987.0,
+  "emissivity": null,
+  "kappa": 1.45,
+  "kappa_Tref": 673.15,
+  "nu": null,
+  "rho": 2540.0
+ },
+ "functions": {
+  "cp": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 nodes, linear interpolation (ht refractory_VDI_Cp)",
+   "values": [
+    [
+     673.15,
+     987.0
+    ],
+    [
+     873.15,
+     1035.0
+    ],
+    [
+     1073.15,
+     1065.0
+    ],
+    [
+     1273.15,
+     1087.0
+    ],
+    [
+     1473.15,
+     1109.0
+    ]
+   ]
+  },
+  "kappa": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "form": "table",
+   "interp": "linear",
+   "note": "VDI Heat Atlas, 5 equally spaced nodes, linear interpolation (ht refractory_VDI_k)",
+   "values": [
+    [
+     673.15,
+     1.45
+    ],
+    [
+     873.15,
+     1.52
+    ],
+    [
+     1073.15,
+     1.58
+    ],
+    [
+     1273.15,
+     1.63
+    ],
+    [
+     1473.15,
+     1.67
+    ]
+   ]
+  }
+ },
+ "id": "mullite",
+ "models": {
+  "constIsoSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "kappa": 1.45,
+   "max_rel_err": 0.131736527,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.081723912
+  },
+  "eConst": {
+   "Cv": 987.0,
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "T_used": 673.15,
+   "hf": 0.0,
+   "max_rel_err": 0.110009017,
+   "meets_tolerance": false,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0704974837
+  },
+  "eIcoTabulated": {
+   "Cv": [
+    [
+     673.15,
+     987.0
+    ],
+    [
+     873.15,
+     1035.0
+    ],
+    [
+     1073.15,
+     1065.0
+    ],
+    [
+     1273.15,
+     1087.0
+    ],
+    [
+     1473.15,
+     1109.0
+    ]
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0,
+   "sf": 0.0
+  },
+  "ePolynomial": {
+   "CvCoeffs": [
+    781.485244,
+    0.383698184,
+    -0.000111623031,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "hf": 0.0,
+   "max_rel_err": 0.00406747737,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.00166154696,
+   "sf": 0.0
+  },
+  "exponentialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "Tref": 995.816711,
+   "kappa0": 1.55668399,
+   "max_rel_err": 0.001570331,
+   "meets_tolerance": true,
+   "n0": 0.183441589,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.00064788658
+  },
+  "polynomialSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappaCoeffs": [
+    1.14068034,
+    0.000542147246,
+    -1.24468528e-07,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "max_rel_err": 0.000550965815,
+   "meets_tolerance": true,
+   "order": 2,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.000240076916
+  },
+  "solidDisplacement": null,
+  "tabulatedSolid": {
+   "T_range": [
+    673.15,
+    1473.15
+   ],
+   "kappa": [
+    [
+     673.15,
+     1.45
+    ],
+    [
+     873.15,
+     1.52
+    ],
+    [
+     1073.15,
+     1.58
+    ],
+    [
+     1273.15,
+     1.63
+    ],
+    [
+     1473.15,
+     1.67
+    ]
+   ],
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  }
+ },
+ "name": "Mullite",
+ "notes": [
+  "kappa and cp constants are the lowest tabulated temperature (673.15 K); valid 673.15-1473.15 K only"
+ ],
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "VDI-HeatAtlas-2010",
+  "handbook": "VDI Heat Atlas 2nd ed. 2010",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "VDI",
+  "ht_key": "Mullite",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "refractory"
+}

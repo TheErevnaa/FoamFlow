@@ -1,0 +1,153 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 301.33,
+  "molWeight": 254.4982,
+  "molWeight_origin": "printed in Domalski-Hearing-JPCRD-1996 (g/mol = kg/kmol)"
+ },
+ "formula": "C18H38",
+ "id": "n_octadecane",
+ "missing": [
+  {
+   "property": "rho_solid, rho_liquid, kappa, mu, volume change on melting, liquid cp",
+   "reason": "no primary measurement could be read and verified from its source in this pass"
+  }
+ ],
+ "models": {},
+ "name": "n-Octadecane",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "good",
+   "note": "calorimetric fusion temperature of entry 67MES/GUT in Domalski-Hearing-JPCRD-1996",
+   "origin": "literature",
+   "source": ["Domalski-Hearing-JPCRD-1996", "Messerly-JCED-1967"],
+   "unit": "K",
+   "value": 301.33
+  },
+  "T_solidus": null,
+  "cautions": ["Pure compound only; paraffin waxes and commercial PCMs are mixtures with a melting range and are NOT represented by this entry.", "Latent heat is the enthalpy of fusion of the pure compound, not a product 'storage capacity'.", "Alternative entries are listed without tags (not recorded when the pages were read)."],
+  "cross_checks": [
+   {
+    "evaluation": "A/B",
+    "origin": "domalski-hearing-1996",
+    "property": "T_melt",
+    "tag": "n/a",
+    "unit": "K",
+    "value": 301.35
+   },
+   {
+    "evaluation": "A/B",
+    "origin": "domalski-hearing-1996",
+    "property": "T_melt",
+    "tag": "n/a",
+    "unit": "K",
+    "value": 301.0
+   },
+   {
+    "evaluation": "A/B",
+    "origin": "domalski-hearing-1996",
+    "property": "T_melt",
+    "tag": "n/a",
+    "unit": "K",
+    "value": 301.5
+   },
+   {
+    "evaluation": "A/B",
+    "origin": "domalski-hearing-1996",
+    "property": "latent_heat_fusion_molar",
+    "tag": "n/a",
+    "unit": "J/mol",
+    "value": 61379.0
+   },
+   {
+    "evaluation": "A/B",
+    "origin": "domalski-hearing-1996",
+    "property": "latent_heat_fusion_molar",
+    "tag": "n/a",
+    "unit": "J/mol",
+    "value": 60760.0
+   },
+   {
+    "evaluation": "A/B",
+    "origin": "domalski-hearing-1996",
+    "property": "latent_heat_fusion_molar",
+    "tag": "n/a",
+    "unit": "J/mol",
+    "value": 61500.0
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "good",
+   "method": "as published; molar enthalpy of fusion of entry 67MES/GUT divided by the molecular weight 254.4982 g/mol printed in the compilation",
+   "molar": 61706.0,
+   "molar_unit": "J/mol",
+   "note": "entry 67MES/GUT (Messerly, Guthrie, Todd, Finke 1967), evaluation A. Other entries of the compilation for the same fusion: 61379, 60760 and 61500 J/mol (evaluations A or B; entry tags not recorded), i.e. a spread of about +/-0.8 %",
+   "origin": "literature",
+   "source": ["Domalski-Hearing-JPCRD-1996", "Messerly-JCED-1967"],
+   "unit": "J/kg",
+   "value": 242461.4
+  },
+  "liquid": null,
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": null,
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {
+  "cp_solid_298K": {
+   "T": 298.15,
+   "grade": "good",
+   "molar": 485.64,
+   "molar_unit": "J/mol/K",
+   "note": "solid (crystal) molar heat capacity at 298.15 K, 12-380 K calorimetry, evaluation A; ONE temperature only - not a cp(T) model",
+   "source": ["Domalski-Hearing-JPCRD-1996", "Messerly-JCED-1967"],
+   "unit": "J/kg/K",
+   "value": 1908.226
+  }
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["peer-reviewed literature: Domalski-Hearing-JPCRD-1996, Messerly-JCED-1967"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "cp_solid_298K": {
+    "basis": "N",
+    "evidence": ["peer-reviewed correlation: ['Domalski-Hearing-JPCRD-1996', 'Messerly-JCED-1967']"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["peer-reviewed literature: Domalski-Hearing-JPCRD-1996, Messerly-JCED-1967"],
+    "grade": "good",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["Pure compound only; paraffin waxes and commercial PCMs are mixtures with a melting range and are NOT represented by this entry.", "Latent heat is the enthalpy of fusion of the pure compound, not a product 'storage capacity'.", "Alternative entries are listed without tags (not recorded when the pages were read)."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["Domalski-Hearing-JPCRD-1996", "Messerly-JCED-1967"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "organic"
+}

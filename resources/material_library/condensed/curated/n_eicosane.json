@@ -1,0 +1,112 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 309.75,
+  "molWeight": 282.5518,
+  "molWeight_origin": "printed in Domalski-Hearing-JPCRD-1996 (g/mol = kg/kmol)"
+ },
+ "formula": "C20H42",
+ "id": "n_eicosane",
+ "missing": [
+  {
+   "property": "rho_solid, rho_liquid, kappa, mu, volume change on melting, liquid cp",
+   "reason": "no primary measurement could be read and verified from its source in this pass; solid cp not read for this compound"
+  }
+ ],
+ "models": {},
+ "name": "n-Eicosane",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "good",
+   "note": "calorimetric fusion temperature of entry 55SCH/BUS in Domalski-Hearing-JPCRD-1996",
+   "origin": "literature",
+   "source": ["Domalski-Hearing-JPCRD-1996", "Schaerer-JACS-1955"],
+   "unit": "K",
+   "value": 309.75
+  },
+  "T_solidus": null,
+  "cautions": ["Pure compound only; paraffin waxes and commercial PCMs are mixtures with a melting range and are NOT represented by this entry.", "Latent heat is the enthalpy of fusion of the pure compound, not a product 'storage capacity'.", "n-Eicosane has a solid-solid (rotator) transition c,II -> c,I at 309.35 K just below melting (listed without an enthalpy in the compilation); the stored fusion enthalpy is crystal I -> liquid only."],
+  "cross_checks": [
+   {
+    "evaluation": "B",
+    "origin": "domalski-hearing-1996",
+    "property": "latent_heat_fusion_molar",
+    "tag": "73COM",
+    "unit": "J/mol",
+    "value": 69873.0
+   },
+   {
+    "evaluation": "B",
+    "origin": "domalski-hearing-1996",
+    "property": "latent_heat_fusion_molar",
+    "tag": "30PAR/HUF",
+    "unit": "J/mol",
+    "value": 61476.0
+   },
+   {
+    "evaluation": "B",
+    "origin": "domalski-hearing-1996",
+    "property": "T_melt",
+    "tag": "30PAR/HUF",
+    "unit": "K",
+    "value": 309.7
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "good",
+   "method": "as published; molar enthalpy of fusion of entry 55SCH/BUS divided by the molecular weight 282.5518 g/mol printed in the compilation",
+   "molar": 69873.0,
+   "molar_unit": "J/mol",
+   "note": "entry 55SCH/BUS (Schaerer, Busso, Smith, Skinner 1955), evaluation B, crystal I -> liquid; the same value appears under tag 73COM. An older entry 30PAR/HUF gives 61476 J/mol at 309.7 K (evaluation B, 14 % lower, likely a partial fusion)",
+   "origin": "literature",
+   "source": ["Domalski-Hearing-JPCRD-1996", "Schaerer-JACS-1955"],
+   "unit": "J/kg",
+   "value": 247292.7
+  },
+  "liquid": null,
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": null,
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {},
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["peer-reviewed literature: Domalski-Hearing-JPCRD-1996, Schaerer-JACS-1955"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["peer-reviewed literature: Domalski-Hearing-JPCRD-1996, Schaerer-JACS-1955"],
+    "grade": "good",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["Pure compound only; paraffin waxes and commercial PCMs are mixtures with a melting range and are NOT represented by this entry.", "Latent heat is the enthalpy of fusion of the pure compound, not a product 'storage capacity'.", "n-Eicosane has a solid-solid (rotator) transition c,II -> c,I at 309.35 K just below melting (listed without an enthalpy in the compilation); the stored fusion enthalpy is crystal I -> liquid only."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["Domalski-Hearing-JPCRD-1996", "Schaerer-JACS-1955"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "organic"
+}

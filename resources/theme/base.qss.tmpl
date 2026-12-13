@@ -1,0 +1,766 @@
+/*
+ * FoamFlow base stylesheet template.
+ * Rendered per theme by foamflow.view.theming.qss_renderer; color.* token
+ * placeholders are substituted from the active token set.
+ *
+ * Deliberately NOT a blanket `QWidget { background }` rule: window/text base
+ * colors come from QPalette (see palette.py) so screens that still carry local
+ * styles keep reading correctly. QSS here targets specific widget classes only.
+ */
+
+QMainWindow, QDialog {
+    background: {{color.bg.base}};
+}
+
+/* Font is safe to globalize. */
+* {
+    /* the mockup's UI face (Windows 11 / 10), Pretendard where it is absent;
+     * "Pretendard" alone is the Bold-only file and rendered everything bold */
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Pretendard Variable", "Pretendard", sans-serif;
+    font-size: {{font.size.base}};   /* the mockup's 12.5px at 96 dpi */
+}
+
+QToolTip {
+    background: {{color.bg.elevated}};
+    color: {{color.text.primary}};
+    border: 1px solid {{color.border.subtle}};
+    padding: 4px 6px;
+}
+
+QPushButton {
+    background: {{color.bg.elevated}};
+    border: 1px solid {{color.border}};
+    border-radius: {{radius.md}};
+    padding: 5px 14px;
+    color: {{color.text.primary}};
+}
+QPushButton:hover {
+    background: {{color.bg.hover}};
+    border-color: {{color.accent}};
+}
+QPushButton:pressed {
+    background: {{color.selection.bg}};
+    border-color: {{color.accent}};
+}
+QPushButton:disabled {
+    color: {{color.text.disabled}};
+    border-color: {{color.border}};
+}
+QPushButton:default {
+    background: {{color.accent}};
+    color: {{color.accent.text}};
+    border: none;
+}
+QPushButton:default:hover {
+    background: {{color.accent.hover}};
+}
+
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit, QAbstractSpinBox {
+    background: {{color.bg.input}};
+    color: {{color.text.primary}};
+    border: 1px solid {{color.border}};
+    border-radius: {{radius.md}};
+    padding: 4px 8px;
+    selection-background-color: {{color.selection.bg}};
+    selection-color: {{color.selection.text}};
+}
+QComboBox::drop-down {
+    border: none;
+    width: 18px;
+}
+
+/* Spin boxes: the up/down buttons stacked at the right with a chevron each.
+ * Without these rules the stylesheet keeps the native (Windows 11) side-by-side
+ * buttons but loses their glyph font, and each button drew as a dot. */
+QAbstractSpinBox {
+    padding-right: 20px;
+}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
+    subcontrol-origin: border;
+    width: 18px;
+    border: none;
+    border-left: 1px solid {{color.border.subtle}};
+    background: transparent;
+}
+QAbstractSpinBox::up-button {
+    subcontrol-position: top right;
+    border-top-right-radius: {{radius.md}};
+}
+QAbstractSpinBox::down-button {
+    subcontrol-position: bottom right;
+    border-bottom-right-radius: {{radius.md}};
+}
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {
+    background: {{color.bg.hover}};
+}
+QAbstractSpinBox::up-arrow {
+    image: url({{glyph.chevronUp}});
+    width: 9px;
+    height: 9px;
+}
+QAbstractSpinBox::down-arrow {
+    image: url({{glyph.chevronDown}});
+    width: 9px;
+    height: 9px;
+}
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off,
+QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off {
+    width: 7px;
+    height: 7px;
+}
+
+/* Focus ring scoped to widgets that already carry a border, so it never adds a
+ * border to labels/frames and shifts their layout. */
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
+QAbstractSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus, QPushButton:focus,
+QTreeView:focus, QListView:focus, QTableView:focus {
+    border: 1px solid {{color.border.focus}};
+}
+
+QTabBar::tab {
+    background: {{color.bg.base}};
+    color: {{color.text.muted}};
+    border: 1px solid {{color.border.subtle}};
+    border-bottom: none;
+    border-top-left-radius: {{radius.md}};
+    border-top-right-radius: {{radius.md}};
+    padding: 6px 14px;
+}
+QTabBar::tab:selected {
+    background: {{color.bg.elevated}};
+    color: {{color.text.primary}};
+}
+QTabWidget::pane {
+    border: 1px solid {{color.border.subtle}};
+    top: -1px;
+}
+
+QGroupBox {
+    border: 1px solid {{color.border.subtle}};
+    border-radius: {{radius.md}};
+    margin-top: 10px;
+    padding-top: 6px;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+    color: {{color.text.muted}};
+}
+
+/* Line frames (Designer "Line", HLine / VLine): the quiet divider. A plain
+ * line draws in the text colour, a sunken one in the Dark / Light roles. */
+QFrame[frameShape="4"], QFrame[frameShape="5"] {
+    color: {{color.border.subtle}};
+}
+
+QHeaderView::section {
+    background: {{color.bg.base}};
+    color: {{color.text.primary}};
+    border: none;
+    border-bottom: 1px solid {{color.border.subtle}};
+    padding: 5px 8px;
+}
+QTreeView, QListView, QTableView {
+    background: {{color.bg.elevated}};
+    color: {{color.text.primary}};
+    border: 1px solid {{color.border.subtle}};
+    border-radius: {{radius.md}};
+    selection-background-color: {{color.selection.bg}};
+    selection-color: {{color.selection.text}};
+    outline: none;
+}
+QTreeView::item:hover, QListView::item:hover, QTableView::item:hover {
+    background: {{color.bg.hover}};
+}
+
+/* mockup `.mb` / `.mi`: a 28 px bar, items 3 px 9 px (radius.sm; the mockup has 5 px) */
+QMenuBar {
+    background: {{color.bg.base}};
+    color: {{color.text.primary}};
+    border-bottom: 1px solid {{color.border.subtle}};
+    padding: 0 6px;
+}
+QMenuBar::item {
+    padding: 3px 9px;
+    border-radius: {{radius.sm}};
+    background: transparent;
+}
+QMenuBar::item:selected {
+    background: {{color.bg.hover}};
+}
+
+/* -- the title row (owner spec 2026-12-07, GW.6 chrome points 1 and 2) ------
+   One 32 px row on the window ground: icon, the 24 px menu bar centred in
+   it, the open case's name, minimise / maximise / close (title_bar.py draws
+   the glyphs; these rules give the colours). Inside the row the menu bar has
+   no ground, line or padding of its own, and each title is 23 px tall
+   (2 px padding + 1 px margin above and below the text): with PySide6 6.11 a
+   title 1 px taller than its bar sent every title behind the "..." button. */
+QWidget#titleBar {
+    background: {{color.bg.base}};
+}
+QWidget#titleBar QMenuBar {
+    background: transparent;
+    border: 0;
+    padding: 0;
+}
+QWidget#titleBar QMenuBar::item {
+    padding: 2px 8px;
+    margin: 1px 0;
+}
+QWidget#titleBarTitle {
+    color: {{color.text.muted}};
+}
+QAbstractButton#titleBarMinimise, QAbstractButton#titleBarMaximise {
+    qproperty-glyphColor: {{color.text.primary}};
+    qproperty-glyphActiveColor: {{color.text.primary}};
+    qproperty-hoverBackground: {{color.bg.hover}};
+    qproperty-pressedBackground: {{color.border}};
+}
+/* close lights red with a white glyph, as on every desktop (the Windows 11
+   caption red; the theme has no window-close token) */
+QAbstractButton#titleBarClose {
+    qproperty-glyphColor: {{color.text.primary}};
+    qproperty-glyphActiveColor: #ffffff;
+    qproperty-hoverBackground: #c42b1c;
+    qproperty-pressedBackground: #b3271a;
+}
+/* mockup `.menu`: an 8 px card with 5 px of padding, items 5 px 10 px 5 px 8px */
+QMenu {
+    background: {{color.bg.elevated}};
+    color: {{color.text.primary}};
+    border: 1px solid {{color.border}};
+    border-radius: {{radius.lg}};
+    padding: 5px;
+}
+QMenu::item {
+    padding: 5px 10px 5px 8px;
+    border-radius: {{radius.sm}};
+}
+QMenu::item:selected {
+    background: {{color.selection.bg}};
+    color: {{color.selection.text}};
+}
+QMenu::separator {
+    height: 1px;
+    background: {{color.border.subtle}};
+    margin: 4px 6px;
+}
+QMenu::section {
+    color: {{color.text.muted}};
+    font-size: {{font.size.xs}};
+    padding: 5px 8px 3px 8px;
+}
+
+QScrollBar:vertical {
+    background: transparent;
+    width: 12px;
+    margin: 0;
+}
+QScrollBar::handle:vertical {
+    background: {{color.border}};
+    border-radius: {{radius.md}};
+    min-height: 24px;
+}
+QScrollBar::handle:vertical:hover {
+    background: {{color.text.muted}};
+}
+QScrollBar:horizontal {
+    background: transparent;
+    height: 12px;
+    margin: 0;
+}
+QScrollBar::handle:horizontal {
+    background: {{color.border}};
+    border-radius: {{radius.md}};
+    min-width: 24px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: {{color.text.muted}};
+}
+QScrollBar::add-line, QScrollBar::sub-line {
+    height: 0;
+    width: 0;
+}
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: transparent;
+}
+
+QProgressBar {
+    border: 1px solid {{color.border}};
+    border-radius: {{radius.md}};
+    text-align: center;
+    color: {{color.text.primary}};
+}
+QProgressBar::chunk {
+    background: {{color.accent}};
+    border-radius: {{radius.sm}};
+}
+
+QCheckBox, QRadioButton, QLabel {
+    color: {{color.text.primary}};
+    background: transparent;
+}
+
+QCheckBox::indicator, QRadioButton::indicator, QGroupBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 2px solid {{color.border}};
+    background: {{color.bg.input}};
+}
+QCheckBox::indicator, QGroupBox::indicator {
+    border-radius: {{radius.sm}};
+}
+QRadioButton::indicator {
+    border-radius: 9px;   /* round: sized to the indicator, not a scale step */
+}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover,
+QGroupBox::indicator:hover {
+    border-color: {{color.accent.hover}};
+}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked,
+QGroupBox::indicator:checked {
+    background: {{color.accent}};
+    border-color: {{color.accent}};
+}
+QCheckBox::indicator:checked, QGroupBox::indicator:checked {
+    image: url(:/icons/checkmark.svg);
+}
+QRadioButton::indicator:checked {
+    image: url(:/icons/radio-button-on.svg);
+}
+QCheckBox::indicator:checked:focus, QRadioButton::indicator:checked:focus,
+QGroupBox::indicator:checked:focus,
+QCheckBox::indicator:unchecked:focus, QRadioButton::indicator:unchecked:focus,
+QGroupBox::indicator:unchecked:focus {
+    border-color: {{color.border.focus}};
+}
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled,
+QGroupBox::indicator:disabled {
+    border-color: {{color.text.disabled}};
+    background: {{color.bg.base}};
+}
+
+QSplitter::handle {
+    background: {{color.border.subtle}};
+}
+
+/* WP-41 keyboard focus ring for shell.* / results.* controls. Qt QSS has no
+ * objectName prefix selector, so ThemeManager's focus-ring filter tags those
+ * widgets with the dynamic property focusRing="true"; this rule keys on it. */
+*[focusRing="true"]:focus {
+    border: 2px solid {{color.focus.ring}};
+}
+
+/* Navigator / outline (mockup `.nav`): a flat list under small-caps section
+ * headers, no frame, the current page marked by an accent bar. Classic too. */
+QTreeWidget#navigatorView {
+    background: {{color.outline.bg}};
+    border: none;
+    padding: 0 0 8px 0;
+}
+/* mockup `.nav`: one white column; `.flt`: the filter 8 px in, 5 px 9 px */
+QWidget#navigatorContainer {
+    background: {{color.outline.bg}};
+}
+QLineEdit#navigatorFilter {
+    margin: 4px 5px 2px 4px;
+    padding: 5px 9px;
+}
+QTreeWidget#navigatorView:focus {
+    border: none;
+}
+QTreeWidget#navigatorView::item {
+    padding: 2px 6px;
+    border: none;
+    border-radius: {{radius.md}};
+}
+QTreeWidget#navigatorView::item:hover {
+    background: {{color.bg.hover}};
+}
+QTreeWidget#navigatorView::item:selected {
+    background: {{color.selection.bg}};
+    color: {{color.text.primary}};
+    border-left: 3px solid {{color.accent}};
+}
+
+/* ---- Modern look for every page (Classic included), after the mockup ----- */
+QToolButton {
+    background: transparent;
+    color: {{color.text.primary}};
+    border: 1px solid transparent;
+    border-radius: {{radius.md}};
+    padding: 3px 6px;
+}
+QToolButton:hover {
+    background: {{color.bg.hover}};
+}
+QToolButton:pressed {
+    background: {{color.selection.bg}};
+}
+QToolButton:checked {
+    background: {{color.selection.bg}};
+    border-color: {{color.accent}};
+    color: {{color.accent}};
+}
+QToolButton:disabled {
+    color: {{color.text.disabled}};
+}
+QPushButton:checked {
+    background: {{color.selection.bg}};
+    border-color: {{color.accent}};
+    color: {{color.accent}};
+}
+QGroupBox {
+    background: {{color.bg.elevated}};
+    border: 1px solid {{color.border.subtle}};
+    border-radius: {{radius.lg}};
+    margin-top: 18px;
+    padding: 8px 4px 4px 4px;  /* the layout adds the rest (content_view.GROUP_MARGINS) */
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 8px;
+    padding: 0 4px;
+    color: {{color.text.primary}};
+    font-weight: {{font.weight.semibold}};
+}
+QAbstractItemView::item {
+    padding: 3px 4px;
+}
+QTableView, QTableWidget {
+    gridline-color: {{color.border.subtle}};
+}
+QTabBar::tab {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: {{radius.md}};
+    margin: 3px 2px;
+    padding: 4px 12px;
+}
+QTabBar::tab:hover {
+    background: {{color.bg.hover}};
+}
+QTabBar::tab:selected {
+    background: {{color.bg.elevated}};
+    border-color: {{color.border.subtle}};
+    color: {{color.text.primary}};
+}
+QTabWidget::pane {
+    border: 1px solid {{color.border.subtle}};
+    border-radius: {{radius.lg}};
+    top: 0;
+}
+QScrollArea, QStackedWidget {
+    border: none;
+}
+QScrollBar:vertical { width: 10px; }
+QScrollBar:horizontal { height: 10px; }
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal { border-radius: {{radius.sm}}; margin: 2px; }
+QSplitter::handle:horizontal { width: 1px; }
+QSplitter::handle:vertical { height: 1px; }
+/* mockup `.st`: 24 px, 12 px muted text */
+QStatusBar {
+    background: {{color.status.bg}};
+    border-top: 1px solid {{color.border.subtle}};
+    color: {{color.text.muted}};
+    min-height: 24px;
+    max-height: 24px;
+    font-size: {{font.size.sm}};
+}
+QStatusBar::item { border: none; }
+QStatusBar QLabel { padding: 0 7px; font-size: {{font.size.sm}}; }
+/* the console keeps the monospace face over the global UI font; the one
+ * definition is font.family.mono (code reads it through theming.fonts) */
+ConsoleView QPlainTextEdit {
+    font-family: {{font.family.mono}};
+    font-size: {{font.size.sm}};
+}
+/* the console sits frameless on the output panel (mockup `.con`) */
+ConsoleView QPlainTextEdit, ConsoleView QPlainTextEdit:focus {
+    border: none;
+    border-radius: 0;
+    background: {{color.output.bg}};
+}
+
+/* ---- UI2 A1 PKG-07: widget kinds that had no rule fell back to the system look ---- */
+QSlider::groove:horizontal {
+    height: 4px;
+    border-radius: {{radius.xs}};
+    background: {{color.border}};
+}
+QSlider::sub-page:horizontal {
+    border-radius: {{radius.xs}};
+    background: {{color.accent}};
+}
+QSlider::handle:horizontal {
+    width: 14px;
+    height: 14px;
+    margin: -6px 0;
+    border-radius: 7px;   /* round: half the 14 px handle, not a scale step */
+    background: {{color.accent}};
+    border: 2px solid {{color.bg.elevated}};
+}
+QSlider::handle:horizontal:hover {
+    background: {{color.accent.hover}};
+}
+QSlider::groove:vertical {
+    width: 4px;
+    border-radius: {{radius.xs}};
+    background: {{color.border}};
+}
+QSlider::add-page:vertical {
+    border-radius: {{radius.xs}};
+    background: {{color.accent}};
+}
+QSlider::handle:vertical {
+    width: 14px;
+    height: 14px;
+    margin: 0 -6px;
+    border-radius: 7px;   /* round: half the 14 px handle, not a scale step */
+    background: {{color.accent}};
+    border: 2px solid {{color.bg.elevated}};
+}
+QSlider::handle:vertical:hover {
+    background: {{color.accent.hover}};
+}
+QSlider::groove:horizontal:disabled, QSlider::groove:vertical:disabled {
+    background: {{color.border.subtle}};
+}
+QSlider::handle:horizontal:disabled, QSlider::handle:vertical:disabled {
+    background: {{color.text.disabled}};
+}
+
+QDockWidget {
+    color: {{color.text.primary}};
+}
+QDockWidget::title {
+    background: {{color.bg.elevated}};
+    color: {{color.text.primary}};
+    border-bottom: 1px solid {{color.border.subtle}};
+    padding: 4px 8px;
+    text-align: left;
+}
+QMainWindow::separator {
+    background: {{color.border.subtle}};
+    width: 1px;
+    height: 1px;
+}
+
+QToolBar {
+    background: {{color.toolbar.bg}};
+    border: none;
+    spacing: 3px;
+    padding: {{space.xs}};
+}
+QToolBar::separator {
+    background: {{color.toolbar.border}};
+    width: 1px;
+    height: 1px;
+    margin: {{space.sm}};
+}
+QToolBar::handle {
+    background: {{color.border.subtle}};
+}
+
+QMdiArea {
+    background: {{color.bg.base}};
+}
+QMdiSubWindow {
+    background: {{color.bg.elevated}};
+}
+
+QTableView QTableCornerButton::section, QTableWidget QTableCornerButton::section {
+    background: {{color.bg.base}};
+    border: none;
+    border-bottom: 1px solid {{color.border.subtle}};
+    border-right: 1px solid {{color.border.subtle}};
+}
+
+QToolBox::tab {
+    background: {{color.bg.elevated}};
+    color: {{color.text.primary}};
+    border: 1px solid {{color.border.subtle}};
+    border-radius: {{radius.md}};
+    padding: 4px 8px;
+}
+QToolBox::tab:selected {
+    background: {{color.selection.bg}};
+    color: {{color.selection.text}};
+    border-color: {{color.accent}};
+}
+
+QCalendarWidget QWidget {
+    background: {{color.bg.elevated}};
+    color: {{color.text.primary}};
+    alternate-background-color: {{color.bg.base}};
+}
+QCalendarWidget QToolButton {
+    background: transparent;
+    color: {{color.text.primary}};
+}
+QCalendarWidget QAbstractItemView {
+    background: {{color.bg.input}};
+    color: {{color.text.primary}};
+    selection-background-color: {{color.selection.bg}};
+    selection-color: {{color.selection.text}};
+}
+QCalendarWidget QAbstractItemView:disabled {
+    color: {{color.text.disabled}};
+}
+
+QSizeGrip {
+    background: transparent;
+    image: none;
+}
+
+/* ---- UI2 A1 PKG-05/06: roles that replace baked token hex in local sheets ---- */
+QLabel[role="muted"] {
+    color: {{color.text.muted}};
+}
+QLabel[role="hint"] {
+    color: {{color.text.muted}};
+    font-size: {{font.size.xs}};
+}
+QLabel[role="infoBox"] {
+    background: {{color.bg.input}};
+    color: {{color.text.primary}};
+    border: 1px solid {{color.border.subtle}};
+    border-radius: {{radius.md}};
+    padding: 10px;
+    font-size: {{font.size.sm}};
+}
+QLabel[role="chip"] {
+    background: {{color.chip.bg}};
+    color: {{color.chip.fg}};
+    border: 1px solid {{color.chip.border}};
+    border-radius: {{radius.lg}};
+    padding: 1px 8px;
+}
+QLabel[role="menuTitle"] {
+    color: {{color.text.muted}};
+}
+/* GH S13 LOOK-02: a Designer heading carries role="heading" instead of a fixed font */
+QLabel[role="heading"] {
+    font-weight: {{font.weight.semibold}};
+}
+QLabel[role="cardTitle"] {
+    font-weight: {{font.weight.semibold}};
+    text-decoration: underline;
+}
+QPushButton[role="browse"] {
+    background: {{color.bg.input}};
+    color: {{color.text.primary}};
+    border: 1px solid {{color.border}};
+    border-radius: {{radius.md}};
+    padding: 4px 6px;
+    min-width: 32px;
+}
+QPushButton[role="browse"]:hover {
+    background: {{color.bg.hover}};
+    border-color: {{color.accent}};
+}
+QLineEdit[invalid="true"] {
+    background: {{color.status.danger.bg}};
+    border: 1px solid {{color.status.danger.text}};
+}
+QLabel[tone="success"] {
+    color: {{color.status.success.text}};
+}
+QLabel[tone="warning"] {
+    color: {{color.status.warning.text}};
+}
+QLabel[tone="danger"] {
+    color: {{color.status.danger.text}};
+}
+QLabel#shell\.menubar\.title {
+    color: {{color.text.secondary}};
+    padding: 0 10px;
+    font-size: {{font.size.xs}};
+}
+QLabel[tone="muted"] {
+    color: {{color.text.muted}};
+}
+QPushButton[role="iconButton"] {
+    background: transparent;
+    border: none;
+    padding: 0;
+    color: {{color.text.muted}};
+}
+QPushButton[role="iconButton"]:hover {
+    background: {{color.bg.hover}};
+    color: {{color.text.primary}};
+}
+
+/* ---- GH S4 LOOK-08: widgets that still fell back to the platform look ---- */
+/* Combo box: a themed arrow on the field and a themed popup list. */
+QComboBox::down-arrow {
+    image: url({{glyph.chevronDown}});
+    width: 9px;
+    height: 9px;
+}
+QComboBox::down-arrow:disabled {
+    width: 7px;
+    height: 7px;
+}
+QComboBox QAbstractItemView {
+    background: {{color.bg.elevated}};
+    color: {{color.text.primary}};
+    border: 1px solid {{color.border}};
+    padding: {{space.xs}};
+    outline: none;
+    selection-background-color: {{color.selection.bg}};
+    selection-color: {{color.selection.text}};
+}
+QComboBox QAbstractItemView::item {
+    min-height: 22px;
+    padding: 2px 8px;
+}
+QComboBox QAbstractItemView::item:hover {
+    background: {{color.bg.hover}};
+}
+QComboBox QAbstractItemView::item:selected {
+    background: {{color.selection.bg}};
+    color: {{color.selection.text}};
+}
+QComboBox QAbstractItemView::item:disabled {
+    color: {{color.text.disabled}};
+}
+
+/* Tree branch arrows: the theme's chevrons, right when closed, down when open. */
+QTreeView::branch {
+    background: transparent;
+}
+/* The selected row's branch area takes the row's colour (the default style
+ * paints a system-accent tick there otherwise). */
+QTreeView::branch:selected {
+    background: {{color.selection.bg}};
+}
+QTreeView::branch:has-children:!has-siblings:closed,
+QTreeView::branch:closed:has-children:has-siblings {
+    image: url({{glyph.chevronRight}});
+    padding: 5px;
+}
+QTreeView::branch:open:has-children:!has-siblings,
+QTreeView::branch:open:has-children:has-siblings {
+    image: url({{glyph.chevronDown}});
+    padding: 5px;
+}
+
+/* Dialog button boxes and message boxes. */
+QDialogButtonBox QPushButton {
+    min-width: 72px;
+}
+QMessageBox {
+    background: {{color.bg.elevated}};
+}
+QMessageBox QLabel {
+    color: {{color.text.primary}};
+}
+QMessageBox QLabel#qt_msgbox_informativelabel {
+    color: {{color.text.muted}};
+}
+QMessageBox QPushButton {
+    min-width: 72px;
+}

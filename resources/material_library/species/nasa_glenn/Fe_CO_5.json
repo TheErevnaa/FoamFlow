@@ -1,0 +1,168 @@
+{
+ "aliases": [
+  "Fe(CO)5"
+ ],
+ "category": "species/gas",
+ "constants": {
+  "elements": {
+   "C": 5,
+   "Fe": 1,
+   "O": 5
+  },
+  "hf298": -3715501.38,
+  "hf298_J_per_kmol": -727850000.0,
+  "hf298_nasa9_check_J_per_kmol": -727850000.0,
+  "hf298_unit": "J/kg",
+  "molWeight": 195.8955,
+  "phase": "gas"
+ },
+ "formula": "FeC5O5",
+ "id": "Fe_CO_5",
+ "id_transform": [
+  "name 'Fe(CO)5' -> id 'Fe_CO_5' (OpenFOAM/filesystem-safe)"
+ ],
+ "models": {
+  "gas.janaf": {
+   "T_at_max_cp_err": 1286.5933,
+   "T_range": [
+    300.0,
+    6000.0
+   ],
+   "Tcommon": 1000.0,
+   "Thigh": 6000.0,
+   "Tlow": 300.0,
+   "cp_jump_at_Tcommon_rel": 2.17879398e-13,
+   "highCpCoeffs": [
+    22.0144086,
+    0.00874202608,
+    -3.31525231e-06,
+    5.5771728e-10,
+    -3.43283781e-14,
+    -95219.4821,
+    -76.7843602
+   ],
+   "lowCpCoeffs": [
+    6.9487137,
+    0.0724811643,
+    -0.000114784433,
+    9.17694408e-08,
+    -2.84503147e-11,
+    -91986.6965,
+    -4.01868612
+   ],
+   "max_abs_err_h_J_per_kg": 1797.12265,
+   "max_abs_err_s_J_per_kg_K": 0.896065062,
+   "max_rel_err_cp": 0.00237016518,
+   "meets_tolerance": true,
+   "nasa9_h_gap_at_Tcommon_K": -2.57616339e-05,
+   "origin": "nasa9-refit",
+   "p": null,
+   "precompiled": true,
+   "rms_rel_err_cp": 0.00159279657,
+   "single_range_duplicated": false
+  }
+ },
+ "name": "Fe(CO)5",
+ "nasa9": {
+  "T_range_full": [
+   300.0,
+   6000.0
+  ],
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2",
+  "ranges": [
+   {
+    "H298_minus_H0_J_per_mol": 33145.399,
+    "T_range": [
+     300.0,
+     1000.0
+    ],
+    "a": [
+     379780.571,
+     -7285.92816,
+     54.0023618,
+     -0.0693540075,
+     0.000102670572,
+     -7.20737313e-08,
+     1.958982e-11
+    ],
+    "b": [
+     -58545.8048,
+     -260.437784
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 33145.399,
+    "T_range": [
+     1000.0,
+     6000.0
+    ],
+    "a": [
+     1116600.85,
+     -8067.07473,
+     36.5294241,
+     -0.0020471903,
+     4.44196775e-07,
+     -4.93250713e-11,
+     2.23570486e-15
+    ],
+    "b": [
+     -48606.6125,
+     -175.456611
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   }
+  ]
+ },
+ "quality": {
+  "by_property": {
+   "thermo": {
+    "basis": "N",
+    "evidence": [
+     "NASA Glenn thermo.inp NASA-9 fits (McBride-NASA-TP-2002-211556); reference thermochemical data"
+    ],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "data": "McBride-NASA-TP-2002-211556",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_code": "j 3/78",
+  "species": "Chase,1998 p698."
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021' (nasa/cea file last modified 2026-06-22)",
+  "file_line": 4877,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_glenn.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

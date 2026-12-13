@@ -1,0 +1,167 @@
+{
+ "aliases": [
+  "C12H9,o-bipheny"
+ ],
+ "category": "species/gas",
+ "constants": {
+  "elements": {
+   "C": 12,
+   "H": 9
+  },
+  "hf298": 2791973.83,
+  "hf298_J_per_kmol": 427730000.0,
+  "hf298_nasa9_check_J_per_kmol": 427730000.0,
+  "hf298_unit": "J/kg",
+  "molWeight": 153.19986,
+  "phase": "gas"
+ },
+ "formula": "C12H9",
+ "id": "C12H9_o_bipheny",
+ "id_transform": [
+  "name 'C12H9,o-bipheny' -> id 'C12H9_o_bipheny' (OpenFOAM/filesystem-safe)"
+ ],
+ "models": {
+  "gas.janaf": {
+   "T_at_max_cp_err": 1260.93047,
+   "T_range": [
+    300.0,
+    6000.0
+   ],
+   "Tcommon": 1000.0,
+   "Thigh": 6000.0,
+   "Tlow": 300.0,
+   "cp_jump_at_Tcommon_rel": 2.451342e-14,
+   "highCpCoeffs": [
+    21.7529516,
+    0.0360291362,
+    -1.35203605e-05,
+    2.25365069e-09,
+    -1.37990725e-13,
+    40916.5888,
+    -91.2219167
+   ],
+   "lowCpCoeffs": [
+    -5.46127048,
+    0.0978719807,
+    -4.08934472e-05,
+    -2.45126482e-08,
+    1.93727726e-11,
+    49123.173,
+    52.6553776
+   ],
+   "max_abs_err_h_J_per_kg": 8998.589,
+   "max_abs_err_s_J_per_kg_K": 4.34574657,
+   "max_rel_err_cp": 0.00493641305,
+   "meets_tolerance": true,
+   "nasa9_h_gap_at_Tcommon_K": -4.61921736e-05,
+   "origin": "nasa9-refit",
+   "p": null,
+   "precompiled": true,
+   "rms_rel_err_cp": 0.003253614,
+   "single_range_duplicated": false
+  }
+ },
+ "name": "C12H9,o-bipheny",
+ "nasa9": {
+  "T_range_full": [
+   300.0,
+   6000.0
+  ],
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2",
+  "ranges": [
+   {
+    "H298_minus_H0_J_per_mol": 26589.347,
+    "T_range": [
+     300.0,
+     1000.0
+    ],
+    "a": [
+     -359584.082,
+     7661.37856,
+     -58.7329046,
+     0.269755788,
+     -0.000322975668,
+     2.0329071e-07,
+     -5.23131672e-11
+    ],
+    "b": [
+     14584.1464,
+     339.268711
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 26589.347,
+    "T_range": [
+     1000.0,
+     6000.0
+    ],
+    "a": [
+     6736469.42,
+     -36321.9435,
+     82.102396,
+     -0.00750234286,
+     1.45625173e-06,
+     -1.50714502e-10,
+     6.43647043e-15
+    ],
+    "b": [
+     255552.452,
+     -504.246297
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   }
+  ]
+ },
+ "quality": {
+  "by_property": {
+   "thermo": {
+    "basis": "N",
+    "evidence": [
+     "NASA Glenn thermo.inp NASA-9 fits (McBride-NASA-TP-2002-211556); reference thermochemical data"
+    ],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "data": "McBride-NASA-TP-2002-211556",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_code": "g 8/00",
+  "species": "o-Biphenyl radical. Burcat,1985."
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021' (nasa/cea file last modified 2026-06-22)",
+  "file_line": 3874,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_glenn.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

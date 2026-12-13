@@ -1,0 +1,205 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 505.078,
+  "molWeight": 118.71,
+  "molWeight_origin": "nasa_glenn thermo.inp (same pure substance)"
+ },
+ "formula": "Sn",
+ "id": "tin",
+ "missing": [
+  {
+   "property": "rho_liquid, mu_liquid",
+   "reason": "Assael et al. 2010 (JPCRD 39, 033105) text not accessible (publisher and repository 403); not transcribed from a secondary source"
+  },
+  {
+   "property": "rho_solid, kappa_solid, volume change on melting",
+   "reason": "no primary measurement could be read and verified from its source in this pass (compilations and databases excluded by the licence rule)"
+  },
+  {
+   "property": "cp solid / liquid",
+   "reason": "use NASA Glenn entry Sn"
+  }
+ ],
+ "models": {},
+ "name": "Tin (pure)",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "reference",
+   "note": "ITS-90 defining fixed point (freezing/melting plateau); exact by definition of the scale, realisation uncertainty far below any CFD need. Assael-HTHP-2017 anchors its kappa correlation at Tm = 505.8 K (kappa = 28.037 W/m/K there), 0.7 K above the fixed point: use the correlation as published.",
+   "origin": "literature",
+   "source": ["Preston-Thomas-ITS90-1990"],
+   "unit": "K",
+   "value": 505.078
+  },
+  "T_solidus": null,
+  "cautions": ["Only kappa(T) of the liquid is cited here; density and viscosity of liquid tin (Assael et al. 2010, JPCRD 39, 033105) could not be read and are not included.", "Melting at p_ref = 101325 Pa."],
+  "cross_checks": [
+   {
+    "dev_rel": 7.92e-05,
+    "diff_abs": 0.04,
+    "entry": "condensed/nasa_glenn/Sn.json",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "thermo.inp transition temperature (see that entry's source)",
+    "unit": "K",
+    "value": 505.118
+   },
+   {
+    "dev_rel": 0.006509,
+    "diff_abs": 391.994,
+    "entry": "condensed/nasa_glenn/Sn.json",
+    "origin": "nasa_glenn",
+    "property": "latent_heat_fusion",
+    "reference": "H_L(Tm) - H_cr(Tm) from NASA-9 (see that entry's source)",
+    "unit": "J/kg",
+    "value": 60611.9941
+   },
+   {
+    "dev_rel": 0.00531385,
+    "diff_abs": 320.0,
+    "origin": "literature",
+    "property": "latent_heat_fusion",
+    "reference": "LGC 2609",
+    "source": ["Razouk-EPJWC-2014"],
+    "unit": "J/kg",
+    "value": 60540.0
+   },
+   {
+    "dev_rel": 0.000332116,
+    "diff_abs": 20.0,
+    "origin": "literature",
+    "property": "latent_heat_fusion",
+    "reference": "PTB ZRM 31403",
+    "source": ["Razouk-EPJWC-2014"],
+    "uncertainty": {
+     "unit": "J/kg",
+     "value": 160.0
+    },
+    "unit": "J/kg",
+    "value": 60240.0
+   },
+   {
+    "dev_rel": 0.000166058,
+    "diff_abs": 10.0,
+    "origin": "literature",
+    "property": "latent_heat_fusion",
+    "reference": "LNE",
+    "source": ["Razouk-EPJWC-2014"],
+    "uncertainty": {
+     "unit": "J/kg",
+     "value": 190.0
+    },
+    "unit": "J/kg",
+    "value": 60230.0
+   },
+   {
+    "by": "phase_resolve",
+    "dev_rel": -5.5e-05,
+    "diff_abs": -0.028,
+    "item_label": "tin",
+    "n_statements": 1,
+    "origin": "wikidata",
+    "property": "T_melt",
+    "qid": "Q1096",
+    "reference": "The Merck Index - An Encyclopedia of Chemicals, Drugs, and Biologicals (English)",
+    "source": "Wikidata",
+    "unit": "K",
+    "value": 505.05
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "reference",
+   "method": "as reported (current NIST SRM 2220 value, Razouk et al. 2014 Table 7)",
+   "molar": 7148.716,
+   "molar_unit": "J/mol",
+   "note": "SRM 2220 value as reported in Table 7; the 1985 certificate value 56.57 J/g is superseded. Uncertainty +/- 0.19 J/g (k = 2)",
+   "origin": "literature",
+   "source": ["Razouk-EPJWC-2014"],
+   "uncertainty": {
+    "unit": "J/kg",
+    "value": 190.0
+   },
+   "unit": "J/kg",
+   "value": 60220.0
+  },
+  "liquid": {
+   "T_range": [505.118, 4700.0],
+   "model_ref": "condensed/nasa_glenn/Sn.json#liquid.hPolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": {
+   "T_range": [300.0, 505.118],
+   "model_ref": "condensed/nasa_glenn/Sn.json#solid.ePolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {
+  "kappa_liquid": {
+   "T_range": [507, 2000],
+   "Tm": 505.8,
+   "c1": 28.037,
+   "c2": 0.023397,
+   "expression": "kappa = c1 + c2*(T - Tm)",
+   "form": "linear",
+   "p": null,
+   "source": "Assael-HTHP-2017",
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 12.6
+   },
+   "unit": "W/m/K"
+  }
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: Preston-Thomas-ITS90-1990"],
+    "grade": "reference",
+    "stated_uncertainty": null
+   },
+   "kappa_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-HTHP-2017"],
+    "grade": "good",
+    "stated_uncertainty": "12.6 % (95 %)"
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: Razouk-EPJWC-2014"],
+    "grade": "reference",
+    "stated_uncertainty": 190.0
+   }
+  },
+  "cautions": ["Only kappa(T) of the liquid is cited here; density and viscosity of liquid tin (Assael et al. 2010, JPCRD 39, 033105) could not be read and are not included.", "Melting at p_ref = 101325 Pa."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["Preston-Thomas-ITS90-1990", "Razouk-EPJWC-2014", "Assael-HTHP-2017"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "metal"
+}

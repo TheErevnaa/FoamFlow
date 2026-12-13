@@ -1,0 +1,186 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 380.0,
+  "emissivity": null,
+  "kappa": 380.0,
+  "kappa_Tref": null,
+  "nu": null,
+  "rho": 8900.0
+ },
+ "functions": {},
+ "id": "metals_copper",
+ "models": {
+  "constIsoSolid": {
+   "T_range": null,
+   "T_used": null,
+   "kappa": 380.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eConst": {
+   "Cv": 380.0,
+   "T_range": null,
+   "T_used": null,
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eIcoTabulated": null,
+  "ePolynomial": null,
+  "exponentialSolid": null,
+  "polynomialSolid": null,
+  "solidDisplacement": null,
+  "tabulatedSolid": null
+ },
+ "name": "Metals, copper",
+ "notes": [
+  "single design value; reference temperature not specified by the handbook"
+ ],
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "good",
+   "note": "temperature where the last solid NASA-9 range ends and the liquid range begins (cr -> L); T grid of thermo.inp has 1e-3 K resolution",
+   "origin": "nasa_glenn",
+   "source": [
+    "McBride-NASA-TP-2002-211556",
+    "Cox-1989"
+   ],
+   "unit": "K",
+   "value": 1358.0
+  },
+  "T_solidus": null,
+  "cautions": [
+   "generic handbook entry: phase-change data are for pure copper, the handbook grade is not stated",
+   "Density is not in thermo.inp: rho is absent from this entry (not estimated).",
+   "Melting at p_ref = 101325 Pa is assumed: thermo.inp is a 1-bar standard-state dataset."
+  ],
+  "cross_checks": [],
+  "entry_ref": {
+   "nasa_glenn": "condensed/nasa_glenn/Cu.json"
+  },
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "good",
+   "method": "H_L(Tm) - H_solid(Tm) from NASA-9",
+   "molar": 13140.0,
+   "molar_unit": "J/mol",
+   "origin": "nasa_glenn",
+   "source": [
+    "McBride-NASA-TP-2002-211556",
+    "Cox-1989"
+   ],
+   "unit": "J/kg",
+   "value": 206779.341
+  },
+  "liquid": {
+   "T_range": [
+    1358.0,
+    6000.0
+   ],
+   "model_ref": "condensed/nasa_glenn/Cu.json#liquid.hPolynomial",
+   "phase_label": "L"
+  },
+  "match": {
+   "reason": "handbook entry named 'Metals, copper' (the element)",
+   "substance": "Cu"
+  },
+  "molWeight": 63.546,
+  "molWeight_unit": "g/mol",
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "nasa_glenn",
+   "latent_heat_fusion": "nasa_glenn"
+  },
+  "solid": {
+   "T_range": [
+    300.0,
+    1358.0
+   ],
+   "model_ref": "condensed/nasa_glenn/Cu.json#solid.ePolynomial",
+   "phase_label": "cr",
+   "phases": [
+    {
+     "T_range": [
+      300.0,
+      1358.0
+     ],
+     "model_ref": "solid.ePolynomial",
+     "phase_label": "cr"
+    }
+   ]
+  },
+  "solid_transitions": [],
+  "value_entries": {
+   "T_melt": "condensed/nasa_glenn/Cu.json",
+   "latent_heat_fusion": "condensed/nasa_glenn/Cu.json"
+  },
+  "version": 1
+ },
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific",
+     "02: cp_ht_vs_copper_ofhc_rrr100_pct_at_293K = 2.29 %",
+     "02: cp_ht_vs_copper_ofhc_rrr150_pct_at_293K = 2.29 %",
+     "02: cp_ht_vs_copper_ofhc_rrr300_pct_at_293K = 2.29 %"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific",
+     "02: kappa_ht_vs_copper_ofhc_rrr500_pct_at_293K = 5.75 %",
+     "02: kappa_ht_vs_copper_ofhc_rrr300_pct_at_293K = 5.05 %",
+     "02: kappa_ht_vs_copper_ofhc_rrr150_pct_at_293K = 4.81 %"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "DIN-EN-12524-2000",
+  "handbook": "DIN EN 12524:2000",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "DIN",
+  "ht_key": "Metals, copper",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "metal"
+}

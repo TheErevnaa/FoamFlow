@@ -1,0 +1,466 @@
+{
+ "benchmark_gau_viskanta_brent": {
+  "configuration": {
+   "Pr": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "-",
+    "value": 0.0216
+   },
+   "Ra": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "-",
+    "value": 700000.0
+   },
+   "Ste": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "-",
+    "value": 0.046
+   },
+   "aspect_ratio_H_over_W": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "-",
+    "value": 0.714
+   },
+   "cold_wall_T_and_initial_T": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "K",
+    "value": 301.3
+   },
+   "g": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "m/s2",
+    "value": 10.0
+   },
+   "height_H": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "m",
+    "value": 0.0635
+   },
+   "hot_wall_T": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "K",
+    "value": 311.0
+   },
+   "note": "the cold wall is undercooled (Tc < Tf); Hannoun et al. use g = 10 m/s2 in their Table 1",
+   "width_W": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "m",
+    "value": 0.0889
+   }
+  },
+  "consistency_checks": {
+   "Pr = mu cp / k": 0.02158,
+   "Ra = g beta dT H^3 /(nu alpha)": 729000.0,
+   "St = cp (Th - Tc)/L": 0.04616
+  },
+  "difference_to_primary_literature_values": [
+   {
+    "benchmark": 6093.0,
+    "diff_rel": 0.00263,
+    "note": "within the 0.4 % density uncertainty",
+    "primary": 6077,
+    "primary_source": "Assael-JPCRD-2012",
+    "property": "rho",
+    "unit": "kg/m3"
+   },
+   {
+    "benchmark": 0.00181,
+    "diff_rel": 0.0731,
+    "note": "primary mu at 302.914 K from Eq. (2), uncertainty 13.5 %",
+    "primary": 0.001687,
+    "primary_source": "Assael-JPCRD-2012",
+    "property": "mu",
+    "unit": "Pa s"
+   },
+   {
+    "benchmark": 32.0,
+    "diff_rel": 0.127,
+    "note": "primary kappa at 302.914 K, uncertainty 15.9 %",
+    "primary": 28.4,
+    "primary_source": "Assael-HTHP-2017",
+    "property": "kappa",
+    "unit": "W/m/K"
+   },
+   {
+    "benchmark": 0.00012,
+    "diff_rel": 0.194,
+    "note": "derived from the density slope",
+    "primary": 0.00010054,
+    "primary_source": "Assael-JPCRD-2012",
+    "property": "beta",
+    "unit": "1/K"
+   },
+   {
+    "benchmark": 80160.0,
+    "diff_rel": 0.000787,
+    "primary": 80097.0,
+    "primary_source": "NIST-SRM-2234",
+    "property": "latent_heat_fusion",
+    "unit": "J/kg"
+   },
+   {
+    "benchmark": 302.78,
+    "diff_abs": -0.1346,
+    "note": "benchmark Tf is 0.13 K below the ITS-90 fixed point; irrelevant at the 10 K driving difference but matters for undercooling studies",
+    "primary": 302.9146,
+    "primary_source": "Preston-Thomas-ITS90-1990",
+    "property": "T_fusion",
+    "unit": "K"
+   },
+   {
+    "benchmark": 381.5,
+    "note": "primary-literature cp is carried by the NASA Glenn entry Ga; not duplicated here",
+    "primary": null,
+    "property": "cp",
+    "unit": "J/kg/K"
+   }
+  ],
+  "label": "BENCHMARK PROPERTY SET - not the material's own values",
+  "properties": {
+   "T_fusion": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "K",
+    "value": 302.78
+   },
+   "beta": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "1/K",
+    "value": 0.00012
+   },
+   "cp": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "J/kg/K",
+    "value": 381.5
+   },
+   "kappa": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "W/m/K",
+    "value": 32.0
+   },
+   "latent_heat_fusion": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "J/kg",
+    "value": 80160.0
+   },
+   "mu": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "Pa s",
+    "value": 0.00181
+   },
+   "note": "constant properties, Boussinesq buoyancy; solid and liquid share the same values (one-fluid enthalpy-porosity model); no solid/liquid density jump",
+   "rho": {
+    "source": "Hannoun-NHTB-2003",
+    "unit": "kg/m3",
+    "value": 6093.0
+   }
+  },
+  "purpose": "reproduce the gallium-melting benchmark (Gau & Viskanta 1986 experiment; Brent, Voller & Reid 1988 numerical set) so that results are comparable with the published curves",
+  "read_from": "Hannoun-NHTB-2003 Table 1 (gallium column, 'the configuration for gallium melting of Brent et al.'); the originals were not opened",
+  "source": ["Hannoun-NHTB-2003", "Brent-Voller-Reid-NHT-1988", "Gau-Viskanta-JHT-1986"]
+ },
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 302.9146,
+  "molWeight": 69.723,
+  "molWeight_origin": "nasa_glenn thermo.inp (same pure substance)",
+  "rho_liquid_at_Tmelt": 6077.0
+ },
+ "formula": "Ga",
+ "id": "gallium",
+ "missing": [
+  {
+   "property": "rho_solid, kappa_solid, volume change on melting",
+   "reason": "no primary measurement could be read and verified from its source in this pass (compilations and databases excluded by the licence rule)"
+  },
+  {
+   "property": "cp solid / liquid",
+   "reason": "not duplicated; use NASA Glenn entry Ga (solid.ePolynomial, liquid.hPolynomial); Adams-Johnston-Kerr 1952 not readable (paywall)"
+  },
+  {
+   "property": "volume change on melting",
+   "reason": "needs solid density at Tm; the cited liquid density is verified, no verifiable primary solid-density source was reachable (alpha-Ga lattice-parameter papers behind paywalls)"
+  }
+ ],
+ "models": {
+  "liquid.Andrade": {
+   "T_range": [304.0, 800.0],
+   "kappaCoeffs": [4.1749234, 0.000825601023, -1.47964046e-07, -632.262734, 290.805588],
+   "kappa_max_rel_err": 1.81290711e-05,
+   "muCoeffs": [-7.93585952, 0.0, 0.0, 469.796437, 0.0],
+   "mu_max_rel_err": 0.0,
+   "note": "mu: exact rewrite of the cited correlation; kappa: Andrade fit to the cited linear correlation over the common range",
+   "origin": "literature",
+   "precompiled": false,
+   "source": ["Assael-JPCRD-2012", "Assael-HTHP-2017"]
+  },
+  "liquid.const": {
+   "Pr": null,
+   "T": 304.0,
+   "kappa": 28.4811,
+   "mu": 0.00167746,
+   "note": "values at the low end of the common range (just above the melting temperature); Pr needs cp, which this entry does not carry",
+   "origin": "literature",
+   "precompiled": true,
+   "source": ["Assael-JPCRD-2012", "Assael-HTHP-2017"]
+  },
+  "liquid.icoPolynomial": {
+   "T_range": [303, 1500],
+   "exact_rewrite_of": "properties.rho_liquid",
+   "max_rel_err": 0.0,
+   "origin": "literature",
+   "precompiled": false,
+   "rhoCoeffs": [6262.08045, -0.611, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "source": "Assael-JPCRD-2012"
+  },
+  "liquid.polynomial": {
+   "T_range": [304.0, 800.0],
+   "kappaCoeffs": [6.62469506, 0.071896, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "kappa_max_rel_err": 0.0,
+   "muCoeffs": [0.0110789033, -7.19588594e-05, 2.12781168e-07, -3.25871568e-10, 2.53238937e-13, -7.91327582e-17, 0.0, 0.0],
+   "mu_max_rel_err": 0.0044506088,
+   "mu_order": 5,
+   "note": "kappa: exact rewrite; mu: polynomial fit to the cited correlation over the common range",
+   "origin": "literature",
+   "precompiled": false,
+   "source": ["Assael-JPCRD-2012", "Assael-HTHP-2017"]
+  },
+  "liquid.rhoConst": {
+   "T": 302.914,
+   "note": "value at the melting temperature Tref",
+   "origin": "literature",
+   "precompiled": true,
+   "rho": 6077.0,
+   "source": "Assael-JPCRD-2012"
+  }
+ },
+ "name": "Gallium (pure)",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "reference",
+   "note": "NIST SRM 2234 certified fusion temperature = freezing point on ITS-90; ITS-90 defining fixed point (freezing/melting plateau); exact by definition of the scale, realisation uncertainty far below any CFD need",
+   "origin": "literature",
+   "source": ["Preston-Thomas-ITS90-1990", "NIST-SRM-2234"],
+   "uncertainty": {
+    "unit": "K",
+    "value": 0.0001
+   },
+   "unit": "K",
+   "value": 302.9146
+  },
+  "T_solidus": null,
+  "cautions": ["Gallium is a classic benchmark metal: the commonly used benchmark property set (see benchmark_gau_viskanta_brent) is NOT this material's primary-literature set.", "Solid gallium (alpha-Ga, orthorhombic) expands on freezing and its liquid is denser: do not use a single rho for melt and solid without a volume-change model.", "Melting at p_ref = 101325 Pa; gallium's melting point falls with pressure (not stored).", "[phase_resolve] latent heat taken from NIST SRM 2234 as listed under certificates/archives/ (certificate dated 2004, expiry 2018); no current certificate was found - re-verify."],
+  "cross_checks": [
+   {
+    "dev_rel": 1.783e-05,
+    "diff_abs": 0.0054,
+    "entry": "condensed/nasa_glenn/Ga.json",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "thermo.inp transition temperature (see that entry's source)",
+    "unit": "K",
+    "value": 302.92
+   },
+   {
+    "dev_rel": -0.005838,
+    "diff_abs": -467.609,
+    "entry": "condensed/nasa_glenn/Ga.json",
+    "origin": "nasa_glenn",
+    "property": "latent_heat_fusion",
+    "reference": "H_L(Tm) - H_cr(Tm) from NASA-9 (see that entry's source)",
+    "unit": "J/kg",
+    "value": 79629.3906
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "reference",
+   "method": "as published (certified value, adiabatic calorimetry)",
+   "molar": 5584.603,
+   "molar_unit": "J/mol",
+   "note": "SRM 2234 certified 80.097 +/- 0.032 J/g (95 %) at the fusion temperature; from 35 adiabatic calorimetric runs 288.6-314.35 K",
+   "origin": "literature",
+   "source": ["NIST-SRM-2234", "Archer-JCED-2002"],
+   "uncertainty": {
+    "unit": "J/kg",
+    "value": 32.0
+   },
+   "unit": "J/kg",
+   "value": 80097.0
+  },
+  "liquid": {
+   "T_range": [302.92, 3085.7405],
+   "model_ref": "condensed/nasa_glenn/Ga.json#liquid.hPolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": {
+   "T_range": [100.0, 302.92],
+   "model_ref": "condensed/nasa_glenn/Ga.json#solid.ePolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {
+  "beta_liquid_derived": {
+   "T": 302.914,
+   "method": "-(1/rho) d rho/dT at Tm from properties.rho_liquid = c2/c1",
+   "source": "Assael-JPCRD-2012",
+   "uncertainty": "not stated (derived from a linear fit; the density uncertainty is 0.4 %)",
+   "unit": "1/K",
+   "value": 0.00010054
+  },
+  "kappa_liquid": {
+   "T_range": [303, 850],
+   "Tm": 302.914,
+   "c1": 28.403,
+   "c2": 0.071896,
+   "expression": "kappa = c1 + c2*(T - Tm)",
+   "form": "linear",
+   "p": null,
+   "source": "Assael-HTHP-2017",
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 15.9
+   },
+   "unit": "W/m/K"
+  },
+  "mu_liquid": {
+   "T_range": [304, 800],
+   "a1": 0.4465,
+   "a2": 204.03,
+   "expression": "log10(mu/(1e-3 Pa s)) = -a1 + a2/T",
+   "form": "log10-over-T",
+   "p": null,
+   "source": "Assael-JPCRD-2012",
+   "table_checks": [
+    {
+     "T": 350,
+     "recomputed": 0.001369124,
+     "unit": "Pa s",
+     "value": 0.001369
+    },
+    {
+     "T": 500,
+     "recomputed": 0.0009152927,
+     "unit": "Pa s",
+     "value": 0.000915
+    },
+    {
+     "T": 800,
+     "recomputed": 0.0006434836,
+     "unit": "Pa s",
+     "value": 0.000643
+    }
+   ],
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 13.5
+   },
+   "unit": "Pa s"
+  },
+  "rho_liquid": {
+   "T_range": [303, 1500],
+   "Tref": 302.914,
+   "c1": 6077,
+   "c2": 0.611,
+   "expression": "rho = c1 - c2*(T - Tref)",
+   "form": "linear",
+   "p": null,
+   "p_note": "source gives no pressure dependence (atmospheric-pressure data)",
+   "source": "Assael-JPCRD-2012",
+   "table_checks": [
+    {
+     "T": 350,
+     "recomputed": 6048.23,
+     "unit": "kg/m3",
+     "value": 6048
+    },
+    {
+     "T": 500,
+     "recomputed": 5956.58,
+     "unit": "kg/m3",
+     "value": 5957
+    },
+    {
+     "T": 1000,
+     "recomputed": 5651.08,
+     "unit": "kg/m3",
+     "value": 5651
+    }
+   ],
+   "uncertainty": {
+    "coverage": "95 %",
+    "unit": "%",
+    "value": 0.4
+   },
+   "unit": "kg/m3"
+  }
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: Preston-Thomas-ITS90-1990, NIST-SRM-2234"],
+    "grade": "reference",
+    "stated_uncertainty": 0.0001
+   },
+   "beta_liquid_derived": {
+    "basis": "N",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2012"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "kappa_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-HTHP-2017"],
+    "grade": "good",
+    "stated_uncertainty": "15.9 % (95 %)"
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: NIST-SRM-2234, Archer-JCED-2002"],
+    "grade": "reference",
+    "stated_uncertainty": 32.0
+   },
+   "mu_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2012"],
+    "grade": "good",
+    "stated_uncertainty": "13.5 % (95 %)"
+   },
+   "rho_liquid": {
+    "basis": "A",
+    "evidence": ["peer-reviewed correlation: Assael-JPCRD-2012"],
+    "grade": "good",
+    "stated_uncertainty": "0.4 % (95 %)"
+   }
+  },
+  "cautions": ["Gallium is a classic benchmark metal: the commonly used benchmark property set (see benchmark_gau_viskanta_brent) is NOT this material's primary-literature set.", "Solid gallium (alpha-Ga, orthorhombic) expands on freezing and its liquid is denser: do not use a single rho for melt and solid without a volume-change model.", "Melting at p_ref = 101325 Pa; gallium's melting point falls with pressure (not stored).", "latent heat taken from NIST SRM 2234 as listed under certificates/archives/ (certificate dated 2004, expiry 2018); no current certificate was found - re-verify."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["Preston-Thomas-ITS90-1990", "NIST-SRM-2234", "Archer-JCED-2002", "Assael-JPCRD-2012", "Assael-HTHP-2017"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "metal"
+}

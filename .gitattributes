@@ -1,0 +1,7 @@
+# Material library: the .npz grid/isobar files are stored with Git LFS;
+# JSON/bib/md stay plain git but byte-exact (-text): entries are hashed for provenance.
+resources/material_library/** -text
+*.npz filter=lfs diff=lfs merge=lfs -text
+
+# shell scripts run inside WSL: LF only
+*.sh text eol=lf

@@ -1,0 +1,163 @@
+{
+ "aliases": [],
+ "category": "species/gas",
+ "constants": {
+  "elements": {
+   "S": 2,
+   "Si": 1
+  },
+  "hf298": 76155.4945,
+  "hf298_J_per_kmol": 7022717.0,
+  "hf298_nasa9_check_J_per_kmol": 7022717.03,
+  "hf298_unit": "J/kg",
+  "molWeight": 92.2155,
+  "phase": "gas"
+ },
+ "formula": "SiS2",
+ "id": "SiS2",
+ "id_transform": [],
+ "models": {
+  "gas.janaf": {
+   "T_at_max_cp_err": 1260.93047,
+   "T_range": [
+    300.0,
+    6000.0
+   ],
+   "Tcommon": 1000.0,
+   "Thigh": 6000.0,
+   "Tlow": 300.0,
+   "cp_jump_at_Tcommon_rel": 2.28576382e-13,
+   "highCpCoeffs": [
+    6.92796526,
+    0.000603598106,
+    -2.42780443e-07,
+    4.23102486e-11,
+    -2.66979975e-15,
+    -1391.84936,
+    -9.43338287
+   ],
+   "lowCpCoeffs": [
+    3.45861904,
+    0.0149368113,
+    -2.3711141e-05,
+    1.77698895e-08,
+    -5.12575544e-12,
+    -673.600562,
+    7.30455721
+   ],
+   "max_abs_err_h_J_per_kg": 339.111971,
+   "max_abs_err_s_J_per_kg_K": 0.177492318,
+   "max_rel_err_cp": 0.000902747766,
+   "meets_tolerance": true,
+   "nasa9_h_gap_at_Tcommon_K": 2.48169817e-06,
+   "origin": "nasa9-refit",
+   "p": null,
+   "precompiled": true,
+   "rms_rel_err_cp": 0.000583953009,
+   "single_range_duplicated": false
+  }
+ },
+ "name": "SiS2",
+ "nasa9": {
+  "T_range_full": [
+   300.0,
+   6000.0
+  ],
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2",
+  "ranges": [
+   {
+    "H298_minus_H0_J_per_mol": 12203.217,
+    "T_range": [
+     300.0,
+     1000.0
+    ],
+    "a": [
+     43977.4566,
+     -743.001312,
+     7.94158836,
+     0.00203808373,
+     -4.6463376e-06,
+     3.84801436e-09,
+     -1.15726015e-12
+    ],
+    "b": [
+     2801.07785,
+     -17.3688832
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 12203.217,
+    "T_range": [
+     1000.0,
+     6000.0
+    ],
+    "a": [
+     -126648.907,
+     -97.7423522,
+     7.57280368,
+     -2.90541393e-05,
+     6.40558784e-09,
+     -7.32927334e-13,
+     3.38981978e-17
+    ],
+    "b": [
+     -1244.67226,
+     -13.5271046
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   }
+  ]
+ },
+ "quality": {
+  "by_property": {
+   "thermo": {
+    "basis": "N",
+    "evidence": [
+     "NASA Glenn thermo.inp NASA-9 fits (McBride-NASA-TP-2002-211556); reference thermochemical data"
+    ],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "data": "McBride-NASA-TP-2002-211556",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_code": "tpis91",
+  "species": "Gurvich,1991 pt1 p294 pt2 p260."
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021' (nasa/cea file last modified 2026-06-22)",
+  "file_line": 9734,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_glenn.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

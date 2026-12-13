@@ -1,0 +1,200 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 130.0,
+  "emissivity": null,
+  "kappa": 35.0,
+  "kappa_Tref": null,
+  "nu": null,
+  "rho": 11300.0
+ },
+ "functions": {},
+ "id": "metals_lead",
+ "models": {
+  "constIsoSolid": {
+   "T_range": null,
+   "T_used": null,
+   "kappa": 35.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eConst": {
+   "Cv": 130.0,
+   "T_range": null,
+   "T_used": null,
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eIcoTabulated": null,
+  "ePolynomial": null,
+  "exponentialSolid": null,
+  "polynomialSolid": null,
+  "solidDisplacement": null,
+  "tabulatedSolid": null
+ },
+ "name": "Metals, lead",
+ "notes": [
+  "single design value; reference temperature not specified by the handbook"
+ ],
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "good",
+   "note": "melting temperature adopted by Assael-HTHP-2017 as the anchor of its liquid-lead correlation; lead is not an ITS-90 defining fixed point and no independent certificate was read",
+   "origin": "literature",
+   "source": [
+    "Assael-HTHP-2017"
+   ],
+   "unit": "K",
+   "value": 600.61
+  },
+  "T_solidus": null,
+  "cautions": [
+   "generic handbook entry: phase-change data are for pure lead, the handbook grade is not stated",
+   "No verified heat of fusion for lead was found in a licence-compatible primary source (no NIST SRM for lead enthalpy of fusion); the heat of fusion is NOT stored - the NASA Glenn entry Pb carries one for comparison only.",
+   "Melting at p_ref = 101325 Pa.",
+   "Density is not in thermo.inp: rho is absent from this entry (not estimated).",
+   "Melting at p_ref = 101325 Pa is assumed: thermo.inp is a 1-bar standard-state dataset."
+  ],
+  "cross_checks": [
+   {
+    "by": "phase_resolve",
+    "dev_rel": 6.7e-05,
+    "diff_abs": 0.04,
+    "entry": "condensed/nasa_glenn/Pb.json",
+    "grade": "good",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "value of the non-stored source",
+    "source": [
+     "McBride-NASA-TP-2002-211556",
+     "Gurvich-1991"
+    ],
+    "unit": "K",
+    "value": 600.65
+   }
+  ],
+  "entry_ref": {
+   "curated": "condensed/curated/lead.json",
+   "nasa_glenn": "condensed/nasa_glenn/Pb.json"
+  },
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "good",
+   "method": "H_L(Tm) - H_solid(Tm) from NASA-9",
+   "molar": 4812.00035,
+   "molar_unit": "J/mol",
+   "origin": "nasa_glenn",
+   "source": [
+    "McBride-NASA-TP-2002-211556",
+    "Gurvich-1991"
+   ],
+   "unit": "J/kg",
+   "value": 23223.9399
+  },
+  "liquid": {
+   "T_range": [
+    600.65,
+    3600.0
+   ],
+   "model_ref": "condensed/nasa_glenn/Pb.json#liquid.hPolynomial",
+   "phase_label": "L"
+  },
+  "match": {
+   "reason": "handbook entry named 'Metals, lead' (the element)",
+   "substance": "Pb"
+  },
+  "molWeight": 207.2,
+  "molWeight_unit": "g/mol",
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "nasa_glenn"
+  },
+  "solid": {
+   "T_range": [
+    300.0,
+    600.65
+   ],
+   "model_ref": "condensed/nasa_glenn/Pb.json#solid.ePolynomial",
+   "phase_label": "cr",
+   "phases": [
+    {
+     "T_range": [
+      300.0,
+      600.65
+     ],
+     "model_ref": "solid.ePolynomial",
+     "phase_label": "cr"
+    }
+   ]
+  },
+  "solid_transitions": [],
+  "value_entries": {
+   "T_melt": "condensed/curated/lead.json",
+   "latent_heat_fusion": "condensed/nasa_glenn/Pb.json"
+  },
+  "version": 1
+ },
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific",
+     "02: kappa_ht_vs_lead_pct_at_293K = 1.15 %"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "DIN-EN-12524-2000",
+  "handbook": "DIN EN 12524:2000",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "DIN",
+  "ht_key": "Metals, lead",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "metal"
+}

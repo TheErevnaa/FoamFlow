@@ -1,0 +1,907 @@
+{
+ "aliases": ["SULFURHEXAFLUORIDE", "SF6"],
+ "availability": {
+  "a": "coolprop",
+  "beta": "coolprop",
+  "cp": "coolprop",
+  "cv": "coolprop",
+  "h": "coolprop",
+  "kappa": "coolprop",
+  "mu": "coolprop",
+  "psat": "coolprop",
+  "rho": "coolprop",
+  "s": "coolprop",
+  "sigma": "coolprop"
+ },
+ "cas": "2551-62-4",
+ "category": "fluid/pure",
+ "constants": {
+  "GWP100": 22800.0,
+  "ODP": null,
+  "Tb": 205.76004,
+  "Tc": 318.7232,
+  "Tmax": 625.0,
+  "Tmin": 223.555,
+  "Ttriple": 223.555,
+  "Vc": 0.196760635,
+  "Zc": 0.278803568,
+  "dipole": null,
+  "molWeight": 146.055419,
+  "omega": 0.21,
+  "pc": 3754983.0,
+  "pmax": 150000000.0,
+  "ptriple": 231424.474,
+  "referenceState": "IIR (h=200 kJ/kg, s=1 kJ/kg/K for saturated liquid at 0 C)",
+  "rhoc": 742.3
+ },
+ "derived": {
+  "B_virial": {
+   "B": [-0.00356179808, -0.00311515901, -0.00274887003, -0.00244283448, -0.00218319943, -0.00196012725, -0.00176644815, -0.00159678222, -0.00144699798, -0.00131387167, -0.00119484861, -0.00108787466, -0.000991277249, -0.000903679411, -0.000823936499, -0.000751088694, -0.000684324864, -0.0006229547, -0.000566386951, -0.000514112257, -0.000465689452, -0.000420734556, -0.00037891184, -0.000339926519, -0.000303518746, -0.000269458626, -0.000237542064, -0.000207587286, -0.000179431904, -0.000152930431],
+   "T": [223.555, 237.397931, 251.240862, 265.083793, 278.926724, 292.769655, 306.612586, 320.455517, 334.298448, 348.141379, 361.98431, 375.827241, 389.670172, 403.513103, 417.356034, 431.198966, 445.041897, 458.884828, 472.727759, 486.57069, 500.413621, 514.256552, 528.099483, 541.942414, 555.785345, 569.628276, 583.471207, 597.314138, 611.157069, 625.0],
+   "unit": "m3/kg"
+  },
+  "delta_hildebrand": 7726.06715,
+  "delta_hildebrand_T": 298.15,
+  "isobars": [
+   {
+    "T_range": [223.555, 625.0],
+    "Tsat": 205.76004,
+    "n": 403,
+    "p": 101325.0,
+    "phase": "gas"
+   },
+   {
+    "T_range": [223.655, 264.754941],
+    "Tsat": 265.254941,
+    "n": 43,
+    "p": 1000000.0,
+    "phase": "liquid"
+   },
+   {
+    "T_range": [265.754941, 625.0],
+    "Tsat": 265.254941,
+    "n": 361,
+    "p": 1000000.0,
+    "phase": "gas"
+   },
+   {
+    "T_range": [223.555, 625.0],
+    "Tsat": null,
+    "n": 403,
+    "p": 10000000.0,
+    "phase": "supercritical"
+   }
+  ],
+  "provenance": {
+   "cp0_h0_s0_B_virial": "CoolProp 8.0.0 ideal-gas cp0/h0/s0 and virial B called at derive time (not on the grid)",
+   "hf_sf": "h, s extrapolated to Tstd=298.15 K with the fitted Cp polynomial of the phase (equals h(Tstd) when Tstd is inside the phase range); s referred to Pstd=1e5 Pa for gases (ideal-gas p term)",
+   "isobars": "dense 1-D isobars (T step <= 1 K, <= 2000 points per run) sampled directly from CoolProp at derive time and stored in <id>.models.npz as isobar/<p>/<phase>/<field>; all 1-D T fits of the phase at that p_ref use them instead of the coarse grid",
+   "transport_origin": {}
+  }
+ },
+ "formula": "F_{6}S_{1}",
+ "grid": {
+  "T": {
+   "max": 625.0,
+   "min": 223.555,
+   "n": 201,
+   "spacing": "linear"
+  },
+  "fields": ["rho", "cp", "cv", "h", "s", "a", "beta", "mu", "kappa", "phase"],
+  "file": "SulfurHexafluoride.npz",
+  "p": {
+   "max": 100000000.0,
+   "min": 231424.474,
+   "n": 41,
+   "spacing": "log10"
+  },
+  "phase_codes": {
+   "-1": "CoolProp raised at this point",
+   "0": "liquid",
+   "1": "supercritical",
+   "2": "supercritical_gas",
+   "3": "supercritical_liquid",
+   "4": "critical_point",
+   "5": "gas",
+   "6": "twophase",
+   "7": "unknown"
+  },
+  "saturation": {
+   "Tmax": 318.404477,
+   "Tmin": 223.555,
+   "fields": ["T", "psat", "rhoL", "rhoV", "hL", "hV", "cpL", "cpV", "muL", "muV", "kappaL", "kappaV", "sigma"],
+   "n": 200,
+   "note": "psat/sigma taken at Q=0 (bubble line; equals dew line for true pure fluids)"
+  }
+ },
+ "id": "SulfurHexafluoride",
+ "models": {
+  "liquid.Andrade": {
+   "T_range": [223.655, 264.754941],
+   "category": "transport",
+   "kappaCoeffs": [-1343.18999, 0.589763295, -0.000220528508, 3009130.17, 2243.34715],
+   "kappa_max_rel_err": 9.0372447e-05,
+   "max_rel_err": 0.000129224837,
+   "meets_tolerance": true,
+   "muCoeffs": [-6.5661643, 0.00359300927, -4.04862491e-05, -0.000435273756, -221.173277],
+   "mu_max_rel_err": 0.000129224837,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": false,
+   "rms_rel_err": 7.2408645e-05
+  },
+  "liquid.Boussinesq": {
+   "T0": 244.204971,
+   "T_range": [223.655, 264.754941],
+   "beta": 0.00323433905,
+   "category": "eos",
+   "max_rel_err": 0.0064570388,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": true,
+   "rho0": 1741.63563,
+   "rms_rel_err": 0.00250618819
+  },
+  "liquid.PengRobinsonGas": {
+   "Pc": 3754983.0,
+   "T_range": [225.562225, 261.692275],
+   "Tc": 318.7232,
+   "Vc": 0.196760635,
+   "category": "eos",
+   "max_rel_err": 0.0942182048,
+   "meets_tolerance": false,
+   "note": "error of the unmodified PR cubic vs CoolProp",
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "omega": 0.21,
+   "origin": "coolprop",
+   "p": [1055132.41, 8825995.75],
+   "precompiled": false,
+   "rms_rel_err": 0.0819857021
+  },
+  "liquid.adiabaticPerfectFluid": {
+   "B": 19582717.6,
+   "T_range": [244.204971, 244.204971],
+   "category": "eos",
+   "gamma": 11.3021185,
+   "max_rel_err": 8.85734622e-06,
+   "meets_tolerance": true,
+   "note": "isotherm at T0 = T_range[0]; no temperature dependence",
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": [1055132.41, 8825995.75],
+   "p0": 1055132.41,
+   "precompiled": true,
+   "ref_audit": 8.12721855e-07,
+   "rho0": 1742.0488,
+   "rms_rel_err": 3.41449121e-06
+  },
+  "liquid.const": {
+   "Pr": 3.64082948,
+   "T_range": [223.655, 264.754941],
+   "category": "transport",
+   "kappa": 0.0701174906,
+   "kappa_max_rel_err": 0.0875271804,
+   "max_rel_err": 0.320705926,
+   "meets_tolerance": false,
+   "mu": 0.000281739874,
+   "mu_max_rel_err": 0.320705926,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.190277365
+  },
+  "liquid.eConst": {
+   "Cv": 564.956772,
+   "T_range": [223.655, 264.754941],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 7458.35945,
+   "hf": 202316.512,
+   "max_rel_err": 0.0701682916,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.0406254396
+  },
+  "liquid.ePolynomial": {
+   "CvCoeffs": [96.8189075, 1.93040691, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [223.655, 264.754941],
+   "category": "thermo",
+   "h_max_abs_err": 7125.74734,
+   "hf": 205159.762,
+   "max_rel_err": 0.00123147411,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "order": 1,
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.000429046992,
+   "sf": 1016.5007
+  },
+  "liquid.hConst": {
+   "Cp": 906.10471,
+   "T_range": [223.655, 264.754941],
+   "Tref": 298.15,
+   "category": "thermo",
+   "h_max_abs_err": 527.744977,
+   "hf": 221295.913,
+   "max_rel_err": 0.0854473831,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.0488953574
+  },
+  "liquid.hIcoTabulated": {
+   "Cp": {
+    "key": "liquid.hIcoTabulated.Cp",
+    "n": 16,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "T_range": [223.655, 264.754941],
+   "category": "thermo",
+   "hf": 224614.894,
+   "max_rel_err": 0.000141845319,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": true,
+   "rms_rel_err": 5.21392827e-05,
+   "sf": 1086.78675
+  },
+  "liquid.hPolynomial": {
+   "CpCoeffs": [1508.66924, -8.68281956, 0.0253765431, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [223.655, 264.754941],
+   "category": "thermo",
+   "h_max_abs_err": 5.33164085,
+   "hf": 227509.361,
+   "max_rel_err": 0.00215955956,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "order": 2,
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.000755513549,
+   "sf": 1096.86305
+  },
+  "liquid.hTabulated": {
+   "Cp": {
+    "high": [8825995.75, 261.692275],
+    "key": "liquid.hTabulated.Cp",
+    "low": [1055132.41, 225.562225],
+    "m": 9,
+    "n": 33,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "Cv": {
+    "high": [8825995.75, 261.692275],
+    "key": "liquid.hTabulated.Cv",
+    "low": [1055132.41, 225.562225],
+    "m": 9,
+    "n": 33,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "T_range": [225.562225, 261.692275],
+   "category": "thermo",
+   "hf": 227509.361,
+   "hs": {
+    "high": [8825995.75, 261.692275],
+    "key": "liquid.hTabulated.hs",
+    "low": [1055132.41, 225.562225],
+    "m": 9,
+    "n": 33,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "max_rel_err": 0.000248205672,
+   "meets_tolerance": true,
+   "note": "sf from the Cp polynomial recipe",
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": [1055132.41, 8825995.75],
+   "precompiled": true,
+   "ref_audit": 2.97659263e-06,
+   "rms_rel_err": 5.27349383e-05,
+   "sf": 1096.86305
+  },
+  "liquid.icoPolynomial": {
+   "T_range": [223.655, 264.754941],
+   "category": "eos",
+   "max_rel_err": 0.00417871307,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "order": 1,
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": false,
+   "rhoCoeffs": [3118.25727, -5.65073857, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "rms_rel_err": 0.00168871931
+  },
+  "liquid.icoTabulated": {
+   "T_range": [223.655, 264.754941],
+   "category": "eos",
+   "max_rel_err": 4.78300524e-05,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": true,
+   "rho": {
+    "key": "liquid.icoTabulated.rho",
+    "n": 16,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "rms_rel_err": 2.08387382e-05
+  },
+  "liquid.icoTabulatedTransport": {
+   "T_range": [223.655, 264.754941],
+   "category": "transport",
+   "kappa": {
+    "key": "liquid.icoTabulatedTransport.kappa",
+    "n": 16,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "max_rel_err": 0.000232897974,
+   "meets_tolerance": true,
+   "mu": {
+    "key": "liquid.icoTabulatedTransport.mu",
+    "n": 16,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": true,
+   "rms_rel_err": 0.000127109255
+  },
+  "liquid.liquidProperties": {
+   "B": {
+    "T_range": [223.713075, 302.754315],
+    "coeffs": {
+     "a": 0.00107014184,
+     "b": -0.693009014,
+     "c": -16517.8387,
+     "d": -54991717400000.0,
+     "e": -6.24354617e+16
+    },
+    "max_rel_err": 6.98334501e-06,
+    "meets_tolerance": true,
+    "rms_rel_err": 2.07926062e-06,
+    "type": "NSRDS4"
+   },
+   "Cp": {
+    "T_range": [223.713075, 302.754315],
+    "fit_form_max_rel_err": 0.00731420673,
+    "fit_form_tried": "NSRDS0",
+    "key": "liquid.liquidProperties.Cp",
+    "max_rel_err": 0.000544836958,
+    "meets_tolerance": true,
+    "n": 64,
+    "npz": "SulfurHexafluoride.models.npz",
+    "rms_rel_err": 9.50996757e-05,
+    "type": "table"
+   },
+   "Cpg": {
+    "T_range": [223.713075, 302.754315],
+    "coeffs": {
+     "a": 658.869345,
+     "b": 419.409202,
+     "c": 586.28704,
+     "d": -806.182131,
+     "e": 129.387919
+    },
+    "max_rel_err": 2.00838015e-07,
+    "meets_tolerance": true,
+    "rms_rel_err": 1.20278491e-07,
+    "type": "NSRDS7"
+   },
+   "Pc": 3754983.0,
+   "Pt": 231424.474,
+   "T_range": [223.713075, 302.754315],
+   "Tb": 205.76004,
+   "Tc": 318.7232,
+   "Tt": 223.555,
+   "Vc": 0.196760635,
+   "W": 146.055419,
+   "Zc": 0.278803568,
+   "category": "liquid",
+   "delta": 7726.06715,
+   "dipm": null,
+   "h": {
+    "T_range": [223.713075, 302.754315],
+    "coeffs": {
+     "a": 97155.4135,
+     "b": -290.771005,
+     "c": 2.44479733,
+     "d": 0.0,
+     "e": 0.0,
+     "f": 0.0
+    },
+    "max_rel_err": 0.00304802509,
+    "meets_tolerance": true,
+    "rms_rel_err": 0.000846346987,
+    "type": "NSRDS0"
+   },
+   "hl": {
+    "T_range": [223.713075, 302.754315],
+    "coeffs": {
+     "Tc": 318.7232,
+     "a": 166350.042,
+     "b": 0.281277594,
+     "c": 0.245655843,
+     "d": -0.435406047,
+     "e": 0.284609493
+    },
+    "max_rel_err": 2.11524517e-05,
+    "meets_tolerance": true,
+    "rms_rel_err": 1.33139848e-05,
+    "type": "NSRDS6"
+   },
+   "kappa": {
+    "T_range": [223.713075, 302.754315],
+    "coeffs": {
+     "a": 0.094319248,
+     "b": 9.77751862e-05,
+     "c": -7.94924208e-07,
+     "d": 0.0,
+     "e": 0.0,
+     "f": 0.0
+    },
+    "max_rel_err": 0.00162979227,
+    "meets_tolerance": true,
+    "rms_rel_err": 0.000448194495,
+    "type": "NSRDS0"
+   },
+   "kappag": {
+    "T_range": [223.713075, 302.754315],
+    "fit_form_max_rel_err": 0.00887391468,
+    "fit_form_tried": "NSRDS2",
+    "key": "liquid.liquidProperties.kappag",
+    "max_rel_err": 0.000307764786,
+    "meets_tolerance": true,
+    "n": 64,
+    "npz": "SulfurHexafluoride.models.npz",
+    "rms_rel_err": 7.03113087e-05,
+    "type": "table"
+   },
+   "max_rel_err": 0.00304802509,
+   "meets_tolerance": true,
+   "mu": {
+    "T_range": [223.713075, 302.754315],
+    "fit_form_max_rel_err": 0.00812422242,
+    "fit_form_tried": "NSRDS1",
+    "key": "liquid.liquidProperties.mu",
+    "max_rel_err": 0.000882373978,
+    "meets_tolerance": true,
+    "n": 16,
+    "npz": "SulfurHexafluoride.models.npz",
+    "rms_rel_err": 0.000497446948,
+    "type": "table"
+   },
+   "mug": {
+    "T_range": [223.713075, 302.754315],
+    "fit_form_max_rel_err": 0.0105142695,
+    "fit_form_tried": "NSRDS2",
+    "key": "liquid.liquidProperties.mug",
+    "max_rel_err": 0.000679469096,
+    "meets_tolerance": true,
+    "n": 32,
+    "npz": "SulfurHexafluoride.models.npz",
+    "rms_rel_err": 0.000148330728,
+    "type": "table"
+   },
+   "omega": 0.21,
+   "origin": "coolprop",
+   "p": "saturation",
+   "precompiled": true,
+   "pv": {
+    "T_range": [223.713075, 302.754315],
+    "coeffs": {
+     "a": 42.5749765,
+     "b": -2799.07244,
+     "c": -3.27960668,
+     "d": 2.69837158e-14,
+     "e": 5.17746369
+    },
+    "max_rel_err": 4.37995538e-05,
+    "meets_tolerance": true,
+    "rms_rel_err": 2.7352815e-05,
+    "type": "NSRDS1"
+   },
+   "rho": {
+    "T_range": [223.713075, 302.754315],
+    "coeffs": {
+     "a": 187.870731,
+     "b": 0.266938209,
+     "c": 318.260734,
+     "d": 0.26001253
+    },
+    "max_rel_err": 5.14871402e-05,
+    "meets_tolerance": true,
+    "rms_rel_err": 3.56465545e-05,
+    "type": "NSRDS5"
+   },
+   "rms_rel_err": 0.000846346987,
+   "sigma": {
+    "T_range": [223.713075, 302.754315],
+    "coeffs": {
+     "Tc": 318.7232,
+     "a": 0.0657916151,
+     "b": 2.33526705,
+     "c": -2.53476252,
+     "d": 2.42412332,
+     "e": -0.898985712
+    },
+    "max_rel_err": 2.54506924e-05,
+    "meets_tolerance": true,
+    "rms_rel_err": 1.58698416e-05,
+    "type": "NSRDS6"
+   }
+  },
+  "liquid.logPolynomial": {
+   "T_range": [223.655, 264.754941],
+   "category": "transport",
+   "kappaLogCoeffs": [-57.3622411, 20.9521047, -2.00064572, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "kappa_max_rel_err": 0.000728350379,
+   "kappa_order": 2,
+   "max_rel_err": 0.000731257878,
+   "meets_tolerance": true,
+   "muLogCoeffs": [-118.711149, 44.2002647, -4.38021277, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "mu_max_rel_err": 0.000731257878,
+   "mu_order": 2,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.000258589768
+  },
+  "liquid.perfectFluid": {
+   "R": 473.996663,
+   "T_range": [225.562225, 261.692275],
+   "category": "eos",
+   "max_rel_err": 0.0582886291,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": [1055132.41, 8825995.75],
+   "precompiled": false,
+   "ref_audit": 8.12721855e-07,
+   "rho0": 1723.59644,
+   "rms_rel_err": 0.0293025848
+  },
+  "liquid.polynomial": {
+   "T_range": [223.655, 264.754941],
+   "category": "transport",
+   "kappaCoeffs": [0.144782437, -0.000302239484, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "kappa_max_rel_err": 0.00447927997,
+   "kappa_order": 1,
+   "max_rel_err": 0.00447927997,
+   "meets_tolerance": true,
+   "muCoeffs": [0.00311464108, -1.81312747e-05, 2.70925378e-08, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "mu_max_rel_err": 0.000129297828,
+   "mu_order": 2,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": false,
+   "rms_rel_err": 0.00202797096
+  },
+  "liquid.rPolynomial": {
+   "C": [0.000677140158, -2.7114896e-06, 9.41096343e-09, -9.83261791e-12, 4.9028611e-14],
+   "T_range": [225.562225, 261.692275],
+   "category": "eos",
+   "max_rel_err": 0.00343929378,
+   "meets_tolerance": true,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": [1055132.41, 8825995.75],
+   "precompiled": true,
+   "ref_audit": 8.12721855e-07,
+   "rms_rel_err": 0.000586609432
+  },
+  "liquid.rhoConst": {
+   "T_range": [223.655, 264.754941],
+   "category": "eos",
+   "max_rel_err": 0.0672782775,
+   "meets_tolerance": false,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": 1000000.0,
+   "precompiled": true,
+   "rho": 1724.13024,
+   "rms_rel_err": 0.0392160184
+  },
+  "liquid.rhoTabulated": {
+   "T_range": [225.562225, 261.692275],
+   "category": "eos",
+   "high": [8825995.75, 261.692275],
+   "key": "liquid.rhoTabulated",
+   "low": [1055132.41, 225.562225],
+   "m": 9,
+   "max_rel_err": 6.36008296e-05,
+   "meets_tolerance": true,
+   "n": 33,
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "npz": "SulfurHexafluoride.models.npz",
+   "origin": "coolprop",
+   "p": [1055132.41, 8825995.75],
+   "precompiled": true,
+   "ref_audit": 8.12721855e-07,
+   "rms_rel_err": 1.62830251e-05
+  },
+  "liquid.tabulated": {
+   "T_range": [225.562225, 261.692275],
+   "category": "transport",
+   "kappa": {
+    "high": [8825995.75, 261.692275],
+    "key": "liquid.tabulated.kappa",
+    "low": [1055132.41, 225.562225],
+    "m": 9,
+    "n": 33,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "max_rel_err": 0.000142431346,
+   "meets_tolerance": true,
+   "mu": {
+    "high": [8825995.75, 261.692275],
+    "key": "liquid.tabulated.mu",
+    "low": [1055132.41, 225.562225],
+    "m": 9,
+    "n": 33,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "notes": ["1-D fits use the dense CoolProp isobar at 1e+06 Pa (derived.isobars)", "p_ref 1e+06 Pa instead of 1 atm (no usable liquid run at 1 atm)"],
+   "origin": "coolprop",
+   "p": [1055132.41, 8825995.75],
+   "precompiled": true,
+   "ref_audit": 1.62864187e-06,
+   "rms_rel_err": 2.90474562e-05
+  },
+  "saturation.Antoine": {
+   "A": 21.6998098,
+   "B": -2114.66075,
+   "C": 2.93236323,
+   "T_range": [233.039941, 308.919531],
+   "category": "saturation",
+   "max_rel_err": 0.0034770007,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": "saturation",
+   "precompiled": true,
+   "rms_rel_err": 0.00127908669
+  },
+  "saturation.AntoineExtended": {
+   "A": 56.3172031,
+   "B": -3870.9046,
+   "C": 20.7571167,
+   "D": -5.20227543,
+   "E": 1.85529842e-17,
+   "F": 6.41289755,
+   "T_range": [223.554993, 318.40448],
+   "category": "saturation",
+   "max_rel_err": 0.00108010065,
+   "meets_tolerance": true,
+   "origin": "coolprop",
+   "p": "saturation",
+   "precompiled": true,
+   "rms_rel_err": 0.000168801474
+  },
+  "saturation.function1Temperature": {
+   "T_range": [223.554993, 318.40448],
+   "category": "saturation",
+   "key": "saturation.function1Temperature",
+   "max_rel_err": 0.000257625673,
+   "meets_tolerance": true,
+   "n": 24,
+   "note": "max_rel_err is relative to Tsat (tolerance 0.1 %)",
+   "npz": "SulfurHexafluoride.models.npz",
+   "origin": "coolprop",
+   "p": [231424.402, 3728628.36],
+   "precompiled": true,
+   "rms_rel_err": 0.000131401094
+  },
+  "supercritical.hTabulated": {
+   "Cp": {
+    "high": [13913391.9, 622.992775],
+    "key": "supercritical.hTabulated.Cp",
+    "low": [4810659.77, 352.0174],
+    "m": 33,
+    "n": 129,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "Cv": {
+    "high": [13913391.9, 622.992775],
+    "key": "supercritical.hTabulated.Cv",
+    "low": [4810659.77, 352.0174],
+    "m": 33,
+    "n": 129,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "T_range": [352.0174, 622.992775],
+   "category": "thermo",
+   "hf": 174185.93,
+   "hs": {
+    "high": [13913391.9, 622.992775],
+    "key": "supercritical.hTabulated.hs",
+    "low": [4810659.77, 352.0174],
+    "m": 33,
+    "n": 129,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "max_rel_err": 0.00413268666,
+   "meets_tolerance": true,
+   "note": "sf from the Cp polynomial recipe",
+   "origin": "coolprop",
+   "p": [4810659.77, 13913391.9],
+   "precompiled": true,
+   "ref_audit": 0.000633315722,
+   "rms_rel_err": 0.000130617114,
+   "sf": 911.606359
+  },
+  "supercritical.rhoTabulated": {
+   "T_range": [352.0174, 622.992775],
+   "category": "eos",
+   "high": [13913391.9, 622.992775],
+   "key": "supercritical.rhoTabulated",
+   "low": [4810659.77, 352.0174],
+   "m": 33,
+   "max_rel_err": 0.00201705647,
+   "meets_tolerance": true,
+   "n": 129,
+   "npz": "SulfurHexafluoride.models.npz",
+   "origin": "coolprop",
+   "p": [4810659.77, 13913391.9],
+   "precompiled": true,
+   "ref_audit": 0.000143159716,
+   "rms_rel_err": 9.51094232e-05
+  },
+  "supercritical.tabulated": {
+   "T_range": [352.0174, 622.992775],
+   "category": "transport",
+   "kappa": {
+    "high": [13913391.9, 622.992775],
+    "key": "supercritical.tabulated.kappa",
+    "low": [4810659.77, 352.0174],
+    "m": 33,
+    "n": 129,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "max_rel_err": 0.00365184724,
+   "meets_tolerance": true,
+   "mu": {
+    "high": [13913391.9, 622.992775],
+    "key": "supercritical.tabulated.mu",
+    "low": [4810659.77, 352.0174],
+    "m": 33,
+    "n": 129,
+    "npz": "SulfurHexafluoride.models.npz"
+   },
+   "origin": "coolprop",
+   "p": [4810659.77, 13913391.9],
+   "precompiled": true,
+   "ref_audit": 0.00103173067,
+   "rms_rel_err": 0.000136028955
+  },
+  "surfaceTension.constant": {
+   "T_range": [223.655, 264.754941],
+   "category": "surfaceTension",
+   "max_rel_err": 0.346043927,
+   "meets_tolerance": false,
+   "origin": "coolprop",
+   "p": "saturation",
+   "precompiled": true,
+   "rms_rel_err": 0.208977716,
+   "sigma": 0.00754033648
+  },
+  "surfaceTension.temperatureDependent": {
+   "T_range": [223.554993, 318.246398],
+   "category": "surfaceTension",
+   "key": "surfaceTension.temperatureDependent",
+   "max_rel_err": 0.00716289932,
+   "meets_tolerance": false,
+   "n": 512,
+   "npz": "SulfurHexafluoride.models.npz",
+   "origin": "coolprop",
+   "p": "saturation",
+   "precompiled": true,
+   "rms_rel_err": 0.000316468831
+  }
+ },
+ "name": "SulfurHexafluoride",
+ "quality": {
+  "by_property": {
+   "eos": {
+    "basis": "A",
+    "evidence": ["04: Helmholtz-energy EOS (CoolProp HEOS) Guder-JPCRD-2009; rho 0.02-0.03 % melting line to 500 K, 30 MPa", "04: grade basis: numeric thresholds"],
+    "grade": "reference",
+    "stated_uncertainty": "rho 0.02-0.03 % melting line to 500 K, 30 MPa"
+   },
+   "kappa": {
+    "basis": "A",
+    "evidence": ["04: dedicated (Assael-JPCRD-2012-SF6); k=2: <4 % (p<150 MPa, T<1000 K)", "04: grade basis: numeric thresholds"],
+    "grade": "good",
+    "stated_uncertainty": "k=2: <4 % (p<150 MPa, T<1000 K)"
+   },
+   "mu": {
+    "basis": "A",
+    "evidence": ["04: dedicated (QuinonesCisneros-JPCRD-2012); k=2: 0.3 % (<0.33 MPa), <1 % (300-425 K,<20 MPa), 2 % to 50 MPa", "04: grade basis: numeric thresholds"],
+    "grade": "reference",
+    "stated_uncertainty": "k=2: 0.3 % (<0.33 MPa), <1 % (300-425 K,<20 MPa), 2 % to 50 MPa"
+   },
+   "psat": {
+    "basis": "A",
+    "evidence": ["04: psat from the same EOS (Guder-JPCRD-2009)"],
+    "grade": "reference",
+    "stated_uncertainty": "rho 0.02-0.03 % melting line to 500 K, 30 MPa"
+   },
+   "sigma": {
+    "basis": "N",
+    "evidence": ["04: dedicated sigma(T) fit (Mulero-JPCRD-2012); not stated per fluid; recommended refit of REFPROP-type correlations to measured data; per-fluid AAD in paper table (no..."],
+    "grade": "good",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["near critical point (0.95-1.05 Tc and 0.8-1.2 pc): table interpolation unreliable"],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "conductivity": "Assael-JPCRD-2012-SF6",
+  "cp0": null,
+  "eos": "Guder-JPCRD-2009",
+  "melting_line": null,
+  "surface_tension": "Mulero-JPCRD-2012",
+  "viscosity": "QuinonesCisneros-JPCRD-2012"
+ },
+ "sanitize": {
+  "fraction_masked": 0.0,
+  "masked_points": {},
+  "nan_fraction_by_field": {
+   "a": 0.0,
+   "beta": 0.0,
+   "cp": 0.0,
+   "cv": 0.0,
+   "h": 0.0,
+   "kappa": 0.0,
+   "mu": 0.0,
+   "rho": 0.0,
+   "s": 0.0,
+   "sat_T": 0.0,
+   "sat_cpL": 0.0,
+   "sat_cpV": 0.0,
+   "sat_hL": 0.0,
+   "sat_hV": 0.0,
+   "sat_kappaL": 0.0,
+   "sat_kappaV": 0.0,
+   "sat_muL": 0.0,
+   "sat_muV": 0.0,
+   "sat_psat": 0.0,
+   "sat_rhoL": 0.0,
+   "sat_rhoV": 0.0,
+   "sat_sigma": 0.0
+  },
+  "nan_fraction_note": "computed from the current grid npz (NaN = masked, CoolProp failure, or structural NaN such as T < Tfreeze); the pass-1 masked counts were overwritten by the second sanitize pass and are not recoverable: D:/FoamFlow_MatLib/logs/sanitize_stats.json holds the pass-2 zeros only",
+  "reeval_checked": 0,
+  "reeval_failed": 0,
+  "rules": "rho,cp,cv>0; cp>=cv; mu,kappa,a>0; sat hV>hL, rhoV<rhoL; mixtures re-evaluated with a fresh AbstractState (rel tol 1e-3)",
+  "version": 1
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "backend": "HEOS",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_pure.py",
+  "tool": "CoolProp",
+  "version": "8.0.0"
+ },
+ "status": "ok"
+}

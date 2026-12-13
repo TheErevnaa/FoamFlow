@@ -1,0 +1,96 @@
+# FoamFlow environment, managed by Pixi (https://pixi.sh).
+#   pixi install            # n-1 stack (environment "default")
+#   pixi run gui            # launch the GUI
+#
+# Version rule (as in FoamCAD PLAN-017): n-1. Each package takes the latest patch
+# of the newest series that is not the newest one and is at least 90 days old.
+# A newer version is used only where a reason is written next to it. Each reason
+# was measured in pixi: one environment per package bump, same tests
+# (_logs/deps/bisect_*.log). Benchmarks of this set against all-latest showed no
+# speed reason to go newer (_logs/deps/bench_*.json).
+#
+# requirements.txt / requirements-dev.txt are generated from pixi.lock
+# (pixi run gen-requirements) for pip users and CI until CI moves to Pixi.
+[workspace]
+name = "foamflow"
+channels = ["conda-forge"]
+# PySide6 >= 6.11 Linux wheels need glibc 2.34 (Ubuntu 22.04+, CI ubuntu-latest).
+platforms = ["win-64", { name = "linux-64-glibc234", platform = "linux-64", glibc = "2.34" }]
+
+[dependencies]
+bidict = "0.23.*"
+filelock = "3.*"
+h5py = "3.15.*"
+matplotlib-base = "3.10.*"
+numpy = "2.4.*"
+psutil = "7.1.*"
+pytables = "3.10.*"
+python-dateutil = "2.9.*"
+qasync = "0.27.*"
+scipy = "1.17.*"
+thermo = "0.5.*"
+# Exceptions (newer than n-1), with the reason:
+openpyxl = "3.1.*"     # 3.0 has no Python 3.14 build; pandas 3.x needs >= 3.1.5
+pyyaml = "6.0.*"       # 5.4 has no Python 3.14 build (last release 2021)
+xmlschema = "4.3.*"    # 4.2 raises "no schema declaration" on CoreDB paths: 50 test failures
+pandas = "3.1.*"       # 3.0 gives wrong moving-average values in Time plots
+pyqtgraph = "0.14.*"   # 0.13 log axis mishandles a float32 denormal minimum
+# OpenBLAS, not MKL. With MKL (-> tbb/hwloc) the test run died with Windows
+# error 0xc06d007f (delay-load procedure not found) in a plotting worker thread.
+libblas = { version = "*", build = "*openblas" }
+# The local API (foamflow/local_api; off by default, imported only when switched
+# on). The versions measured on Python 3.14 / Windows (stack trial, 2026-11-17);
+# the n-1 choice is the orchestrator's at merge time, after a re-measure.
+fastapi = "0.163.*"       # brings starlette 1.10, pydantic 2.14, opentelemetry-api
+uvicorn = "0.54.*"        # without [standard]: no uvloop/httptools/watchfiles
+websockets = "17.4.*"     # WebSocket protocol for uvicorn (websockets-sansio)
+cryptography = "50.0.*"   # Ed25519 for the client handshake
+# mp4 export (FF-H1434, owner decision 2026-11-30): ffmpeg is shipped as the LGPL conda-forge
+# build only. The build pin keeps the solver off the GPL variant (gpl_*, with libx264/x265);
+# a GPL build needs a new owner yes. Licence notice: NOTICE. n-1: the newest ffmpeg series is
+# 9.0 (first build 2026-08-10), so 8.1 (8.1.2, 2026-06-17); lgpl_* builds exist for win-64 and
+# linux-64 (conda-forge repodata, 2026-11-17). exporters.py points imageio-ffmpeg at this
+# binary and picks an encoder it has (mpeg4; libx264 is not in an LGPL build).
+ffmpeg = { version = "8.1.*", build = "lgpl_*" }
+# imageio + imageio-ffmpeg drive that binary (exporters.VideoRecorder). The series were not
+# measured offline; the n-1 choice is the orchestrator's at lock time, after a re-measure.
+imageio = "2.37.*"
+imageio-ffmpeg = "0.6.*"
+
+# From PyPI: lxml wheels bundle libxml2. PySide6-QtAds is PyPI-only and pins one
+# exact PySide6 version. On Windows, PyPI Qt needs the System32 ICU loaded first:
+# foamflow-envhooks (local, tools/deps/envhooks) installs a .pth that does it at
+# every interpreter start of the env; foamflow/_win_icu.py covers pip installs.
+[pypi-dependencies]
+lxml = "==6.0.4"
+posthog = "==7.38.6"
+PySide6-Essentials = "==6.11.1"   # exact version QtAds 5.0.0.2 requires
+PySide6-QtAds = "==5.0.0.2"
+vtk = "==9.6.2"
+python-docx = "==1.1.2"   # Word export of the Results case report (case_report.py); owner yes 2026-11-21; n-1 (latest 1.2.0); needs lxml (above)
+foamflow-envhooks = { path = "tools/deps/envhooks", editable = false }  # not in requirements*.txt
+
+[feature.n1.dependencies]
+python = "3.14.*"
+
+[feature.test.dependencies]
+pytest = "9.1.*"
+pytest-cov = "7.0.*"
+pytest-timeout = "2.4.*"
+pytest-xdist = "3.7.*"    # tests/conftest.py defines an xdist hook
+pytest-asyncio = "1.3.*"
+jsonschema = "4.25.*"  # validation tooling (tools/exhaustive_validation) + its tests; n-1 (latest 4.26)
+
+# Packaging (R11.7): the Windows build, tools/build/foamflow.spec (as FoamMesh: 6.21).
+# A separate environment, so the default (test) env and its lock entries stay as they are.
+[feature.package.dependencies]
+pyinstaller = "6.21.*"
+
+[tasks]
+gui = "python -m foamflow.main"
+# requirements.txt / requirements-dev.txt from pixi.lock (add --check to verify)
+gen-requirements = "python tools/deps/gen_requirements.py"
+
+[environments]
+default = { features = ["n1", "test"], solve-group = "n1" }
+package = { features = ["n1", "package"], solve-group = "n1" }

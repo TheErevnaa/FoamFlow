@@ -1,0 +1,118 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt": 933.473,
+  "molWeight": 26.981538,
+  "molWeight_origin": "nasa_glenn thermo.inp (same pure substance)"
+ },
+ "formula": "Al",
+ "id": "aluminium",
+ "missing": [
+  {
+   "property": "latent_heat_fusion",
+   "reason": "no verifiable primary source in this pass; NASA Glenn entry Al carries a value for comparison"
+  },
+  {
+   "property": "rho_liquid, mu_liquid",
+   "reason": "Assael et al. 2006 not accessible"
+  },
+  {
+   "property": "kappa_liquid",
+   "reason": "not in the Assael 2017 set"
+  },
+  {
+   "property": "rho_solid, kappa_solid, volume change on melting",
+   "reason": "no primary measurement could be read and verified from its source in this pass (compilations and databases excluded by the licence rule)"
+  }
+ ],
+ "models": {},
+ "name": "Aluminium (pure)",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "reference",
+   "note": "ITS-90 defining fixed point (freezing/melting plateau); exact by definition of the scale, realisation uncertainty far below any CFD need",
+   "origin": "literature",
+   "source": ["Preston-Thomas-ITS90-1990"],
+   "unit": "K",
+   "value": 933.473
+  },
+  "T_solidus": null,
+  "cautions": ["Only the melting temperature is stored: no heat of fusion, density, viscosity or conductivity for pure aluminium could be read from a licence-compatible primary source in this pass (Assael et al. 2006, JPCRD 35, 285 not accessible).", "Pure aluminium only; alloys (6061, 1100 ...) have a melting RANGE and must not use this value."],
+  "cross_checks": [
+   {
+    "dev_rel": 0.0001468,
+    "diff_abs": 0.137,
+    "entry": "condensed/nasa_glenn/Al.json",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "thermo.inp transition temperature (see that entry's source)",
+    "unit": "K",
+    "value": 933.61
+   },
+   {
+    "by": "phase_resolve",
+    "dev_rel": -0.000346,
+    "diff_abs": -0.323,
+    "item_label": "aluminium",
+    "n_statements": 2,
+    "origin": "wikidata",
+    "property": "T_melt",
+    "qid": "Q663",
+    "reference": "ALUMINUM POWDER",
+    "source": "Wikidata",
+    "unit": "K",
+    "value": 933.15
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": null,
+  "liquid": {
+   "T_range": [933.61, 6000.0],
+   "model_ref": "condensed/nasa_glenn/Al.json#liquid.hPolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "nasa_glenn:Al"
+  },
+  "solid": {
+   "T_range": [300.0, 933.61],
+   "model_ref": "condensed/nasa_glenn/Al.json#solid.ePolynomial",
+   "note": "cp / enthalpy of this phase is carried by the NASA Glenn entry, not duplicated here",
+   "origin": "nasa_glenn"
+  },
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {},
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: Preston-Thomas-ITS90-1990"],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["Only the melting temperature is stored: no heat of fusion, density, viscosity or conductivity for pure aluminium could be read from a licence-compatible primary source in this pass (Assael et al. 2006, JPCRD 35, 285 not accessible).", "Pure aluminium only; alloys (6061, 1100 ...) have a melting RANGE and must not use this value."],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["Preston-Thomas-ITS90-1990"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "metal"
+}

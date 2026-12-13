@@ -1,0 +1,167 @@
+{
+ "aliases": [
+  "C5H12,i-pentane"
+ ],
+ "category": "species/gas",
+ "constants": {
+  "elements": {
+   "C": 5,
+   "H": 12
+  },
+  "hf298": -2130320.15,
+  "hf298_J_per_kmol": -153700000.0,
+  "hf298_nasa9_check_J_per_kmol": -153700000.0,
+  "hf298_unit": "J/kg",
+  "molWeight": 72.14878,
+  "phase": "gas"
+ },
+ "formula": "C5H12",
+ "id": "C5H12_i_pentane",
+ "id_transform": [
+  "name 'C5H12,i-pentane' -> id 'C5H12_i_pentane' (OpenFOAM/filesystem-safe)"
+ ],
+ "models": {
+  "gas.janaf": {
+   "T_at_max_cp_err": 1289.44472,
+   "T_range": [
+    300.0,
+    6000.0
+   ],
+   "Tcommon": 1000.0,
+   "Thigh": 6000.0,
+   "Tlow": 300.0,
+   "cp_jump_at_Tcommon_rel": 8.0853369e-14,
+   "highCpCoeffs": [
+    10.0131143,
+    0.0350931012,
+    -1.25614698e-05,
+    2.02555786e-09,
+    -1.21182113e-13,
+    -24187.3876,
+    -28.4495228
+   ],
+   "lowCpCoeffs": [
+    -0.139149554,
+    0.0519006539,
+    -6.89657032e-06,
+    -2.22401522e-08,
+    1.18243396e-11,
+    -20649.8768,
+    27.1420185
+   ],
+   "max_abs_err_h_J_per_kg": 14885.4602,
+   "max_abs_err_s_J_per_kg_K": 7.08762141,
+   "max_rel_err_cp": 0.0046749786,
+   "meets_tolerance": true,
+   "nasa9_h_gap_at_Tcommon_K": -0.000115945244,
+   "origin": "nasa9-refit",
+   "p": null,
+   "precompiled": true,
+   "rms_rel_err_cp": 0.00309063208,
+   "single_range_duplicated": false
+  }
+ },
+ "name": "C5H12,i-pentane",
+ "nasa9": {
+  "T_range_full": [
+   300.0,
+   6000.0
+  ],
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2",
+  "ranges": [
+   {
+    "H298_minus_H0_J_per_mol": 22008.0,
+    "T_range": [
+     300.0,
+     1000.0
+    ],
+    "a": [
+     -423190.339,
+     6497.1891,
+     -36.8112697,
+     0.153242473,
+     -0.000154879071,
+     8.74989712e-08,
+     -2.07054771e-11
+    ],
+    "b": [
+     -51554.1659,
+     230.951822
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 22008.0,
+    "T_range": [
+     1000.0,
+     6000.0
+    ],
+    "a": [
+     11568885.9,
+     -45562.4687,
+     74.9544363,
+     -0.00784541558,
+     1.44439331e-06,
+     -1.46437021e-10,
+     6.230285e-15
+    ],
+    "b": [
+     254492.714,
+     -480.198578
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   }
+  ]
+ },
+ "quality": {
+  "by_property": {
+   "thermo": {
+    "basis": "N",
+    "evidence": [
+     "NASA Glenn thermo.inp NASA-9 fits (McBride-NASA-TP-2002-211556); reference thermochemical data"
+    ],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "data": "McBride-NASA-TP-2002-211556",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_code": "n10/85",
+  "species": "2-Methylbutane. TRC(10/85) tuvw1350."
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021' (nasa/cea file last modified 2026-06-22)",
+  "file_line": 3626,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_glenn.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

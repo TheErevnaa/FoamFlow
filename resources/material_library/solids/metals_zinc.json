@@ -1,0 +1,234 @@
+{
+ "category": "solid",
+ "constants": {
+  "E": null,
+  "Tmelt": null,
+  "alphav": null,
+  "cp": 380.0,
+  "emissivity": null,
+  "kappa": 110.0,
+  "kappa_Tref": null,
+  "nu": null,
+  "rho": 7200.0
+ },
+ "functions": {},
+ "id": "metals_zinc",
+ "models": {
+  "constIsoSolid": {
+   "T_range": null,
+   "T_used": null,
+   "kappa": 110.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eConst": {
+   "Cv": 380.0,
+   "T_range": null,
+   "T_used": null,
+   "hf": 0.0,
+   "max_rel_err": 0.0,
+   "meets_tolerance": true,
+   "origin": "ht",
+   "precompiled": true,
+   "rms_rel_err": 0.0
+  },
+  "eIcoTabulated": null,
+  "ePolynomial": null,
+  "exponentialSolid": null,
+  "polynomialSolid": null,
+  "solidDisplacement": null,
+  "tabulatedSolid": null
+ },
+ "name": "Metals, zinc",
+ "notes": [
+  "single design value; reference temperature not specified by the handbook"
+ ],
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "reference",
+   "note": "ITS-90 defining fixed point (freezing/melting plateau); exact by definition of the scale, realisation uncertainty far below any CFD need. The NBS SRM 2221 DSC onset (692.59 +/- 0.31 K at 2.5 K/min) is a heating-rate-dependent instrument value and is not used.",
+   "origin": "literature",
+   "source": [
+    "Preston-Thomas-ITS90-1990"
+   ],
+   "unit": "K",
+   "value": 692.677
+  },
+  "T_solidus": null,
+  "cautions": [
+   "generic handbook entry: phase-change data are for pure zinc, the handbook grade is not stated",
+   "Liquid correlations: density valid 692-910 K only, viscosity 695-1100 K; do not extrapolate.",
+   "Zinc vaporises noticeably above ~1000 K in open systems (not a melting concern).",
+   "[phase_resolve] latent heat taken from the ARCHIVED 1985 NBS certificate of SRM 2221 (tsapps.nist.gov/srmext/certificates/archives/); the current certificate (2221a) was not read - re-verify the value.",
+   "Density is not in thermo.inp: rho is absent from this entry (not estimated).",
+   "Melting at p_ref = 101325 Pa is assumed: thermo.inp is a 1-bar standard-state dataset."
+  ],
+  "cross_checks": [
+   {
+    "by": "phase_resolve",
+    "dev_rel": 7.7e-05,
+    "diff_abs": 0.053,
+    "entry": "condensed/nasa_glenn/Zn.json",
+    "grade": "good",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "value of the non-stored source",
+    "source": [
+     "McBride-NASA-TP-2002-211556",
+     "Cox-1989"
+    ],
+    "unit": "K",
+    "value": 692.73
+   },
+   {
+    "by": "phase_resolve",
+    "dev_rel": 0.004118,
+    "diff_abs": 457.865,
+    "entry": "condensed/nasa_glenn/Zn.json",
+    "grade": "good",
+    "origin": "nasa_glenn",
+    "property": "latent_heat_fusion",
+    "reference": "value of the non-stored source",
+    "source": [
+     "McBride-NASA-TP-2002-211556",
+     "Cox-1989"
+    ],
+    "unit": "J/kg",
+    "value": 111637.865
+   },
+   {
+    "by": "phase_resolve",
+    "dev_rel": -0.000761,
+    "diff_abs": -0.527,
+    "item_label": "zinc",
+    "n_statements": 1,
+    "origin": "wikidata",
+    "property": "T_melt",
+    "qid": "Q758",
+    "reference": "ZINC POWDER (pyrophoric)",
+    "source": "Wikidata",
+    "unit": "K",
+    "value": 692.15
+   }
+  ],
+  "entry_ref": {
+   "curated": "condensed/curated/zinc.json",
+   "nasa_glenn": "condensed/nasa_glenn/Zn.json"
+  },
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "reference",
+   "method": "as published (certified value, DSC)",
+   "molar": 7270.06,
+   "molar_unit": "J/mol",
+   "note": "NBS SRM 2221 (1985): 111.18 +/- 0.44 J/g, uncertainty 3 x standard error of 21 DSC specimens; the 2221a re-certification (J/mol basis) was not read",
+   "origin": "literature",
+   "source": [
+    "NBS-SRM-2221"
+   ],
+   "uncertainty": {
+    "unit": "J/kg",
+    "value": 440.0
+   },
+   "unit": "J/kg",
+   "value": 111180.0
+  },
+  "liquid": {
+   "T_range": [
+    692.73,
+    6000.0
+   ],
+   "model_ref": "condensed/nasa_glenn/Zn.json#liquid.hPolynomial",
+   "phase_label": "L"
+  },
+  "match": {
+   "reason": "handbook entry named 'Metals, zinc' (the element)",
+   "substance": "Zn"
+  },
+  "molWeight": 65.39,
+  "molWeight_unit": "g/mol",
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": {
+   "T_range": [
+    300.0,
+    692.73
+   ],
+   "model_ref": "condensed/nasa_glenn/Zn.json#solid.ePolynomial",
+   "phase_label": "cr",
+   "phases": [
+    {
+     "T_range": [
+      300.0,
+      692.73
+     ],
+     "model_ref": "solid.ePolynomial",
+     "phase_label": "cr"
+    }
+   ]
+  },
+  "solid_transitions": [],
+  "value_entries": {
+   "T_melt": "condensed/curated/zinc.json",
+   "latent_heat_fusion": "condensed/curated/zinc.json"
+  },
+  "version": 1
+ },
+ "quality": {
+  "by_property": {
+   "cp": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "kappa": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   },
+   "rho": {
+    "basis": "N",
+    "evidence": [
+     "ht handbook value (MIT): typical value, not grade-specific"
+    ],
+    "grade": "generic",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [
+   "generic handbook value: typical, not grade-specific"
+  ],
+  "overall": "generic",
+  "version": 1
+ },
+ "references": {
+  "data": "DIN-EN-12524-2000",
+  "handbook": "DIN EN 12524:2000",
+  "software": "Bell-ht"
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generator": "tools/material_library/extract_solids_ht.py",
+  "ht_group": "DIN",
+  "ht_key": "Metals, zinc",
+  "licence": "MIT",
+  "retrieved": "2026-11-06",
+  "tool": "ht",
+  "url": "https://github.com/CalebBell/ht",
+  "version": "1.2.0"
+ },
+ "subcategory": "metal"
+}

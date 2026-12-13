@@ -1,0 +1,179 @@
+{
+ "category": "condensed/curated",
+ "constants": {
+  "Tmelt_101325": 273.152519,
+  "Ttriple": 273.16,
+  "molWeight": 18.015268,
+  "molWeight_origin": "library fluid Water constants (CoolProp/IAPWS)",
+  "ptriple": 611.657
+ },
+ "formula": "H2O",
+ "id": "water_ice",
+ "missing": [
+  {
+   "property": "kappa_ice",
+   "reason": "primary papers behind paywalls; not transcribed from a secondary source"
+  },
+  {
+   "property": "latent_heat_fusion at 101325 Pa",
+   "reason": "needs liquid entropy at p0 from IAPWS-95, which this pass did not read"
+  }
+ ],
+ "models": {},
+ "name": "Water / ice Ih (melting of ice)",
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "reference",
+   "note": "melting temperature of ice Ih at p0 = 101325 Pa from the release (Table 6 heading); triple point 273.16 K (ITS-90 defining point, Preston-Thomas-ITS90-1990). NOT 273.15 K exactly.",
+   "origin": "literature",
+   "source": ["IAPWS-R10-06-2009"],
+   "unit": "K",
+   "value": 273.152519
+  },
+  "T_solidus": null,
+  "cautions": ["Heat of fusion given at the triple point; at 101325 Pa it is slightly different (not stored).", "Ice thermal conductivity (Slack 1980 etc.) could not be read from a verified source and is not stored.", "Liquid water is NOT duplicated: use fluids/Water."],
+  "cross_checks": [
+   {
+    "dev_rel": 0.0004735,
+    "diff_abs": 157.9,
+    "entry": "condensed/nasa_glenn/H2O.json",
+    "origin": "nasa_glenn",
+    "property": "latent_heat_fusion",
+    "reference": "thermo.inp",
+    "unit": "J/kg",
+    "value": 333602.766
+   },
+   {
+    "dev_rel": -9.222e-06,
+    "diff_abs": -0.002519,
+    "entry": "condensed/nasa_glenn/H2O.json",
+    "origin": "nasa_glenn",
+    "property": "T_melt",
+    "reference": "thermo.inp",
+    "unit": "K",
+    "value": 273.15
+   },
+   {
+    "by": "phase_resolve",
+    "dev_rel": -5e-06,
+    "diff_abs": -0.00126,
+    "item_label": "water",
+    "n_statements": 4,
+    "origin": "wikidata",
+    "property": "T_melt",
+    "qid": "Q283",
+    "reference": "Reproducibility of the Temperature of the Ice Point in Routine Measurements; Revised Release on the Equation of State 2006 for H2O Ice Ih",
+    "source": "Wikidata",
+    "unit": "K",
+    "value": 273.151259
+   }
+  ],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "T": 273.16,
+   "grade": "reference",
+   "method": "T_t * (s_liquid - s_ice) at the triple point with s_liquid = 0 (IAPWS-95 convention) and s_ice = 1220.69433940 J/kg/K (release Table 6); melting is an equilibrium so dh = T ds",
+   "molar": 6007.099,
+   "molar_unit": "J/mol",
+   "note": "enthalpy of melting at the TRIPLE POINT (611.657 Pa); the value at 101325 Pa / 273.15 K is about 0.04 % different and was not read from a verified source - the cross-check below shows the NASA value",
+   "origin": "literature",
+   "p": 611.657,
+   "source": ["IAPWS-R10-06-2009"],
+   "unit": "J/kg",
+   "value": 333444.866
+  },
+  "liquid": {
+   "model_ref": "fluids/Water",
+   "note": "liquid water properties are in the fluid library, not duplicated"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "curated",
+   "latent_heat_fusion": "curated"
+  },
+  "solid": {
+   "model_ref": "condensed/nasa_glenn/H2O.json#solid",
+   "note": "ice cp/enthalpy: NASA Glenn entry if present; liquid water: library fluid Water (CoolProp/IAPWS-95)"
+  },
+  "solid_transitions": [],
+  "version": 1
+ },
+ "properties": {
+  "cp_ice": {
+   "points": [
+    {
+     "T": 273.16,
+     "note": "Table 6 check value",
+     "p": 611.657,
+     "source": "IAPWS-R10-06-2009",
+     "unit": "J/kg/K",
+     "value": 2096.78432
+    },
+    {
+     "T": 273.152519,
+     "note": "Table 6 check value",
+     "p": 101325.0,
+     "source": "IAPWS-R10-06-2009",
+     "unit": "J/kg/K",
+     "value": 2096.71391
+    }
+   ],
+   "uncertainty": "see release Table 5 (not extracted)"
+  },
+  "rho_ice": {
+   "points": [
+    {
+     "T": 273.16,
+     "note": "Table 6 numerical check value of the Gibbs-energy formulation (triple point)",
+     "p": 611.657,
+     "source": "IAPWS-R10-06-2009",
+     "unit": "kg/m3",
+     "value": 916.709492
+    },
+    {
+     "T": 273.152519,
+     "note": "Table 6, normal-pressure melting point",
+     "p": 101325.0,
+     "source": "IAPWS-R10-06-2009",
+     "unit": "kg/m3",
+     "value": 916.721463
+    }
+   ],
+   "uncertainty": "formulation uncertainty by region is in the release (Table 5, not extracted); about 0.1 % near the melting point is NOT claimed here"
+  }
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: IAPWS-R10-06-2009"],
+    "grade": "reference",
+    "stated_uncertainty": null
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["fixed point / certified reference material / IAPWS release: IAPWS-R10-06-2009"],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["Heat of fusion given at the triple point; at 101325 Pa it is slightly different (not stored).", "Ice thermal conductivity (Slack 1980 etc.) could not be read from a verified source and is not stored.", "Liquid water is NOT duplicated: use fluids/Water."],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "bib": "condensed/_references_curated.bib",
+  "data": ["IAPWS-R10-06-2009", "Preston-Thomas-ITS90-1990"]
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/curate_pcm.py",
+  "grade_scale": "reference = fixed point / certified reference value; good = peer-reviewed measurement or evaluation with stated uncertainty; estimated; low",
+  "licence": "numerical facts transcribed from the cited primary literature / certificates; no database content reproduced",
+  "retrieved": "2026-11-06",
+  "tool": "curated-literature"
+ },
+ "subcategory": "other"
+}

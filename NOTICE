@@ -1,0 +1,20 @@
+FoamFlow
+Copyright (c) 2025-2026 Erevnaa
+
+Portions of this software are derived from BARAM,
+originally developed by NEXTFOAM Inc., licensed under GPL-3.0.
+See https://github.com/nextfoam/baram
+
+OpenFOAM® is a registered trademark of OpenCFD Ltd.
+
+FFmpeg
+------
+MP4 export uses FFmpeg (https://ffmpeg.org), installed from conda-forge as a separate
+program (the "ffmpeg" package, LGPL build, pinned in pixi.toml with build "lgpl_*").
+FFmpeg is licensed under the GNU Lesser General Public License version 2.1 or later
+(LGPL-2.1-or-later). FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg
+project. FoamFlow does not modify FFmpeg and runs it as an external executable through
+imageio-ffmpeg (BSD-2-Clause). The FFmpeg source for the shipped build is available from
+the conda-forge ffmpeg-feedstock (https://github.com/conda-forge/ffmpeg-feedstock) and
+https://ffmpeg.org/download.html. The LGPL build does not include the GPL encoders
+libx264 and libx265; H.264 support in it comes from Cisco's OpenH264 (BSD-2-Clause).

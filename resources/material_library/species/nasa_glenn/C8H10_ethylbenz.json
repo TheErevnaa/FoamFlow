@@ -1,0 +1,167 @@
+{
+ "aliases": [
+  "C8H10,ethylbenz"
+ ],
+ "category": "species/gas",
+ "constants": {
+  "elements": {
+   "C": 8,
+   "H": 10
+  },
+  "hf298": 281825.46,
+  "hf298_J_per_kmol": 29920000.0,
+  "hf298_nasa9_check_J_per_kmol": 29920000.5,
+  "hf298_unit": "J/kg",
+  "molWeight": 106.165,
+  "phase": "gas"
+ },
+ "formula": "C8H10",
+ "id": "C8H10_ethylbenz",
+ "id_transform": [
+  "name 'C8H10,ethylbenz' -> id 'C8H10_ethylbenz' (OpenFOAM/filesystem-safe)"
+ ],
+ "models": {
+  "gas.janaf": {
+   "T_at_max_cp_err": 1269.48474,
+   "T_range": [
+    300.0,
+    6000.0
+   ],
+   "Tcommon": 1000.0,
+   "Thigh": 6000.0,
+   "Tlow": 300.0,
+   "cp_jump_at_Tcommon_rel": 2.23568944e-14,
+   "highCpCoeffs": [
+    14.7676886,
+    0.0335919123,
+    -1.24024928e-05,
+    1.97991861e-09,
+    -1.16664053e-13,
+    -4070.5742,
+    -54.52859
+   ],
+   "lowCpCoeffs": [
+    -2.42034645,
+    0.0618722282,
+    5.6324004e-06,
+    -5.4521245e-08,
+    2.72573255e-11,
+    1616.16485,
+    38.8946114
+   ],
+   "max_abs_err_h_J_per_kg": 8841.76067,
+   "max_abs_err_s_J_per_kg_K": 4.52196082,
+   "max_rel_err_cp": 0.00432618827,
+   "meets_tolerance": true,
+   "nasa9_h_gap_at_Tcommon_K": -8.12061626e-05,
+   "origin": "nasa9-refit",
+   "p": null,
+   "precompiled": true,
+   "rms_rel_err_cp": 0.0028617771,
+   "single_range_duplicated": false
+  }
+ },
+ "name": "C8H10,ethylbenz",
+ "nasa9": {
+  "T_range_full": [
+   300.0,
+   6000.0
+  ],
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2",
+  "ranges": [
+   {
+    "H298_minus_H0_J_per_mol": 22280.0,
+    "T_range": [
+     300.0,
+     1000.0
+    ],
+    "a": [
+     -469494.0,
+     9307.16836,
+     -65.2176947,
+     0.261208024,
+     -0.000318175348,
+     2.05135547e-07,
+     -5.40181735e-11
+    ],
+    "b": [
+     -40738.7021,
+     378.090436
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   {
+    "H298_minus_H0_J_per_mol": 22280.0,
+    "T_range": [
+     1000.0,
+     6000.0
+    ],
+    "a": [
+     5551564.1,
+     -28313.806,
+     60.6124072,
+     0.00104211286,
+     -1.32742672e-06,
+     2.16603174e-10,
+     -1.14254551e-14
+    ],
+    "b": [
+     164224.106,
+     -369.176982
+    ],
+    "exponents": [
+     -2.0,
+     -1.0,
+     0.0,
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   }
+  ]
+ },
+ "quality": {
+  "by_property": {
+   "thermo": {
+    "basis": "N",
+    "evidence": [
+     "NASA Glenn thermo.inp NASA-9 fits (McBride-NASA-TP-2002-211556); reference thermochemical data"
+    ],
+    "grade": "reference",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": [],
+  "overall": "reference",
+  "version": 1
+ },
+ "references": {
+  "data": "McBride-NASA-TP-2002-211556",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_code": "n10/86",
+  "species": "Ethylbenzene. TRC(10/86) tuvw3200."
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021' (nasa/cea file last modified 2026-06-22)",
+  "file_line": 3802,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_glenn.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}

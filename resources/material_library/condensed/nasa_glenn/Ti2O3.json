@@ -1,0 +1,337 @@
+{
+ "aliases": [],
+ "category": "condensed/pure",
+ "constants": {
+  "elements": {
+   "O": 3,
+   "Ti": 2
+  },
+  "molWeight": 143.7322,
+  "rho": null,
+  "rho_note": "not in thermo.inp; deliberately absent (no estimate)"
+ },
+ "formula": "Ti2O3",
+ "id": "Ti2O3",
+ "models": {
+  "liquid.hIcoTabulated": {
+   "Cp": {
+    "key": "liquid.hIcoTabulated.Cp",
+    "n": 33,
+    "npz": "Ti2O3.models.npz"
+   },
+   "T_range": [2110.0, 6000.0],
+   "category": "thermo",
+   "h_max_abs_err": 0.294903611,
+   "hf": -10185080.9,
+   "max_rel_err": 1.28167755e-07,
+   "meets_tolerance": true,
+   "n_nodes": 33,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "L",
+   "precompiled": true,
+   "ramp_K": null,
+   "rms_rel_err": 1.28167755e-07,
+   "sf": 450.166493,
+   "uniform_nodes": false,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "liquid.hPolynomial": {
+   "CpCoeffs": [1182.75515, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "T_range": [2110.0, 6000.0],
+   "T_range_nasa9": [2110.0, 6000.0],
+   "category": "thermo",
+   "h_max_abs_err": 0.00309525337,
+   "hf": -10185081.5,
+   "max_rel_err": 1.34522581e-09,
+   "meets_tolerance": true,
+   "order": 0,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "L",
+   "precompiled": false,
+   "range_limited": false,
+   "rms_rel_err": 1.34522581e-09,
+   "sf": 450.16833,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_I.eIcoTabulated": {
+   "Cp": {
+    "key": "solid_I.eIcoTabulated.Cp",
+    "n": 35,
+    "npz": "Ti2O3.models.npz"
+   },
+   "T_range": [300.0, 464.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); table holds Cv(=Cp) for eIcoTabulated; rho absent",
+   "h_max_abs_err": 4.68121762,
+   "hf": -10575226.4,
+   "max_rel_err": 0.000168308551,
+   "meets_tolerance": true,
+   "n_nodes": 35,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "I",
+   "precompiled": true,
+   "ramp_K": 0.001,
+   "rms_rel_err": 6.80673947e-05,
+   "sf": 537.724399,
+   "uniform_nodes": false,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_I.ePolynomial": {
+   "CvCoeffs": [101101.473, -1360.54026, 7.29663193, -0.0193741787, 2.54746855e-05, -1.32536633e-08, 0.0, 0.0],
+   "T_range": [300.0, 464.0],
+   "T_range_nasa9": [300.0, 464.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); e = h, the p/rho term (~1e2 J/kg at 1 bar) is neglected, rho is absent",
+   "h_max_abs_err": 26.2731752,
+   "hf": -10575227.6,
+   "max_rel_err": 0.00467704597,
+   "meets_tolerance": true,
+   "order": 5,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "I",
+   "precompiled": false,
+   "range_limited": false,
+   "rms_rel_err": 0.0015673764,
+   "sf": 537.718635,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_Ip.eIcoTabulated": {
+   "Cp": {
+    "key": "solid_Ip.eIcoTabulated.Cp",
+    "n": 50,
+    "npz": "Ti2O3.models.npz"
+   },
+   "T_range": [464.0, 2110.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); table holds Cv(=Cp) for eIcoTabulated; rho absent",
+   "h_max_abs_err": 49.1938997,
+   "hf": -10617634.8,
+   "max_rel_err": 0.000297976807,
+   "meets_tolerance": true,
+   "n_nodes": 50,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "I'",
+   "precompiled": true,
+   "ramp_K": 0.001,
+   "rms_rel_err": 6.9542853e-05,
+   "sf": 418.818951,
+   "uniform_nodes": false,
+   "unit_note": "J/kg, J/kg/K"
+  },
+  "solid_Ip.ePolynomial": {
+   "CvCoeffs": [1190.40848, -1.14456094, 0.00191291556, -1.46389457e-06, 6.36680311e-10, -1.47603665e-13, 1.41664185e-17, 0.0],
+   "T_range": [537.0875, 2110.0],
+   "T_range_nasa9": [464.0, 2110.0],
+   "category": "thermo",
+   "cv_note": "Cv := Cp (condensed phase); e = h, the p/rho term (~1e2 J/kg at 1 bar) is neglected, rho is absent",
+   "h_max_abs_err": 39.9749172,
+   "hf": -10595117.2,
+   "max_rel_err": 0.00485092567,
+   "meets_tolerance": true,
+   "order": 6,
+   "origin": "nasa9-refit",
+   "p": null,
+   "phase_label": "I'",
+   "precompiled": false,
+   "range_limited": true,
+   "range_note": "T_range shortened from the NASA-9 range to the largest sub-range (melting side kept) where an order<=7 polynomial reproduces Cp within 0.5 %; the tabulated model covers the full range",
+   "rms_rel_err": 0.000446272487,
+   "sf": 475.893402,
+   "unit_note": "J/kg, J/kg/K"
+  }
+ },
+ "name": "Ti2O3",
+ "nasa9": {
+  "form": "Cp/R=sum a_i T^e_i; H/RT=sum a_i T^e_i/(e_i+1) [a_i ln(T)/T for e=-1] + b1/T; S/R=sum a_i T^e_i/e_i [a_i ln T for e=0] + b2; R=8.314510 J/mol/K (value used for the fit)",
+  "phase_order": ["I", "I'", "L"],
+  "phases": {
+   "I": {
+    "T_range_full": [300.0, 464.0],
+    "file_line": 15022,
+    "header": "Ti2O3(I) Hexagonal. Gurvich,1982 pt1 p109 pt2 p108.",
+    "hf_ref_J_per_mol": -1520000.0,
+    "ranges": [
+     {
+      "H298_minus_H0_J_per_mol": 14090.0,
+      "T_range": [300.0, 400.0],
+      "a": [-1771212.92, 23444.5943, -111.035834, 0.271435207, -0.000192115367, 0.0, 0.0],
+      "b": [-299593.279, 638.214681],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     },
+     {
+      "H298_minus_H0_J_per_mol": 14090.0,
+      "T_range": [400.0, 464.0],
+      "a": [0.0, 0.0, 56.9259042, -0.255854284, 0.000373481179, 0.0, 0.0],
+      "b": [-191765.387, -255.530493],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     }
+    ],
+    "ref_code": "tpis82"
+   },
+   "I'": {
+    "T_range_full": [464.0, 2110.0],
+    "file_line": 15030,
+    "header": "Ti2O3(I') Hexagonal. Gurvich,1982 pt1 p109 pt2 p108.",
+    "hf_ref_J_per_mol": -1520000.0,
+    "ranges": [
+     {
+      "H298_minus_H0_J_per_mol": 14090.0,
+      "T_range": [464.0, 580.0],
+      "a": [0.0, 0.0, 92.882082, -0.272821249, 0.000243039939, 0.0, 0.0],
+      "b": [-202279.016, -454.382863],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     },
+     {
+      "H298_minus_H0_J_per_mol": 14090.0,
+      "T_range": [580.0, 2110.0],
+      "a": [422875.191, 0.0, 12.819637, 0.0040131048, 0.0, 0.0, 0.0],
+      "b": [-185870.571, -63.9993523],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     }
+    ],
+    "ref_code": "tpis82"
+   },
+   "L": {
+    "T_range_full": [2110.0, 6000.0],
+    "file_line": 15038,
+    "header": "Ti2O3(L) Liquid. Gurvich,1982 pt1 p109 pt2 p108.",
+    "hf_ref_J_per_mol": -1520000.0,
+    "ranges": [
+     {
+      "H298_minus_H0_J_per_mol": 14090.0,
+      "T_range": [2110.0, 6000.0],
+      "a": [0.0, 0.0, 20.4461838, 0.0, 0.0, 0.0, 0.0],
+      "b": [-182164.634, -108.71209],
+      "exponents": [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+     }
+    ],
+    "ref_code": "tpis82"
+   }
+  }
+ },
+ "phaseChange": {
+  "T_liquidus": null,
+  "T_melt": {
+   "grade": "good",
+   "note": "temperature where the last solid NASA-9 range ends and the liquid range begins (I' -> L); T grid of thermo.inp has 1e-3 K resolution",
+   "origin": "nasa_glenn",
+   "source": ["McBride-NASA-TP-2002-211556", "Gurvich-1982"],
+   "unit": "K",
+   "value": 2110.0
+  },
+  "T_solidus": null,
+  "cautions": ["Density is not in thermo.inp: rho is absent from this entry (not estimated).", "Melting at p_ref = 101325 Pa is assumed: thermo.inp is a 1-bar standard-state dataset."],
+  "cross_checks": [],
+  "kind": "pure",
+  "latent_heat_fusion": {
+   "grade": "good",
+   "method": "H_L(Tm) - H_solid(Tm) from NASA-9",
+   "molar": 91999.9997,
+   "molar_unit": "J/mol",
+   "origin": "nasa_glenn",
+   "source": ["McBride-NASA-TP-2002-211556", "Gurvich-1982"],
+   "unit": "J/kg",
+   "value": 640079.256
+  },
+  "liquid": {
+   "T_range": [2110.0, 6000.0],
+   "model_ref": "liquid.hPolynomial",
+   "phase_label": "L"
+  },
+  "p_ref": 101325,
+  "precedence": {
+   "T_melt": "nasa_glenn",
+   "latent_heat_fusion": "nasa_glenn"
+  },
+  "solid": {
+   "T_range": [537.0875, 2110.0],
+   "model_ref": "solid_Ip.ePolynomial",
+   "phase_label": "I'",
+   "phases": [
+    {
+     "T_range": [300.0, 464.0],
+     "model_ref": "solid_I.ePolynomial",
+     "phase_label": "I"
+    },
+    {
+     "T_range": [537.0875, 2110.0],
+     "model_ref": "solid_Ip.ePolynomial",
+     "phase_label": "I'"
+    }
+   ]
+  },
+  "solid_transitions": [
+   {
+    "T": 464.0,
+    "dH": -0.000502252486,
+    "from": "I",
+    "grade": "good",
+    "origin": "nasa_glenn",
+    "source": ["McBride-NASA-TP-2002-211556", "Gurvich-1982"],
+    "to": "I'",
+    "unit": "J/mol"
+   }
+  ],
+  "version": 1
+ },
+ "quality": {
+  "by_property": {
+   "T_melt": {
+    "basis": "N",
+    "evidence": ["NASA Glenn thermo.inp (McBride/Gordon evaluated NASA-9 fits)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "latent_heat_fusion": {
+    "basis": "N",
+    "evidence": ["NASA Glenn thermo.inp (McBride/Gordon evaluated NASA-9 fits)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   },
+   "thermo_cp_h": {
+    "basis": "N",
+    "evidence": ["NASA Glenn NASA-9 evaluation; models meet 0.5 % Cp error after conversion (06)"],
+    "grade": "good",
+    "stated_uncertainty": null
+   }
+  },
+  "cautions": ["Density is not in thermo.inp: rho is absent from this entry (not estimated).", "Melting at p_ref = 101325 Pa is assumed: thermo.inp is a 1-bar standard-state dataset."],
+  "overall": "good",
+  "version": 1
+ },
+ "references": {
+  "compilations_cited": ["Gurvich,1982"],
+  "data": ["McBride-NASA-TP-2002-211556", "Gurvich-1982"],
+  "note": "Cited compilations without a verified bibliographic entry are kept only as the verbatim thermo.inp comment text.",
+  "program": "Gordon-McBride-NASA-RP-1311",
+  "ref_codes": {
+   "I": "tpis82",
+   "I'": "tpis82",
+   "L": "tpis82"
+  },
+  "species": {
+   "I": "Hexagonal. Gurvich,1982 pt1 p109 pt2 p108.",
+   "I'": "Hexagonal. Gurvich,1982 pt1 p109 pt2 p108.",
+   "L": "Liquid. Gurvich,1982 pt1 p109 pt2 p108."
+  }
+ },
+ "schema": "foamflow-material/1",
+ "source": {
+  "file_header": "thermo.inp default T-range line: 200.00   1000.00   6000.00  20000.   9/8/2021; last header note: 'Chris Snyder (NASA GRC), September 9, 2021'",
+  "file_line": 15022,
+  "file_sha256": "fa7746572952d74e249e818a82a35c113829742fb421a308e167185528884363",
+  "generated": "2026-11-06",
+  "generator": "tools/material_library/extract_nasa_condensed.py",
+  "licence": "Apache-2.0 (nasa/cea repository LICENSE.txt/NOTICE.txt; US Government work, NASA/TP-2002-211556)",
+  "raw_url": "https://raw.githubusercontent.com/nasa/cea/main/data/thermo.inp",
+  "repo_file_commit": "985fd33368b2334c4162a586c499e0ab41d12bd3",
+  "retrieved": "2026-11-06",
+  "tool": "NASA-Glenn-thermo.inp",
+  "url": "https://github.com/nasa/cea/blob/main/data/thermo.inp"
+ }
+}
