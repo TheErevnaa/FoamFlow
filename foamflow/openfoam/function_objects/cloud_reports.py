@@ -120,12 +120,12 @@ def cloudReportRefusal(key: str, options: dict | None, patches=(), fields=(), cl
     known = v13CloudNames() if clouds is None else list(clouds)
     cloud = str(options.get('cloud') or '').strip()
     if not known:
-        return ('This case has no OpenFOAM v13 Lagrangian cloud. Cloud reports act on those only: '
-                'add one in the Discrete Phase Model.')
+        return _noLagrangianCloudText(key)  # FF-1119e: a parcel cloud is named, with cloudInfo as its report
+        # (the text is at the end of this module, so no line the register cites moves)
     if not cloud:
         return 'Choose the cloud.'
-    if cloud not in known:
-        return f'"{cloud}" is not a v13 Lagrangian cloud of this case ({", ".join(known)}).'
+    if (massive := massiveCloudRefusal(key, cloud) if cloud in known else '') or cloud not in known:  # F5610 F5
+        return massive or f'"{cloud}" is not a v13 Lagrangian cloud of this case ({", ".join(known)}).'
     if key in FIELD_KEYS:
         if not _words(fields):
             return 'Enter the cloud fields (for example d or U).'
@@ -272,3 +272,74 @@ def _carrierRegion(cloudName: str):
     except Exception:  # noqa: BLE001 -- no project / no DPM model: keep the given region
         return None
     return None
+
+
+# -- R11.17 v2, FF-1119e (owner yes 2026-12-16), appended so that no cited line moves.
+def _noLagrangianCloudText(key: str) -> str:
+    """The refusal of a cloud* report on a case without a v13 Lagrangian cloud.
+
+    Every cloud* / Lagrangian* report looks the cloud up as a LagrangianMesh
+    (src/Lagrangian/cloud/cloudFunctionObject/cloudFunctionObject.C:66-71), which only a v13 Lagrangian cloud
+    has. A parcel cloud (cloudProperties) is a parcelCloud, read by cloudInfo
+    (src/Lagrangian/functionObjects/cloudInfo/cloudInfo.C:125), so the text names that report."""
+    from foamflow.openfoam.function_objects import module_offer
+    parcels = module_offer._parcelClouds()
+    if parcels:
+        names = ', '.join(f'"{n}"' for n in parcels)
+        return (f'This case has no OpenFOAM v13 Lagrangian cloud: {names} '
+                f'{"is a parcel cloud" if len(parcels) == 1 else "are parcel clouds"}. Parcel clouds report '
+                f'through cloudInfo (add a "Cloud information (cloudInfo)" monitor); {key} and the other cloud* '
+                f'monitors need a Lagrangian mesh, which only a v13 Lagrangian cloud has '
+                f'(OpenFOAM v13 cloudFunctionObject.C:66-71).')
+    return ('This case has no OpenFOAM v13 Lagrangian cloud. Cloud reports act on those only: '
+            'add one in the Discrete Phase Model.')
+
+
+# -- R11.19 r1119-g F5: reports that read the particle mass, appended so that no cited line moves.
+# cloudMass.C:83/121, cloudMassFlux.C:56-74 and cloudBoundaryCollisionForce.C:61 call
+# cloud<clouds::massive>() with no fallback, so v13 stops at start on a cloud that is not massive.
+# cloudKineticEnergy.C:86-88 and cloudGravitationalPotentialEnergy.C:97-99 fall back to the shaped
+# volume, so they run on every cloud and are not listed here.
+MASSIVE_ONLY_KEYS = ('cloudMass', 'cloudMassFlux', 'cloudBoundaryCollisionForce')
+# src/Lagrangian/cloud/clouds: particle.H:57 and parcel.H:70 derive from clouds::massive;
+# kinematicParticle.H:58-61 and kinematicParcel.H:66-70 do not.
+MASSIVE_CLOUD_TYPES = ('particleCloud', 'parcelCloud')
+
+
+def v13CloudTypes() -> dict:
+    """{name: cloud type} of the case's v13 Lagrangian clouds ({} when there is no DPM model)."""
+    try:
+        from foamflow.base.model.DPM_model import DPMModelManager, DPMParticleType
+        if DPMModelManager.particleType() == DPMParticleType.NONE:
+            return {}
+        clouds = DPMModelManager.properties().clouds or []
+    except Exception as exc:                                              # noqa: BLE001 -- no DPM model: no clouds
+        writer_fault('cloud_reports.v13CloudTypes', exc); return {}
+    return {c.name: str(getattr(c, 'cloud_type', '') or '') for c in clouds
+            if getattr(c, 'framework', '') == 'v13Lagrangian'}
+
+
+def massiveCloudNames() -> list[str]:
+    """Names of the case's v13 Lagrangian clouds that carry a particle mass (particleCloud, parcelCloud)."""
+    return [n for n, t in v13CloudTypes().items() if t in MASSIVE_CLOUD_TYPES]
+
+
+def massiveCloudRefusal(key: str, cloud: str, cloud_types: dict | None = None) -> str:
+    """Why mass report `key` cannot run on `cloud`, or '' (also when the cloud's type is unknown)."""
+    if key not in MASSIVE_ONLY_KEYS:
+        return ''
+    types = v13CloudTypes() if cloud_types is None else cloud_types
+    ctype = types.get(cloud, '')
+    if not ctype or ctype in MASSIVE_CLOUD_TYPES:
+        return ''
+    return (f'{key} reads the particle mass, and cloud "{cloud}" is a {ctype}, which has no mass in OpenFOAM v13 '
+            f'(only particle and parcel clouds are massive: particle.H:57, parcel.H:70; {key} stops v13 at start '
+            f'otherwise). Choose a particleCloud or parcelCloud, or use cloudVolume / cloudVolumeFlux / '
+            f'cloudKineticEnergy, which run on every cloud.')
+
+
+def massiveOnlyNotOfferedText(key: str) -> str:
+    """Why `key` is not offered when the case has v13 clouds but none is massive."""
+    return (f'it reads the particle mass, which only a massive v13 cloud (particleCloud or parcelCloud) has; '
+            f'this case\'s clouds are kinematic. Change a cloud to particleCloud or parcelCloud in the Discrete '
+            f'Phase Model, or use cloudVolume / cloudVolumeFlux instead of {key}.')

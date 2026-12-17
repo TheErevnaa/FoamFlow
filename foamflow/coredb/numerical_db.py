@@ -407,3 +407,101 @@ NumericalDB.multiphaseNumericsXPath = staticmethod(_multiphaseNumericsXPath)
 NumericalDB.multiphase = staticmethod(_multiphase)
 NumericalDB.alphaDdtConflict = _perRegion(NumericalDB.alphaDdtConflict)
 NumericalDB.alphaDdtSubCycleWarning = _perRegion(NumericalDB.alphaDdtSubCycleWarning)
+
+
+# FF-1117b (R11.15 t1, D-MP; appended so no cited line moves, FF-H712). "Use Momentum Predictor" is
+# stored only when the user states it; absent, it is the v13 default of the region's solver module.
+# Every module reads it through fluidSolutionControl, default true
+# (src/finiteVolume/cfdTools/general/solutionControl/solutionControl/fluidSolutionControl/
+# fluidSolutionControl.C:51), except multiphaseEuler, which reads it from the PIMPLE dict with default
+# false (applications/modules/multiphaseEuler/multiphaseEuler.C:53, :107). The template stored a
+# literal `true` for every case, so every multiphaseEuler case ran with the predictor on although no
+# v13 multiphaseEuler tutorial asks for it (26 leave it unset, wallBoilingIATE says no): bubbleColumn
+# and fluidisedBed diverged (test_24, test_25, test_192).
+USE_MOMENTUM_PREDICTOR_XPATH = NumericalDB.NUMERICAL_CONDITIONS_XPATH + '/useMomentumPredictor'
+
+
+def momentumPredictorDefault(rname=None) -> bool:
+    """The v13 default of momentumPredictor for the solver module of region *rname*."""
+    try:
+        from foamflow.openfoam.solver import findSolver
+        cmd = findSolver(rname)
+    except Exception:  # noqa: BLE001 - no solver resolves yet (new project): the fluidSolutionControl default
+        return True
+    if cmd is not None and (getattr(cmd, 'solver_module', None) == 'multiphaseEuler'
+                            or getattr(cmd, 'physics_family', None) == 'euler_euler'):
+        return False
+    return True
+
+
+def useMomentumPredictor(db=None, rname=None) -> bool:
+    """The stated Use Momentum Predictor, else the module's v13 default."""
+    from foamflow.coredb import coredb
+    db = db if db is not None else coredb.CoreDB()
+    if db.exists(USE_MOMENTUM_PREDICTOR_XPATH):
+        return db.getValue(USE_MOMENTUM_PREDICTOR_XPATH) == 'true'
+    return momentumPredictorDefault(rname)
+
+
+NumericalDB.momentumPredictorDefault = staticmethod(momentumPredictorDefault)
+NumericalDB.useMomentumPredictor = staticmethod(useMomentumPredictor)
+
+# FF-1119a (R11.17 v1, owner YES 2026-12-16 "relaxation option A"; appended so no cited line moves, FF-H712).
+# v13 relaxes a field or an equation only when fvSolution names it: solution.C:142-143 start the field and equation
+# defaults at 0, relaxField()/relaxEquation() (solution.C:247-268) are true only for a named entry or a `default`
+# one, and fvMatrix::relax() is skipped otherwise, i.e. factor 1, no relaxation. The template's 0.3/0.7/0.9 are
+# steady (SIMPLE) stabilisers; a transient (PIMPLE) case wrote them as well (fluidisedBed stops at step 62 with
+# them, runs to t 0.3 with the tutorial's `".*" 1`). A transient case therefore keeps its own factors in
+# numericalConditions/transientRelaxationFactors (optional, every leaf optional): a leaf is a factor the user set
+# and is written; an absent leaf is not set and writes nothing. The steady block is left as it is, so switching
+# the time mode never carries the steady defaults into a transient case or the reverse.
+TRANSIENT_RELAXATION_XPATH = NumericalDB.NUMERICAL_CONDITIONS_XPATH + '/transientRelaxationFactors'
+STEADY_RELAXATION_XPATH = NumericalDB.NUMERICAL_CONDITIONS_XPATH + '/underRelaxationFactors'
+NOT_SET_TEXT = 'not set (v13: no relaxation)'
+
+
+def transientRelaxationFactor(db, leaf) -> str:
+    """The factor a transient case states for *leaf* (``pressure``, ``momentumFinal``...), '' when not set."""
+    xpath = f'{TRANSIENT_RELAXATION_XPATH}/{leaf}'
+    try:
+        return (db.getValue(xpath) or '').strip() if db.exists(xpath) else ''
+    except (LookupError, ValueError, TypeError):
+        return ''
+
+
+def relaxationFactor(db, leaf, transient=None):
+    """The page factor *leaf* the writer uses: the steady block's value for a steady case, the stated transient
+    factor for a transient one, None when a transient case does not set it (nothing is written)."""
+    if transient is None:
+        from foamflow.coredb.general_db import GeneralDB
+        transient = GeneralDB.isTimeTransient()
+    if transient:
+        return transientRelaxationFactor(db, leaf) or None
+    return db.getValue(f'{STEADY_RELAXATION_XPATH}/{leaf}')
+
+
+NumericalDB.TRANSIENT_RELAXATION_XPATH = TRANSIENT_RELAXATION_XPATH
+NumericalDB.transientRelaxationFactor = staticmethod(transientRelaxationFactor)
+NumericalDB.relaxationFactor = staticmethod(relaxationFactor)
+
+
+def setTransientRelaxationFactors(values) -> None:
+    """State transient factors: *values* maps a leaf (``momentum``, ``pressureFinal``...) to its text; '' removes
+    the leaf (not set). Creates the optional block on demand. For plans, scripts and tests; the page and the API
+    go through numerics.page (conditions_rules)."""
+    from foamflow.coredb import coredb
+    from foamflow.coredb.unchanged_value_writer import UnchangedValueSkippingWriter
+    db = coredb.CoreDB()
+    writer = UnchangedValueSkippingWriter()
+    for leaf, text in values.items():
+        xpath = f'{TRANSIENT_RELAXATION_XPATH}/{leaf}'
+        text = '' if text is None else str(text).strip()
+        if text:
+            writer.appendOptional(xpath, text, leaf)
+        elif db.exists(xpath):
+            writer.removeElement(xpath)
+    if writer.write() != 0:
+        raise ValueError(writer.firstError().toMessage())
+
+
+NumericalDB.setTransientRelaxationFactors = staticmethod(setTransientRelaxationFactors)

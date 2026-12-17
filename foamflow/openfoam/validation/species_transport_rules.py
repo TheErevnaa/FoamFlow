@@ -128,3 +128,67 @@ def missing_binary_pairs(species_names, pairs) -> list:
             if f'{names[i]}-{names[j]}' not in pairs and f'{names[j]}-{names[i]}' not in pairs:
                 missing.append(f'{names[i]}-{names[j]}')
     return missing
+
+
+# -- R11.17 v2, FF-1119d (owner yes 2026-12-16), appended so that no cited line moves.
+# A single-component laminar region gets NO constant/thermophysicalTransport by default: v13 then selects
+# unityLewisFourier itself (src/ThermophysicalTransportModels/fluid/laminar/laminarThermophysicalTransportModel/
+# laminarThermophysicalTransportModel.C:105-116, "Selecting default laminar thermophysical transport model"),
+# as the stock tutorials without the file do. Fourier (q = -kappa grad T, Fourier.C:100-146) stays a choice
+# (Models > Turbulence, laminar, "Laminar Heat Transfer") and is then written, as blockedChannel and
+# CHT/heatExchanger (porous) ship it. Turbulent single-component regions keep eddyDiffusivity + the stored
+# Prt, the model every v13 RAS tutorial that ships the file names; mixture regions keep RX1-010.
+LAMINAR_MODEL_XPATH = '/models/turbulenceModels/thermal/laminarThermophysicalTransportModel'
+LAMINAR_DEFAULT = DEFAULT_MODE          # no file: v13 unityLewisFourier
+LAMINAR_FOURIER = 'Fourier'
+LAMINAR_MODELS = (LAMINAR_DEFAULT, LAMINAR_FOURIER)
+
+
+def laminar_model(db=None) -> str:
+    """The stored laminar single-component choice; an absent leaf is the v13 default."""
+    from foamflow.coredb import coredb
+    db = db or coredb.CoreDB()
+    if db.exists(LAMINAR_MODEL_XPATH):
+        value = (db.getValue(LAMINAR_MODEL_XPATH) or '').strip()
+        if value in LAMINAR_MODELS:
+            return value
+    return LAMINAR_DEFAULT
+
+
+def set_laminar_model(db, value) -> None:
+    """Store the choice; the leaf is created only when a non-default value is set (or it already exists)."""
+    value = (value or LAMINAR_DEFAULT).strip()
+    if value not in LAMINAR_MODELS:
+        raise ValueError(f"laminar thermophysical transport must be one of {', '.join(LAMINAR_MODELS)}, "
+                         f"not {value!r}")
+    if db.exists(LAMINAR_MODEL_XPATH):
+        db.setValue(LAMINAR_MODEL_XPATH, value)
+    elif value != LAMINAR_DEFAULT:
+        parent, name = LAMINAR_MODEL_XPATH.rsplit('/', 1)
+        db.addElementFromString(parent, f'<{name} xmlns="https://foamflow.org">{value}</{name}>')
+
+
+def region_regime(rname) -> str:
+    """The momentumTransport table v13 consults for ``rname``: the case's regime (one table for the case)."""
+    return current_regime()
+
+
+def laminar_writes_fourier(rname, db=None) -> bool:
+    """FF-1119d: the single-component laminar model the writer emits is Fourier only when chosen."""
+    return laminar_model(db) == LAMINAR_FOURIER
+
+
+_file_written_before_ff1119d = file_written
+
+
+def file_written(rname) -> bool:  # noqa: F811
+    """RX1-010 plus FF-1119d: a single-component LAMINAR region gets no file (v13 default unityLewisFourier)
+    unless Fourier is chosen; mixture regions (RX1-010 modes) and turbulent regions are unchanged."""
+    if not _file_written_before_ff1119d(rname):
+        return False
+    if _region_is_mixture(rname) or region_regime(rname) != 'laminar':
+        return True
+    return laminar_model() == LAMINAR_FOURIER
+
+
+file_written.__wrapped__ = _file_written_before_ff1119d

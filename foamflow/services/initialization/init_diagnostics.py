@@ -3,8 +3,9 @@
 """Diagnostics of an initialized flow field (CS E, deep audit P3-02).
 
 A pure module: no CoreDB, no Qt, no file writes. ``diagnose`` reads one time
-directory of a case (the ASCII OpenFOAM files ``polyMesh/points``, ``faces``,
-``owner``, ``neighbour``, ``boundary`` and the ``U`` and ``phi`` field files)
+directory of a case (the OpenFOAM files ``polyMesh/points``, ``faces``,
+``owner``, ``neighbour``, ``boundary`` and the ``U`` and ``phi`` field files,
+each ASCII or v13 binary as its own header says: FF-1114u)
 and returns an ``InitDiagnostics`` with
 
 * the volume-weighted percentiles P50, P95 and P99 of the speed |U|,
@@ -19,7 +20,7 @@ and returns an ``InitDiagnostics`` with
 ``(label, standard value, hybrid value, unit)`` for the Standard / Hybrid
 preview panel.
 
-Unknown is never 0. When a file is missing, compressed or binary, or the case
+Unknown is never 0. When a file is missing, compressed or unreadable, or the case
 exists only decomposed, every quantity that needs it is ``None`` and its
 ``reason`` says why.
 
@@ -120,7 +121,7 @@ class CompareRow(NamedTuple):
 
 
 # ---------------------------------------------------------------------------
-# ASCII OpenFOAM file reading
+# OpenFOAM file reading (ASCII, and v13 binary: FF-1114u)
 # ---------------------------------------------------------------------------
 
 
@@ -131,27 +132,79 @@ class _Unreadable(Exception):
 _COMMENTS = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
 _HEADER = re.compile(r'FoamFile\s*\{(.*?)\}', re.S)
 
+# v13 binary layout (FF-1114u): the header and every word stay text; a contiguous list is written
+# ``\n<N>\n(`` + N raw elements + ``)`` (UListIO.C:155-161), an empty one as a bare ``0`` with no
+# brackets. v13 (Foundation) writes no ``arch`` entry: labels are 32-bit and scalars 64-bit
+# little-endian (etc/bashrc WM_LABEL_SIZE=32, WM_PRECISION_OPTION=DP).
+_BINARY_ELEMENT = {          # element type -> (numpy dtype, components)
+    'scalar': ('<f8', 1), 'vector': ('<f8', 3), 'sphericalTensor': ('<f8', 1),
+    'symmTensor': ('<f8', 6), 'tensor': ('<f8', 9), 'label': ('<i4', 1),
+}
+# list files with no ``List<T>`` word before the count: element type from the header class
+_BINARY_LIST_CLASS = {'vectorField': 'vector', 'scalarField': 'scalar', 'labelList': 'label',
+                      'faceCompactList': 'label'}
+_BINARY_BLOCK = re.compile(r'(?:List<(\w+)>\s*)?(\d+)\s*\(')
+_BLOB = '\x00'               # placeholder mark: ``(\x00<k>\x00)`` stands for binary block k
+
+
+def _binaryBlocks(text: str, raw: bytes, start: int, cls: str, what: str) -> tuple:
+    """(text with every raw block replaced by a placeholder, [(type, bytes)]).
+
+    ``text`` is ``raw`` decoded latin-1, so a character index is a byte index."""
+    default = _BINARY_LIST_CLASS.get(cls)
+    out, blobs, pos, last = [], [], start, 0
+    while True:
+        m = _BINARY_BLOCK.search(text, pos)
+        if not m:
+            break
+        kind = m.group(1) or default
+        if kind not in _BINARY_ELEMENT:          # a text list (List<word>) or a number before text
+            pos = m.end()
+            continue
+        dtype, ncomp = _BINARY_ELEMENT[kind]
+        n = int(m.group(2))
+        size = n * ncomp * np.dtype(dtype).itemsize
+        open_at = m.end() - 1
+        close = open_at + 1 + size
+        if close >= len(raw) or raw[close:close + 1] != b')':
+            raise _Unreadable(f'{what}: binary list of {n} {kind} values is not closed by ")" after '
+                              f'{size} bytes (v13 binary: 32-bit labels, 64-bit scalars)')
+        out.append(text[last:open_at + 1])
+        out.append(f'{_BLOB}{len(blobs)}{_BLOB}')
+        blobs.append((kind, raw[open_at + 1:close]))
+        last = close
+        pos = close + 1
+        default = default if cls == 'faceCompactList' else None   # one bare list per list file
+    out.append(text[last:])
+    return ''.join(out), blobs
+
 
 def _readFoamFile(path: Path, what: str) -> tuple:
-    """(header entries, body text without comments) of an ASCII OpenFOAM file."""
+    """(header entries, body text without comments, binary blocks) of an OpenFOAM file.
+
+    In a binary file each raw block is replaced by a placeholder that ``_listAt``
+    resolves through the returned block list; an ASCII file has no blocks."""
     if not path.is_file():
         gz = path.with_name(path.name + '.gz')
         if gz.is_file():
-            raise _Unreadable(f'{what} is compressed ({gz.name}); only uncompressed ASCII files are read here')
+            raise _Unreadable(f'{what} is compressed ({gz.name}); only uncompressed files are read here')
         raise _Unreadable(f'{what} is missing ({path.as_posix()})')
-    text = path.read_bytes().decode('latin-1')
-    head = _COMMENTS.sub(' ', text[:8192])
-    m = _HEADER.search(head)
+    raw = path.read_bytes()
+    text = raw.decode('latin-1')
+    m = _HEADER.search(text, 0, min(len(text), 8192))
     header = {}
     if m:
-        for key, value in re.findall(r'(\w+)\s+([^;]*);', m.group(1)):
+        for key, value in re.findall(r'(\w+)\s+([^;]*);', _COMMENTS.sub(' ', m.group(1))):
             header[key] = value.strip().strip('"')
     fmt = header.get('format', 'ascii')
-    if fmt != 'ascii':
-        raise _Unreadable(f'{what} is written in {fmt} format; only ASCII files are read here')
+    blobs = []
+    if fmt == 'binary':
+        text, blobs = _binaryBlocks(text, raw, m.end() if m else 0, header.get('class', ''), what)
+    elif fmt != 'ascii':
+        raise _Unreadable(f'{what} is written in {fmt} format; only ascii and binary files are read here')
     body = _COMMENTS.sub(' ', text)
     hm = _HEADER.search(body)
-    return header, body[hm.end():] if hm else body
+    return header, body[hm.end():] if hm else body, blobs
 
 
 _LIST_START = re.compile(r'\s*(?:List<\w+>\s*)?(\d+)?\s*([({])')
@@ -172,10 +225,29 @@ def _numbers(text: str, dtype=float) -> np.ndarray:
     return np.array(cleaned.split(), dtype=dtype)
 
 
-def _listAt(text: str, pos: int, width: int, what: str, dtype=float) -> tuple:
+_EMPTY_BINARY = re.compile(r'\s*(?:List<\w+>\s*)?0(?=\s*(?:;|$))')
+
+
+def _blobValues(blob: tuple, width: int, what: str, dtype) -> np.ndarray:
+    kind, data = blob
+    npType, ncomp = _BINARY_ELEMENT[kind]
+    if ncomp != width:
+        raise _Unreadable(f'{what}: a binary list of {kind} values where {width}-component values are expected')
+    values = np.frombuffer(data, dtype=npType).astype(dtype)
+    return values.reshape(-1, width) if width > 1 else values
+
+
+def _listAt(text: str, pos: int, width: int, what: str, dtype=float, blobs=()) -> tuple:
     """(array, end) of the list starting at ``pos``: ``N ( ... )``, ``List<T> N ( ... )``
-    or the compact uniform form ``N{value}``. A vector list has shape (N, 3)."""
+    or the compact uniform form ``N{value}``. A vector list has shape (N, 3).
+    In a binary file the brackets hold a placeholder for an entry of ``blobs``;
+    an empty binary list is a bare ``0``."""
     m = _LIST_START.match(text, pos)
+    if not m:
+        z = _EMPTY_BINARY.match(text, pos)
+        if z:
+            empty = np.zeros((0, width) if width > 1 else 0, dtype=dtype)
+            return empty, z.end()
     if not m:
         raise _Unreadable(f'{what}: no list found')
     count = int(m.group(1)) if m.group(1) is not None else None
@@ -188,7 +260,13 @@ def _listAt(text: str, pos: int, width: int, what: str, dtype=float) -> tuple:
         return arr, end + 1
     open_at = m.end() - 1
     end = _matching(text, open_at, '(', ')')
-    values = _numbers(text[open_at + 1:end], dtype)
+    inner = text[open_at + 1:end]
+    if inner.startswith(_BLOB):
+        values = _blobValues(blobs[int(inner.strip(_BLOB))], width, what, dtype)
+        if count is not None and len(values) != count:
+            raise _Unreadable(f'{what}: the list says {count} entries but holds {len(values)}')
+        return values, end + 1
+    values = _numbers(inner, dtype)
     if width > 1:
         if values.size % width:
             raise _Unreadable(f'{what}: the list is not made of {width}-vectors')
@@ -205,7 +283,7 @@ def _uniformValue(text: str, width: int, what: str) -> np.ndarray:
     return values
 
 
-def _fieldEntry(text: str, keyword: str, width: int, what: str):
+def _fieldEntry(text: str, keyword: str, width: int, what: str, blobs=()):
     """(uniform value | None, list | None) of ``<keyword> uniform v;`` or
     ``<keyword> nonuniform List<T> N (...);`` searched from the start of ``text``."""
     m = re.search(r'\b' + keyword + r'\s+(uniform|nonuniform)\b', text)
@@ -214,7 +292,7 @@ def _fieldEntry(text: str, keyword: str, width: int, what: str):
     if m.group(1) == 'uniform':
         end = text.index(';', m.end())
         return _uniformValue(text[m.end():end], width, what), None
-    values, _end = _listAt(text, m.end(), width, what)
+    values, _end = _listAt(text, m.end(), width, what, blobs=blobs)
     return None, values
 
 
@@ -292,11 +370,14 @@ class _Mesh:
 
 
 def _readFaces(path: Path) -> list:
-    header, body = _readFoamFile(path, 'polyMesh/faces')
+    header, body, blobs = _readFoamFile(path, 'polyMesh/faces')
     if header.get('class') == 'faceCompactList':
-        offsets, end = _listAt(body, 0, 1, 'polyMesh/faces', dtype=np.int64)
-        labels, _ = _listAt(body, end, 1, 'polyMesh/faces', dtype=np.int64)
+        offsets, end = _listAt(body, 0, 1, 'polyMesh/faces', dtype=np.int64, blobs=blobs)
+        labels, _ = _listAt(body, end, 1, 'polyMesh/faces', dtype=np.int64, blobs=blobs)
         return [labels[offsets[i]:offsets[i + 1]] for i in range(len(offsets) - 1)]
+    if blobs:
+        raise _Unreadable('polyMesh/faces: a binary faceList (v13 writes faceCompactList); '
+                          'rewrite the mesh with foamFormatConvert')
     m = _LIST_START.match(body)
     if not m or m.group(2) != '(':
         raise _Unreadable('polyMesh/faces: no face list found')
@@ -314,13 +395,13 @@ def _readFaces(path: Path) -> list:
 
 
 def _readLabels(path: Path, what: str) -> np.ndarray:
-    _h, body = _readFoamFile(path, what)
-    values, _ = _listAt(body, 0, 1, what, dtype=np.int64)
+    _h, body, blobs = _readFoamFile(path, what)
+    values, _ = _listAt(body, 0, 1, what, dtype=np.int64, blobs=blobs)
     return values
 
 
 def _readBoundary(path: Path) -> list:
-    _h, body = _readFoamFile(path, 'polyMesh/boundary')
+    _h, body, _blobs = _readFoamFile(path, 'polyMesh/boundary')
     patches = []
     for name, entry in re.findall(r'([^\s{}();]+)\s*\{([^}]*)\}', body):
         def get(key, default=None):
@@ -431,8 +512,8 @@ def _readMeshUncached(case: Path, time: str, region: str) -> tuple:
     if moved.is_file() or moved.with_name('points.gz').is_file():
         points = moved
         notes.append(f'mesh points read from {time}/polyMesh (moved mesh)')
-    _h, body = _readFoamFile(points, 'polyMesh/points')
-    pts, _ = _listAt(body, 0, 3, 'polyMesh/points')
+    _h, body, blobs = _readFoamFile(points, 'polyMesh/points')
+    pts, _ = _listAt(body, 0, 3, 'polyMesh/points', blobs=blobs)
     faces = _readFaces(meshDir / 'faces')
     owner = _readLabels(meshDir / 'owner', 'polyMesh/owner')
     neighbour = _readLabels(meshDir / 'neighbour', 'polyMesh/neighbour')
@@ -476,8 +557,8 @@ def weightedPercentile(values: np.ndarray, weights: np.ndarray, q: float) -> flo
 
 
 def _readU(case, time, region, mesh) -> np.ndarray:
-    header, body = _readFoamFile(_fieldPath(case, time, region, 'U'), 'U')
-    uniform, values = _fieldEntry(body, 'internalField', 3, 'U')
+    header, body, blobs = _readFoamFile(_fieldPath(case, time, region, 'U'), 'U')
+    uniform, values = _fieldEntry(body, 'internalField', 3, 'U', blobs)
     if uniform is not None:
         return np.tile(uniform, (mesh.nCells, 1))
     if len(values) != mesh.nCells:
@@ -487,9 +568,9 @@ def _readU(case, time, region, mesh) -> np.ndarray:
 
 def _readPhi(case, time, region, mesh) -> tuple:
     """(internal face fluxes, {patch: array | reason str}, dimensions | None)."""
-    header, body = _readFoamFile(_fieldPath(case, time, region, 'phi'), 'phi')
+    header, body, blobs = _readFoamFile(_fieldPath(case, time, region, 'phi'), 'phi')
     dims = _dimensions(header, body)
-    uniform, values = _fieldEntry(body, 'internalField', 1, 'phi')
+    uniform, values = _fieldEntry(body, 'internalField', 1, 'phi', blobs)
     internal = np.full(mesh.nInternalFaces, uniform[0]) if uniform is not None else values
     if len(internal) != mesh.nInternalFaces:
         raise _Unreadable(f'phi holds {len(internal)} internal face values for {mesh.nInternalFaces} faces')
@@ -503,7 +584,7 @@ def _readPhi(case, time, region, mesh) -> tuple:
             patches[p.name] = f'phi has no entry for patch {p.name}'
             continue
         try:
-            pu, pv = _fieldEntry(entry, 'value', 1, f'phi on patch {p.name}')
+            pu, pv = _fieldEntry(entry, 'value', 1, f'phi on patch {p.name}', blobs)
         except _Unreadable as e:
             patches[p.name] = str(e)
             continue

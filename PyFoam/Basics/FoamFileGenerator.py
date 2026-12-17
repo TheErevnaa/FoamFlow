@@ -172,7 +172,9 @@ class FoamFileGenerator(object):
         short="%g"%v
         if float(short)==v or v!=v or v in (float("inf"),float("-inf")):
             return short
-        return "%.15g"%v
+        longer="%.15g"%v
+        # FF-1114n (R11.14 A2.2): a binary field's double needs up to 17 digits to come back exact
+        return longer if float(longer)==v else repr(v)
 
     def strList(self,lst,indent=0):
         s=""

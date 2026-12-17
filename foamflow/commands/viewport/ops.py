@@ -91,6 +91,7 @@ def operations() -> list:
     return [
         live('viewport.state', vp, 'state', result='object',
              description='The canvas now: camera, projection, axes, ruler, rotation centre, clip plane, '
+                         'the Results context mesh (mesh_context: visible, edges), '
                          'background, legends, mouse mapping, pick mode, the graphic shown, the viewport '
                          'tools, the edge bars and toolbox, and the state card of the Results viewport.'),
         live('viewport.camera.set', vp, 'setCamera', [
@@ -125,6 +126,14 @@ def operations() -> list:
              description='The distance ruler.'),
         live('viewport.rotation_center.set', vp, 'setRotationCenter',
              [_flag('visible', 'show the rotation centre')], description='The rotation centre marker.'),
+        live('viewport.mesh_context.set', vp, 'setMeshContext', [
+            _flag('visible', 'draw the Setup mesh behind the graphics on Results pages'),
+            Param('edges', 'boolean', required=False, nullable=True,
+                  description='draw its cell edges; null or left out: unchanged')],
+            description='The Display list Setup mesh rows on Results pages: the Setup mesh (or the '
+                        'Results base mesh) drawn as translucent context behind every graphic, and '
+                        'its cell edges. Results pages only: the Setup pages keep their own view. '
+                        'viewport.state mesh_context reads it.'),
         live('viewport.background.colors.set', vp, 'setBackgroundColors', [
             Param('color1', 'array', required=False, nullable=True, description='bottom colour, RGB 0-1'),
             Param('color2', 'array', required=False, nullable=True, description='top colour, RGB 0-1')],

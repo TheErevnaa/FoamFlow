@@ -4,15 +4,12 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData, vtkStaticCellLocator
-from vtkmodules.vtkFiltersCore import vtkPointDataToCellData, vtkResampleWithDataSet
-from vtkmodules.vtkFiltersSources import vtkSphereSource
+from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData
 
 from foamflow.coredb import coredb
 from foamflow.coredb.libdb import E, nsmap
 from foamflow.base.scaffold.scaffold import Scaffold
-from foamflow_core.openfoam.polymesh import collectInternalMesh
-from foamflow_core.vtk_threads import vtk_run_in_thread
+from foamflow.volume_ops import scaffold_ops
 
 
 @dataclass
@@ -80,29 +77,14 @@ class SphereScaffold(Scaffold):
     def removeElement(self):
         coredb.CoreDB().removeElement(Scaffold.SCAFFOLDS_PATH + '/sphereScaffolds' + self.xpath())
 
+    def requestParams(self) -> dict:
+        """The plain inputs of ``scaffold.sample`` (R11.14 A2.4 P2)."""
+        return {'shape': 'sphere',
+                'center': [float(self.centerX), float(self.centerY), float(self.centerZ)],
+                'radius': float(self.radius),
+                'longitudeSamples': int(self.longitudeSamples),
+                'latitudeSamples': int(self.latitudeSamples)}
+
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
-        mesh = await collectInternalMesh(mBlock)
-
-        sphere = vtkSphereSource()
-        sphere.SetCenter(float(self.centerX), float(self.centerY), float(self.centerZ))
-        sphere.SetRadius(float(self.radius))
-        sphere.SetThetaResolution(self.longitudeSamples)
-        sphere.SetPhiResolution(self.latitudeSamples)
-
-        resample = vtkResampleWithDataSet()
-        locator = vtkStaticCellLocator()
-        resample.SetCellLocatorPrototype(locator)
-        resample.ComputeToleranceOff()  #  Computed tolerance is too small so that some field values are not interpolated
-        resample.SetTolerance(1.0)  # "1.0" is the default value for "Tolerance" in vtkResampleWithDataSet
-        resample.PassPartialArraysOn()
-        resample.SetSourceData(mesh)
-        resample.SetInputConnection(sphere.GetOutputPort())
-
-        p2c = vtkPointDataToCellData()
-        p2c.PassPointDataOn()
-        p2c.ProcessAllArraysOn()
-        p2c.SetInputConnection(resample.GetOutputPort())
-
-        await vtk_run_in_thread(p2c.Update)
-
-        return p2c.GetPolyDataOutput()
+        # R11.14 A2.4 P2: runs where the volume is (volume_ops request scaffold.sample).
+        return await scaffold_ops.dataSet('scaffold.sample', self.requestParams(), mBlock)

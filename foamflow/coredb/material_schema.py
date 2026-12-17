@@ -239,14 +239,14 @@ def _rPolynomialXML():
 
 def _transportXML(phase, specification, values, viscosityProperties):
     def sutherland(values_):
-        # v13's sutherland transport reads Pr as a model input alongside As/Ts.
-        # materials.yaml carries no Prandtl column, so default to 0.7 (air is
-        # ~0.71); the Materials dialog exposes it for cases that need another
-        # value, e.g. biconic25-55Run35 at 0.72.
+        # FF-0989: no invented Pr. Only smoluchowskiJumpT reads it (no default,
+        # smoluchowskiJumpTFvPatchScalarField.C:157-166); materials.yaml has no
+        # Prandtl column, so it starts empty and the Materials dialog takes it
+        # (e.g. biconic25-55Run35 at 0.72).
         return ("<sutherland>"
                 f"  <coefficient>{values_['sutherlandCoefficient']}</coefficient>"
                 f"  <temperature>{values_['sutherlandTemperature']}</temperature>"
-                f"  <prandtlNumber>{values_.get('sutherlandPrandtlNumber', '0.7')}</prandtlNumber>"
+                f"  <prandtlNumber>{values_.get('sutherlandPrandtlNumber', '')}</prandtlNumber>"
                 "</sutherland>")
 
     return ("<transport>"

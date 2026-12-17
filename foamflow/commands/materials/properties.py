@@ -1271,3 +1271,64 @@ def _checks(db, target, s, shown, c, label):  # noqa: F811 - PF-9
 
 
 _checks.__wrapped__ = _checks_before_pf9
+
+
+# ---- FF-0989 (R11.14 lane B): the Sutherland Prandtl number is a setting again ------------------------------------
+# FA-RG2-5 (4080e1f0) dropped it because OpenFOAM 13 sutherlandTransport reads only As and Ts
+# (sutherlandTransport.C:44-53). Its one v13 reader is the smoluchowskiJumpT wall condition (shockFluid,
+# smoluchowskiJumpTFvPatchScalarField.C:157-166), which looks Pr up with no default; without it the biconic25-55Run35
+# case stops at iteration 1. ``sutherland_prandtl_number`` (gas materials): blank = not set, nothing written; a
+# value must be above 0; a blank one is refused when a smoluchowskiJump wall of the material's region needs it.
+# Appended so no cited line moves (FF-H712).
+from foamflow.openfoam.constant import sutherland_pr as _SPR  # noqa: E402
+
+LABELS = LABELS + ('Sutherland Prandtl Number', _SPR.NOT_POSITIVE, _SPR.REFUSAL)
+_shown_before_ff0989 = _shown
+_write_before_ff0989 = _write
+_checks_before_ff0989 = _checks
+
+
+def _shown(db, target) -> dict:  # noqa: F811 - FF-0989
+    out = _shown_before_ff0989(db, target)
+    if target['phase'] == 'gas':
+        xp = target['xpath'] + _SPR.SUTHERLAND_PR
+        out['sutherland_prandtl_number'] = (db.getValue(xp) or '') if db.exists(xp) else ''
+    return out
+
+
+def _sutherlandRegions(db, target) -> list:
+    mid = target['mid']
+    if target['type'] == 'specie':
+        from foamflow.coredb.material_db import MaterialDB
+        mid = MaterialDB.getMixture(mid)
+    return _SPR.regionsOfMaterial(db, mid)
+
+
+def _checks(db, target, s, shown, c, label):  # noqa: F811 - FF-0989
+    result = _checks_before_ff0989(db, target, s, shown, c, label)
+    if target.get('phase') == 'gas' and s.get('transport') == 'sutherland' and 'sutherland_prandtl_number' in s:
+        text = (s.get('sutherland_prandtl_number') or '').strip()
+        if text and not text.startswith('$') and not _SPR.positive(text):
+            raise _refused('settings.sutherland_prandtl_number', label(_SPR.NOT_POSITIVE))
+        if not text:
+            walls = _SPR.smoluchowskiWalls(db, _sutherlandRegions(db, target))
+            if walls:
+                raise _refused('settings.sutherland_prandtl_number', label(_SPR.REFUSAL).format(
+                    material=s['name'].strip(), walls=', '.join(f'"{w}"' for w in walls)))
+    return result
+
+
+def _write(db, target, s, shown, c, label):  # noqa: F811 - FF-0989
+    result = _write_before_ff0989(db, target, s, shown, c, label)
+    if target.get('phase') == 'gas' and s.get('transport') == 'sutherland' and 'sutherland_prandtl_number' in s:
+        xp = target['xpath'] + _SPR.SUTHERLAND_PR
+        text = (s.get('sutherland_prandtl_number') or '').strip()
+        if not db.exists(xp):
+            db.addElementFromString(target['xpath'] + '/transport/sutherland', f'<prandtlNumber {NS}/>')
+        db.setValue(xp, text, label('Sutherland Prandtl Number'))
+    return result
+
+
+_shown.__wrapped__ = _shown_before_ff0989
+_checks.__wrapped__ = _checks_before_ff0989
+_write.__wrapped__ = _write_before_ff0989

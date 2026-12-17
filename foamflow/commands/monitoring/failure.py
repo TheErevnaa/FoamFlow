@@ -290,3 +290,32 @@ def operations() -> list:
 
 
 __all__ = ['operations', 'failure_get', 'divergence_get', 'scan', 'exit_code', 'KINDS']
+
+
+# D-JOBLOST (R11.19 r1119-a; module tail): a run that wrote no solver log reported verdict not_run with an empty
+# failure text even when Run had refused or failed (nc7h16). The open case's last refusal, kept by the workflow
+# facade (last_run_refusal), is now its failure text.
+_failureGetOwn = failure_get
+
+
+def _lastRunRefusalText() -> str:
+    try:
+        from foamflow.services.workflow_state_service import WorkflowStateService
+        refusal = WorkflowStateService.load_metadata().get('last_run_refusal')
+    except Exception:   # noqa: BLE001 - no metadata: nothing to add
+        return ''
+    if not isinstance(refusal, dict) or not refusal.get('message'):
+        return ''
+    return (f"The last run request ({refusal.get('mode', '?')}, {refusal.get('at', '?')}) did not launch the "
+            f"solver: {refusal['message']}")
+
+
+def failure_get(path=None, log_path=None, tail_lines=40) -> dict:  # noqa: F811
+    result = _failureGetOwn(path, log_path, tail_lines)
+    if path is None and not result.get('ran') and not result.get('failure_text'):
+        result['failure_text'] = _lastRunRefusalText()
+    return result
+
+
+failure_get.__doc__, failure_get.__wrapped__ = _failureGetOwn.__doc__, _failureGetOwn
+

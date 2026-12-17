@@ -146,21 +146,80 @@ def patch_entry_text(text: str, patch: str) -> Optional[str]:
     return None
 
 
-def splice_patch_entry(text: str, patch: str, entry: str) -> str:
-    """Replace (or insert first) the explicit ``patch`` entry of ``boundaryField``."""
+def _splice_plan(text: str, patch: str, entry: str) -> tuple:
+    """``(start, end, replacement)``: ``text[start:end]`` becomes ``replacement``."""
     b, e = boundary_field_span(text)
     body = '\n'.join('        ' + ln if ln.strip() else ln for ln in entry.strip('\n').split('\n'))
     block = f'\n    {patch}\n    {{\n{body}\n    }}\n'
     for key, ks, ee, bo in _top_entries(text, b + 1, e - 1):
         if key.strip('"') == patch:
-            return text[:ks] + block.strip('\n').lstrip() + text[ee:]
-    return text[:b + 1] + block + text[b + 1:]
+            return ks, ee, block.strip('\n').lstrip()
+    return b + 1, b + 1, block
+
+
+def splice_patch_entry(text: str, patch: str, entry: str) -> str:
+    """Replace (or insert first) the explicit ``patch`` entry of ``boundaryField``."""
+    start, end, replacement = _splice_plan(text, patch, entry)
+    return text[:start] + replacement + text[end:]
+
+
+# FF-1114w: v13 binary field files. The header and every word stay text; a contiguous list is
+# ``List<T>`` + ``\n<N>\n(`` + N raw elements + ``)`` (UListIO.C:155-161), with no ``arch`` entry:
+# 32-bit labels, 64-bit scalars. The raw bytes may hold any of ``{ } ( ) ; " / *``, so the dictionary
+# scanner runs over a copy in which every raw block is blanked (same length, so indices agree).
+_BINARY_ELEMENT_BYTES = {'scalar': 8, 'vector': 24, 'sphericalTensor': 8, 'symmTensor': 48,
+                         'tensor': 72, 'label': 4}
+_BINARY_LIST = re.compile(r'List<(\w+)>\s*(\d+)\s*\(')
+_FORMAT_BINARY = re.compile(r'FoamFile\s*\{[^}]*\bformat\s+binary\s*;', re.S)
+
+
+def _blank_binary_blocks(text: str) -> str:
+    """``text`` (a field file decoded latin-1) with every raw list block replaced by spaces."""
+    parts, last, pos = [], 0, 0
+    while True:
+        m = _BINARY_LIST.search(text, pos)
+        if not m:
+            break
+        size = _BINARY_ELEMENT_BYTES.get(m.group(1))
+        if size is None:                       # List<word> and other text lists
+            pos = m.end()
+            continue
+        open_at = m.end() - 1
+        close = open_at + 1 + int(m.group(2)) * size
+        if close >= len(text) or text[close] != ')':
+            raise ValueError(f'binary List<{m.group(1)}> of {m.group(2)} values is not closed by ")" '
+                             f'(v13 binary: 32-bit labels, 64-bit scalars)')
+        parts.append(text[last:open_at + 1])
+        parts.append(' ' * (close - open_at - 1))
+        last = close
+        pos = close + 1
+    parts.append(text[last:])
+    return ''.join(parts)
+
+
+def splice_patch_entry_bytes(raw: bytes, patch: str, entry: str) -> bytes:
+    """:func:`splice_patch_entry` on the file bytes, binary-safe (FF-1114w).
+
+    Every byte outside the replaced patch entry is kept as it was (latin-1 maps
+    each byte to one character, so a character index is a byte index); the new
+    entry is written UTF-8, as the text path wrote it."""
+    text = raw.decode('latin-1')
+    head = text[:8192]
+    scan = _blank_binary_blocks(text) if _FORMAT_BINARY.search(re.sub(r'//[^\n]*', ' ', head)) else text
+    start, end, replacement = _splice_plan(scan, patch, entry)
+    return raw[:start] + replacement.encode('utf-8') + raw[end:]
 
 
 # --------------------------------------------------------------------------- #
 # Independent readers (oracle side)
 # --------------------------------------------------------------------------- #
 _NUM = r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?'
+
+
+def _foam_text(path) -> str:
+    """An OpenFOAM mesh file as ASCII text: a binary file is converted exactly (R11.14 A2.2, foam_binary)."""
+    from foamflow.openfoam import foam_binary
+    return foam_binary.ascii_text(Path(path))
 
 
 def _strip_header(text: str) -> str:
@@ -195,7 +254,7 @@ def _read_list(text: str, kind: str):
 
 def poly_boundary(polymesh: Path) -> dict:
     """``{patch: (type, nFaces, startFace)}`` from ``polyMesh/boundary``."""
-    t = _strip_header(Path(polymesh, 'boundary').read_text(encoding='utf-8', errors='replace'))
+    t = _strip_header(_foam_text(Path(polymesh, 'boundary')))
     i = t.index('(')
     j = t.rindex(')')
     out = {}
@@ -230,8 +289,8 @@ def poly_patch_geometry(polymesh: Path, patch: str):
     """Independent ``(Cf (n,3), Sf (n,3))`` of one patch from points/faces/boundary."""
     polymesh = Path(polymesh)
     _ty, nfaces, start = poly_boundary(polymesh)[patch]
-    points = _read_list(Path(polymesh, 'points').read_text(encoding='utf-8', errors='replace'), 'vector')
-    faces = _read_list(Path(polymesh, 'faces').read_text(encoding='utf-8', errors='replace'), 'face')
+    points = _read_list(_foam_text(Path(polymesh, 'points')), 'vector')
+    faces = _read_list(_foam_text(Path(polymesh, 'faces')), 'face')
     cf, sf = [], []
     for f in faces[start:start + nfaces]:
         c, a = face_centre_and_area(points[list(f)])
@@ -287,10 +346,10 @@ def read_internal_values(field_text: str, vector: bool) -> np.ndarray:
 def cell_centres(polymesh: Path) -> np.ndarray:
     """Independent cell centres (OpenFOAM pyramid decomposition) from owner/neighbour/faces/points."""
     polymesh = Path(polymesh)
-    points = _read_list(Path(polymesh, 'points').read_text(encoding='utf-8', errors='replace'), 'vector')
-    faces = _read_list(Path(polymesh, 'faces').read_text(encoding='utf-8', errors='replace'), 'face')
-    owner = _read_list(Path(polymesh, 'owner').read_text(encoding='utf-8', errors='replace'), 'label')
-    neigh = _read_list(Path(polymesh, 'neighbour').read_text(encoding='utf-8', errors='replace'), 'label')
+    points = _read_list(_foam_text(Path(polymesh, 'points')), 'vector')
+    faces = _read_list(_foam_text(Path(polymesh, 'faces')), 'face')
+    owner = _read_list(_foam_text(Path(polymesh, 'owner')), 'label')
+    neigh = _read_list(_foam_text(Path(polymesh, 'neighbour')), 'label')
     ncells = int(max(owner.max(), neigh.max() if len(neigh) else 0)) + 1
     fc = np.zeros((len(faces), 3))
     fa = np.zeros((len(faces), 3))
@@ -389,8 +448,8 @@ def prepare_scratch(case_root: Path, scratch: Path, *, region: str, field: str, 
             raise FileNotFoundError(f'{src} is missing')
         shutil.copytree(src, scratch / dst, ignore=shutil.ignore_patterns('dynamicCode', 'uniform'))
     fpath = _field_path(scratch, start_name, region, field)
-    text = fpath.read_text(encoding='utf-8', errors='replace')
-    fpath.write_text(splice_patch_entry(text, patch, entry), encoding='utf-8')
+    # FF-1114w: bytes in, bytes out; a UTF-8 round trip corrupted every raw byte >= 0x80 of a binary field
+    fpath.write_bytes(splice_patch_entry_bytes(fpath.read_bytes(), patch, entry))
     return scratch
 
 
@@ -530,7 +589,8 @@ def solver_compile_errors(case_root, *, logs=SOLVER_LOGS, tail_bytes: int = 1 <<
     return [ln for ln in compiler_errors(text) if ': error:' in ln or ': fatal error:' in ln]
 
 
-__all__ = ['splice_patch_entry', 'patch_entry_text', 'boundary_field_span', 'poly_boundary', 'poly_patch_geometry',
+__all__ = ['splice_patch_entry', 'splice_patch_entry_bytes', 'patch_entry_text', 'boundary_field_span',
+           'poly_boundary', 'poly_patch_geometry',
            'face_centre_and_area', 'read_patch_values', 'read_internal_values', 'cell_centres', 'RunOutcome',
            'default_runner', 'executor_runner', 'solver_module', 'prepare_scratch', 'compiler_errors',
            'compile_check', 'evaluate_patch', 'solver_compile_errors', 'SOLVER_LOGS']

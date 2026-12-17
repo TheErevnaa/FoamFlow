@@ -752,15 +752,16 @@ def _meshOf(editor):
 
 
 async def _readMeshAt(time):
-    """The reader multiblock at ``time``, prepared as a graphic prepares it."""
-    from foamflow.base.graphic.graphic import regionView
-    from foamflow.base.render.time_cache import readTime
+    """The reader multiblock at ``time``, prepared as a graphic prepares it,
+    held by volume_ops and tagged (R11.14 A2.4 P2); ``exportSeries`` releases
+    it once that time is written."""
     from foamflow.base.field import COORDINATE
     from foamflow.services.results import result_files
     from foamflow.openfoam.solver_field import getSolverFieldName
-    from foamflow_core.openfoam.polymesh import addCoordinateVector
-    mBlock = await readTime(result_files.case_root(), float(time))
-    return regionView(await addCoordinateVector(mBlock, getSolverFieldName(COORDINATE)), '')
+    from foamflow.volume_ops import scaffold_ops
+    block, _ref = await scaffold_ops.holdTime(result_files.case_root(), float(time),
+                                              coordinates=getSolverFieldName(COORDINATE))
+    return block
 
 
 # CS (cell selection): the "Volumes" section of "+ New" and the inline cell

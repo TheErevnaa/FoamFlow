@@ -10,7 +10,6 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, Signal, SIGNAL
 from vtkmodules.vtkIOParallel import vtkPOpenFOAMReader
-from vtkmodules.vtkCommonCore import vtkCommand
 
 from foamflow.openfoam.file_system import FileSystem
 
@@ -81,8 +80,6 @@ class OpenFOAMReader(QObject):
         self._needsRefresh = False
         # Cache generation the reader's time/array information was refreshed at.
         self._infoGeneration = None
-        # Last ProgressEvent value recorded on the VTK worker thread (SEGV-2).
-        self._progress = None
 
     async def __aenter__(self):
         lock = _ownershipLock()
@@ -149,7 +146,7 @@ class OpenFOAMReader(QObject):
             return
 
         if source is None:
-            source = self._defaultSource(caseRoot)
+            source = await self._defaultSourceOffThread(caseRoot)
 
         self._caseRoot = caseRoot
         self._source = source
@@ -166,7 +163,9 @@ class OpenFOAMReader(QObject):
         self._reader.CacheMeshOn()
         self._reader.ReadZonesOn()
 
-        self._reader.AddObserver(vtkCommand.ProgressEvent, self._readerProgressEvent)
+        # FF-1114A: no Python ProgressEvent observer.  UpdateProgress runs on VTK SMP pool
+        # threads (a multi-region or decomposed read), where Python deadlocks on the GIL;
+        # _runReaderJobQuiet polls GetProgress from the GUI thread instead.
 
         if source == DECOMPOSED:
             self._reader.SetCaseType(vtkPOpenFOAMReader.DECOMPOSED_CASE)
@@ -175,9 +174,9 @@ class OpenFOAMReader(QObject):
 
         self._reader.SetFileName(str(FileSystem.foamFilePath()))
 
-        # FRZ-02: information only (time, patch and field lists).  This used to be two
-        # full Updates, whose output no one read: every getOutput() caller and
-        # readResolved update first, and the mesh load re-reads after SetRefresh.
+        # FRZ-02 information only (no full Update).  FF-1116s: the data server reads it first in
+        # its own process (files warm; the window's GIL-holding call below is short, was 2.6 s cold).
+        await self._warmInServer(source)
         await self._runReaderJob(self._reader.UpdateInformation)
 
         self._enableAllArrays()
@@ -209,19 +208,6 @@ class OpenFOAMReader(QObject):
         for i in range(reader.GetNumberOfPatchArrays()):
             reader.SetPatchArrayStatus(reader.GetPatchArrayName(i), 1)
 
-    def _readerProgressEvent(self, caller: vtkPOpenFOAMReader, ev):
-        # SEGV-2 (deps wave 2): the reader updates on the VTK worker thread, so
-        # this observer runs there, inside VTK's Python command.  Anything that
-        # releases the GIL here (a Qt signal emit, file I/O, sleep) lets the main
-        # thread run Python mid-callback, and on VTK 9.6 / Python 3.14 that
-        # crashes Update with an access violation.  Off the main thread only
-        # record the value; _runReaderJob emits it from the main thread.
-        progress = int(float(caller.GetProgress()) * 100)
-        if threading.current_thread() is threading.main_thread():
-            self.readerProgressEvent.emit(progress)
-        else:
-            self._progress = progress
-
     def setTimeValue(self, value: float):
         if not self._acquired:
             raise AssertionError
@@ -251,9 +237,9 @@ class OpenFOAMReader(QObject):
     async def updateMeshOnly(self):
         """The Setup mesh read (FRZ-02): mesh blocks only.
 
-        Cell-to-point interpolation and the cell, point and Lagrangian field arrays are
-        switched off for this one Update, then put back as they were (no update), so the
-        next Results read gets its fields and point data as before.  The internal mesh
+        The cell, point and Lagrangian field arrays are switched off for this one Update,
+        then put back (no update).  FF-1116q: cell-to-point stays on (never toggled on a
+        loaded reader: the toggle rebuilt the boundary meshes, a re-read on the next read).  The internal mesh
         stays enabled: switching it off changes the patch selection, which drops the
         reader's mesh cache, and cell zones and point location need it."""
         if not self._acquired:
@@ -261,15 +247,15 @@ class OpenFOAMReader(QObject):
 
         reader = self._reader
         saved = self._fieldSelection(reader)
-        createCellToPoint = reader.GetCreateCellToPoint()
-        reader.SetCreateCellToPoint(0)
+        # FF-1116q: no SetCreateCellToPoint(0) here; the reader's interpolation (boundary
+        # values at walls) is the point-field rule, and with no field enabled it costs nothing.
         reader.DisableAllCellArrays()
         reader.DisableAllPointArrays()
         reader.DisableAllLagrangianArrays()
 
         def restore():
             self._restoreFieldSelection(reader, saved)
-            reader.SetCreateCellToPoint(createCellToPoint)
+            # FF-1116q: cell-to-point was never switched off, so nothing to put back
 
         try:
             await self._runReaderJob(reader.Update)
@@ -404,17 +390,25 @@ class OpenFOAMReader(QObject):
                 self.readerError.emit(collector.summary())
 
     async def _runReaderJobQuiet(self, func):
-        """``vtk_run_in_thread(func)``; while it runs, re-emit the progress the
-        worker-thread observer recorded, from this (the main) thread (SEGV-2)."""
-        self._progress = None
-        if self.receivers(SIGNAL('readerProgressEvent(int)')) <= 0:
+        """``vtk_run_in_thread(func)``; while it runs, the reader's progress is polled
+        (``GetProgress``, never observed) from this, the GUI thread, the only thread that
+        emits ``readerProgressEvent`` (SEGV-2): 0 first, the polled values, 100 at the end.
+
+        FF-1114A (FF-0988 generalised to every reader): the reader has no Python observer, so
+        no Python runs on the VTK SMP pool threads that read regions or processor directories
+        in parallel.  VTK's output goes to a C++ sink that core_utils.diagnostics drains at
+        the end of the job, while _runReaderJob's collector still listens."""
+        reader = self._reader
+        if reader is None or self.receivers(SIGNAL('readerProgressEvent(int)')) <= 0:
             return await vtk_run_in_thread(func)
 
-        last = [None]
+        reader.UpdateProgress(0.0)      # no observers: only resets the value polled below
+        self.readerProgressEvent.emit(0)
+        last = [0]
 
         def flush():
-            value = self._progress
-            if value is not None and value != last[0]:
+            value = min(99, int(100 * reader.GetProgress()))
+            if value > last[0]:
                 last[0] = value
                 self.readerProgressEvent.emit(value)
 
@@ -423,13 +417,19 @@ class OpenFOAMReader(QObject):
                 await asyncio.sleep(0.05)
                 flush()
 
-        poller = asyncio.ensure_future(poll())
+        from foamflow.core_utils.tasks import spawn
+        poller = spawn(poll(), owner=self, name='reader progress', report=False)
+        done = False
         try:
-            return await vtk_run_in_thread(func)
+            result = await vtk_run_in_thread(func)
+            done = True
+            return result
         finally:
             poller.cancel()
             await asyncio.wait([poller])    # reap it; never raises its CancelledError
-            flush()
+            if done:
+                flush()
+                self.readerProgressEvent.emit(100)
 
 
 class _ReaderErrors(logging.Handler):
@@ -453,3 +453,65 @@ class _ReaderErrors(logging.Handler):
         text = lines[-1] if lines else self.messages[-1]
         more = len(self.messages) - 1
         return text[:240] + (f' (and {more} more)' if more > 0 else '')
+
+
+# R11.14 lane E (FF-1114h): after every Update (and the macro expansion) the
+# output carries the components and magnitude of each registered symmTensor
+# (sigma -> sigmaxx .. sigmaxz, mag(sigma)), so a contour or report draws them as
+# scalars (foamflow.base.tensor_components).  Runs in the reader job, on the
+# reader's worker thread, like the macro expansion.  Appended so no
+# register-cited line moves.
+_updateExpandedNoTensorComponents = OpenFOAMReader._updateExpanded
+
+
+def _updateExpandedWithTensorComponents(self):
+    _updateExpandedNoTensorComponents(self)
+    try:
+        from foamflow.base.tensor_components import addComponentArrays
+        addComponentArrays(self._reader.GetOutput())
+    except Exception:   # noqa: BLE001 - the fields read stay usable without the components
+        logger.warning('symmTensor component arrays not added', exc_info=True)
+
+
+OpenFOAMReader._updateExpanded = _updateExpandedWithTensorComponents
+
+
+# R11.14 A2 a23x (FF-1116s): VTK's Python calls hold the GIL for the whole C call, so
+# UpdateInformation on the VTK worker froze the window while it read a cold case (2.6 s on
+# the 3.8 M cell ASCII 8-processor motorBike, 11 ms warm).  In server mode the data server
+# answers the same information request first (its process, the window waits without the
+# GIL); the files are then warm and the server keeps that reader for the reads that follow.
+# Local mode (no data server) is unchanged.  Appended so no register-cited line moves.
+async def _warmInServer(self, source):
+    try:
+        from foamflow.services.data_server.client import DataServerClient
+        client = DataServerClient.active()
+        if client is None or self._caseRoot is None:
+            return
+        await client.open(str(Path(self._caseRoot).resolve()), FileSystem.foamFilePath(), source)
+    except asyncio.CancelledError:
+        raise
+    except Exception:   # noqa: BLE001 - the window's own UpdateInformation still runs
+        logger.debug('data server information warm-up failed', exc_info=True)
+
+
+OpenFOAMReader._warmInServer = _warmInServer
+
+
+# R11.14 A2 a23x (FF-1116t): the default source needs the results context, which reads the
+# header of every file in every time directory; built on the GUI thread it stalled the
+# window (cold files: up to 0.25 s on the 3.8 M cases).  The context is built in a worker
+# thread first (ResultsService.refresh_context, paths only, adopted on the loop), then
+# _defaultSource answers from it.  Appended so no register-cited line moves.
+async def _defaultSourceOffThread(self, caseRoot):
+    try:
+        from foamflow.services.results.results_service import ResultsService
+        await ResultsService.instance().refresh_context(caseRoot)
+    except asyncio.CancelledError:
+        raise
+    except Exception:   # noqa: BLE001 - _defaultSource still answers (or probes processor0)
+        logger.debug('results context not built off the GUI thread', exc_info=True)
+    return self._defaultSource(caseRoot)
+
+
+OpenFOAMReader._defaultSourceOffThread = _defaultSourceOffThread

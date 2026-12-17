@@ -151,6 +151,14 @@ class ContextAPI(SubAPI):
         _ctx, rc = self._results_context()
         return self._resolve(rc, time, region)
 
+    def _resolve_case_time(self, time='latest') -> Resolution:
+        """FF-1114j: the time of the whole case (a graphic's time), with no region.
+
+        The time directories hold every region, so a multi-region case needs no region to name a time
+        (``resolve_time`` with region '' asks for one, because there a region selects the data)."""
+        _ctx, rc = self._results_context()
+        return self._resolve(rc, time, '')
+
     # ------------------------------------------------------------------ CTX-05
     def regions(self) -> tuple:
         self._require_case()

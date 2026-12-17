@@ -20,7 +20,7 @@ MAPPED_WALL_MESH_TYPES = ('mappedWall', 'mappedExtrudedWall', 'mappedFilmWall', 
 class Boundary(DictionaryFile):
     def __init__(self, rname: str, processorNo=None, location=None):
         # `location` targets another polyMesh of the same region -- a
-        # meshToMesh sequence's constant/[<region>/]meshes/<time>/polyMesh --
+        # meshToMesh sequence's constant/meshes/<time>/[<region>/]polyMesh --
         # so its patch types follow the main mesh's (WB-088).
         super().__init__(FileSystem.caseRoot(),
                          location if location is not None else self.polyMeshLocation(rname),
@@ -162,18 +162,21 @@ class Boundary(DictionaryFile):
 
     @classmethod
     def meshSequenceBoundaries(cls, rname: str) -> list:
-        """One Boundary per constant/[<rname>/]meshes/<time>/polyMesh/boundary.
+        """One Boundary per constant/meshes/<time>/[<rname>/]polyMesh/boundary.
 
         v13 meshToMesh reads each of those meshes at its time and maps the
         fields onto it, so a patch the GUI retypes on the main mesh (patch ->
         wall) must be retyped there too or the two disagree at every mesh-to-
-        mesh time (WB-088, movingCone).
+        mesh time (WB-088, movingCone). A region's meshes sit below the time
+        folder (D-M2MREG, base.dynamic_mesh.mesh_sequence.mesh_time_poly_mesh).
         """
-        meshes = FileSystem.constantPath(rname) / 'meshes'
-        if not meshes.is_dir():
+        from pathlib import Path
+        from foamflow.base.dynamic_mesh.mesh_sequence import MESHES_ROOT, mesh_time_poly_mesh
+        root = FileSystem.caseRoot()
+        if root is None or not (Path(root) / MESHES_ROOT).is_dir():
             return []
         found = []
-        for boundary in sorted(meshes.glob('*/polyMesh/boundary')):
+        for boundary in sorted(Path(root).glob((mesh_time_poly_mesh('*', rname or '') / 'boundary').as_posix())):
             location = boundary.parent.relative_to(FileSystem.caseRoot())
             found.append(cls(rname, location=location))
         return found

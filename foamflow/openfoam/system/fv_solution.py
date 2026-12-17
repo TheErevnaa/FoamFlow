@@ -340,7 +340,7 @@ class FvSolution(DictionaryFile):
         except Exception as exc:
             writer_fault('fv_solution.build', exc); logger.debug('PCM coupling probe failed; keeping the standard settings', exc_info=True)
 
-        if self._db.getValue(NumericalDB.NUMERICAL_CONDITIONS_XPATH + '/useMomentumPredictor') == 'false':
+        if not NumericalDB.useMomentumPredictor(self._db, self._rname):  # FF-1117b: absent = the module's v13 default
             momentumPredictor = 'off'
 
         from foamflow.openfoam.system.scalar_transport import written_scalars  # FA-RP4-1
@@ -1027,8 +1027,8 @@ class FvSolution(DictionaryFile):
             pass
 
 
-        energy_relax = 1 if self._region.isSolid() else self._db.getValue(underRelaxaitionFactorsXPath + '/energy')
-        energy_relax_final = 1 if self._region.isSolid() else self._db.getValue(underRelaxaitionFactorsXPath + '/energyFinal')
+        energy_relax = _pageFactor(self, 'energy', 1)  # FF-1119a: a transient case writes only what it states
+        energy_relax_final = _pageFactor(self, 'energyFinal', 1)
         try:
             from foamflow.openfoam.solver import findSolver
             cmd = findSolver(self._rname)
@@ -1113,16 +1113,16 @@ class FvSolution(DictionaryFile):
 
         relaxationFactors = {
                 'fields': {
-                    'p': self._db.getValue(underRelaxaitionFactorsXPath + '/pressure'),
-                    'pFinal': self._db.getValue(underRelaxaitionFactorsXPath + '/pressureFinal'),
-                    'p_rgh': self._db.getValue(underRelaxaitionFactorsXPath + '/pressure'),
-                    'p_rghFinal': self._db.getValue(underRelaxaitionFactorsXPath + '/pressureFinal'),
-                    'rho': self._db.getValue(underRelaxaitionFactorsXPath + '/density'),
-                    'rhoFinal': self._db.getValue(underRelaxaitionFactorsXPath + '/densityFinal'),
+                    'p': _pageFactor(self, 'pressure'),
+                    'pFinal': _pageFactor(self, 'pressureFinal'),
+                    'p_rgh': _pageFactor(self, 'pressure'),
+                    'p_rghFinal': _pageFactor(self, 'pressureFinal'),
+                    'rho': _pageFactor(self, 'density'),
+                    'rhoFinal': _pageFactor(self, 'densityFinal'),
                 },
                 'equations': {
-                    'U': self._db.getValue(underRelaxaitionFactorsXPath + '/momentum'),
-                    'UFinal': self._db.getValue(underRelaxaitionFactorsXPath + '/momentumFinal'),
+                    'U': _pageFactor(self, 'momentum'),
+                    'UFinal': _pageFactor(self, 'momentumFinal'),
                     'h': energy_relax,
                     'hFinal': energy_relax_final,
                     'e': energy_relax,
@@ -1132,18 +1132,18 @@ class FvSolution(DictionaryFile):
                     r'"e(|\..*)"': energy_relax,
                     r'"e(|\..*)Final"': energy_relax_final,
                     '"(k|epsilon|omega|nuTilda|gammaInt|ReThetat|R|v2|f|km|kl|kt|epsilonm)"':
-                        self._db.getValue(underRelaxaitionFactorsXPath + '/turbulence'),
+                        _pageFactor(self, 'turbulence'),
                     '"(k|epsilon|omega|nuTilda|gammaInt|ReThetat|R|v2|f|km|kl|kt|epsilonm)Final"':
-                        self._db.getValue(underRelaxaitionFactorsXPath + '/turbulenceFinal'),
+                        _pageFactor(self, 'turbulenceFinal'),
                     **{
-                        specie: self._db.getValue(underRelaxaitionFactorsXPath + '/species')
+                        specie: _pageFactor(self, 'species')
                         for specie in self._species.values()
                     },
                     **{
-                        f'{specie}Final': self._db.getValue(underRelaxaitionFactorsXPath + '/speciesFinal')
+                        f'{specie}Final': _pageFactor(self, 'speciesFinal')
                         for specie in self._species.values()
                     },
-                    'age': self._db.getValue(underRelaxaitionFactorsXPath + '/momentum'),
+                    'age': _pageFactor(self, 'momentum'),
                 }
             }
             
@@ -1160,10 +1160,10 @@ class FvSolution(DictionaryFile):
         # For multiphase model
         for mid in self._region.secondaryMaterials:
             material = MaterialDB.getOpenfoamName(mid)
-            relaxationFactors['equations'][f'alpha.{material}'] = self._db.getValue(
-                underRelaxaitionFactorsXPath + '/volumeFraction')
-            relaxationFactors['equations'][f'alpha.{material}Final'] = self._db.getValue(
-                underRelaxaitionFactorsXPath + '/volumeFractionFinal')
+            relaxationFactors['equations'][f'alpha.{material}'] = _pageFactor(self, 'volumeFraction'
+                )
+            relaxationFactors['equations'][f'alpha.{material}Final'] = _pageFactor(self, 'volumeFractionFinal'
+                )
 
         # Euler phase change (fvModels phaseChange, e.g. heatTransferLimited /
         # massDiffusionLimited): the model REQUIRES a 'phaseChange:mDot' field
@@ -1241,10 +1241,10 @@ class FvSolution(DictionaryFile):
             'relTol': relative
         }
 
-        relaxationFactors['equations']['scalar'] = self._db.getValue(
-            underRelaxaitionFactorsXPath + '/scalar')
-        relaxationFactors['equations']['scalarFinal'] = self._db.getValue(
-            underRelaxaitionFactorsXPath + '/scalarFinal')
+        relaxationFactors['equations']['scalar'] = _pageFactor(self, 'scalar'
+            )
+        relaxationFactors['equations']['scalarFinal'] = _pageFactor(self, 'scalarFinal'
+            )
 
         # Steady (SIMPLE) runs: drop the '<field>Final' relaxation entries.
         # Foundation 13 consults '<name>Final' on the FINAL iteration (the one
@@ -1295,7 +1295,7 @@ class FvSolution(DictionaryFile):
         # Explicit user overrides are applied AFTER the steady Final-strip:
         # the strip removes the writer's DEFAULT Final entries (safety), but a
         # user who deliberately set a finalFactor override must win last.
-        self._applyRelaxationOverrides(relaxationFactors); from foamflow.openfoam.system.region_numerics import applyEnergyRelaxation; applyEnergyRelaxation(self, relaxationFactors)  # GG-209 (M)
+        self._applyRelaxationOverrides(relaxationFactors); from foamflow.openfoam.system.region_numerics import applyEnergyRelaxation; applyEnergyRelaxation(self, relaxationFactors); _dropUnsetFactors(relaxationFactors)  # GG-209 (M), FF-1119a
 
         # FA-A73-2: PIMPLE.residualControl is the run's convergence criterion
         # (endIfConverged) whatever nOuterCorrectors is, so it is kept with one
@@ -5022,3 +5022,195 @@ def _userRelaxationRowsWin(writer, rf, before):
                         eqs[name] = before[name]
                     else:
                         eqs.pop(name)
+
+
+# ---- FF-1114c (R11.14 lane C, 2026-12-15): the run stop of a solidDisplacement case, PIMPLE residualControl D -------
+# beamEndLoad ran all 10,000 iterations at a D residual of 1e-10: FoamFlow wrote no residualControl for the structural
+# module, so the run could not stop on convergence. v13 foamRun builds pimpleSingleRegionControl (foamRun.C:113) whose
+# run() calls convergenceControl::endIfConverged (pimpleSingleRegionControl.C:106-113, convergenceControl.C:109-129);
+# the criteria are read from PIMPLE.residualControl, one absolute value per solved field
+# (singleRegionConvergenceControl.C:41-75), so `residualControl { D <tol>; }` ends the run once D's initial residual is
+# below it. foamMultiRun reads the same dict per region (pimpleMultiRegionControl.C:73-80, 248-262). Not the `D` key of
+# the PIMPLE dict itself, which is the per-step corrector tolerance (solidDisplacement.C:59, correctorTolerance); both
+# are written when stated. v13 has no default: empty or 0 writes nothing. A transient case writes it only with "Use
+# Criteria in Transient Run" ticked (NUM-D3, the same rule as every other criterion). Applied after every other build
+# pass (the solid-region tidy keeps only the energy entry), so it is appended last.
+_RUN_STOP_D_XPATH = NumericalDB.CONVERGENCE_CRITERIA_XPATH + '/D'
+
+
+def run_stop_d_value(writer) -> str:
+    """The run-stop D residual this writer's case or structural region states ('' = none)."""
+    db = writer._db
+    rname = _structural_region(writer)
+    if rname is not None:
+        from foamflow.coredb.structural_db import StructuralDB
+        xpath = StructuralDB.regionNumericsXPath(rname) + '/residualControlD'
+    else:
+        xpath = _RUN_STOP_D_XPATH
+    text = _optional_text(db, xpath)
+    if not text or _is_zero(text):
+        return ''
+    return text
+
+
+def _with_run_stop_d(writer):
+    data = writer._data
+    if not isinstance(data, dict) or not is_structural_solid(writer._rname):
+        return
+    algo = data.get('PIMPLE')
+    if not isinstance(algo, dict):
+        return
+    value = run_stop_d_value(writer)
+    if not value:
+        return
+    if GeneralDB.isTimeTransient():
+        from foamflow.openfoam.system.writers.fv_solution_writers import transient_criteria_on
+        if not transient_criteria_on(writer._db):
+            return
+    rc = algo.get('residualControl')
+    if not isinstance(rc, dict):
+        rc = algo['residualControl'] = {}
+    rc['D'] = value
+
+
+_build_before_run_stop_d = FvSolution.build
+
+
+def _build_with_run_stop_d(self):
+    result = _build_before_run_stop_d(self)
+    try:
+        _with_run_stop_d(self)
+    except Exception as exc:
+        writer_fault('fv_solution._with_run_stop_d', exc, dropped=True)
+    return result
+
+
+_build_with_run_stop_d.__wrapped__ = _build_before_run_stop_d
+FvSolution.build = _build_with_run_stop_d
+
+
+# ---- FF-1119a (R11.17 v1, owner YES 2026-12-16, relaxation option A). End of file: no line above moves. -----------
+# The page factors (pressure, momentum, energy, turbulence, density, volume fraction, scalar, species and their Final
+# twins) come from the steady block in a steady (SIMPLE) case, as before, and from the factors the user stated in a
+# transient (PIMPLE) case (NumericalDB.relaxationFactor). A factor a transient case does not state is not written:
+# v13 relaxes only what fvSolution names (solution.C:142-143 defaults 0, relaxField/relaxEquation solution.C:247-268),
+# so an absent entry is v13's 1, no relaxation (fluidisedBed, bubblePipe: `".*" 1` / empty). Entries the writer needs
+# for other reasons stay: the `<model>:mDot` fields a phase-change model looks up (fatal without, solution.C:278-293),
+# the transonic `equations p 1` top-up, Relaxation Overrides rows, a region's own energy factor, the fvDOM factor.
+def _pageFactor(writer, leaf, solid=None):
+    """The page factor *leaf* for this writer's region; None = not set (transient), nothing is written."""
+    transient = GeneralDB.isTimeTransient()
+    if transient:
+        return NumericalDB.relaxationFactor(writer._db, leaf, True)
+    if solid is not None and writer._region.isSolid():
+        return solid
+    return NumericalDB.relaxationFactor(writer._db, leaf, False)
+
+
+def _dropUnsetFactors(relaxationFactors):
+    """Remove the entries of factors that are not set (None) from fields / equations."""
+    if not isinstance(relaxationFactors, dict):
+        return
+    for bucket in ('fields', 'equations'):
+        block = relaxationFactors.get(bucket)
+        if isinstance(block, dict):
+            for key in [k for k, v in block.items() if v is None]:
+                base = _finalBase(key)
+                if base is not None and block.get(base) is not None:
+                    # A stated factor whose Final twin is not set: v13 falls back to the stated factor on the final
+                    # iteration (fvMatrix.C:578-598, GeometricField.C:1588-1607), so the unset Final is written as 1,
+                    # the unrelaxed final sweep the page promises.
+                    block[key] = '1'
+                else:
+                    block.pop(key)
+
+
+def _finalBase(key):
+    """'pFinal' -> 'p', '"(k|epsilon)Final"' -> '"(k|epsilon)"'; None when *key* is not a Final entry."""
+    if key.endswith('Final"'):
+        return key[:-len('Final"')] + '"'
+    if key.endswith('Final'):
+        return key[:-len('Final')]
+    return None
+
+
+def _dropEmptyRelaxation(data):
+    """A transient case that states no factor writes no relaxationFactors (nor an empty fields/equations)."""
+    if not isinstance(data, dict):
+        return
+    rf = data.get('relaxationFactors')
+    if not isinstance(rf, dict):
+        return
+    _dropUnsetFactors(rf)
+    for bucket in ('fields', 'equations'):
+        if bucket in rf and isinstance(rf[bucket], dict) and not rf[bucket]:
+            rf.pop(bucket)
+    if not rf:
+        data.pop('relaxationFactors')
+
+
+_build_before_ff1119a = FvSolution.build
+
+
+def _build_ff1119a(self):
+    result = _build_before_ff1119a(self)
+    try:
+        _eulerPhaseFactors(self, self._data)  # FF-1119n
+    except Exception as exc:  # noqa: BLE001 - the keys stay as built
+        writer_fault('fv_solution._eulerPhaseFactors', exc)
+    try:
+        _dropEmptyRelaxation(self._data)
+        _transientUnitEquations(self, self._data)  # FF-1119a owner choice A
+    except Exception as exc:  # noqa: BLE001 - the tidy is cosmetic; the built dict stays as it is
+        writer_fault('fv_solution._dropEmptyRelaxation', exc)
+    return result
+
+
+_build_ff1119a.__wrapped__ = _build_before_ff1119a
+FvSolution.build = _build_ff1119a
+
+
+# ---- FF-1119a owner choice A (2026-12-16) and FF-1119n (R11.17 v1). End of file: no line above moves. -------------
+# A transient case that states no factor writes `relaxationFactors { equations { ".*" 1; } }`, as 94 of v13's 216
+# PIMPLE/PISO tutorials do (fluidisedBed, ...). `1` is not the same as no entry: fvMatrix::relax(1) still makes the
+# matrix diagonally dominant (fvMatrix.C:709-712); test_25_fluidisedBed stops at step 62 without it. The pattern is
+# put first: v13 tries a dictionary's patterns from the last one inserted (dictionary.C lookup of patternEntries_),
+# so every other entry (a stated factor, an override row, the transonic `p 1`) keeps precedence. Fields stay absent.
+_UNIT_EQUATIONS = '".*"'
+_TURB_NAMES = '(k|epsilon|omega|nuTilda|gammaInt|ReThetat|R|v2|f|km|kl|kt|epsilonm)'
+
+
+def _transientUnitEquations(writer, data):
+    if not isinstance(data, dict) or not GeneralDB.isTimeTransient():
+        return
+    from foamflow.coredb.write_switches import isOn
+    if not isOn(writer._db, 'relaxationFactors'):
+        return
+    from foamflow.commands.numerics.conditions_rules import URF
+    if any(NumericalDB.transientRelaxationFactor(writer._db, leaf) for _control, leaf, _label in URF):
+        return  # the user states factors: only those (and their Final twins) are written
+    rf = data.setdefault('relaxationFactors', {})
+    eqs = rf.get('equations') or {}
+    if _UNIT_EQUATIONS not in eqs:
+        rf['equations'] = {_UNIT_EQUATIONS: '1', **eqs}
+
+
+def _eulerPhaseFactors(writer, data):
+    r"""FF-1119n: multiphaseEuler solves U.<phase>, k.<phase>, epsilon.<phase>...; the plain `U` and
+    `"(k|epsilon|...)"` keys match none of them (an exact keyword, a full-match pattern: dictionary.C), so the page's
+    Momentum and Turbulence factors had no effect. They are written as `"U(|\..*)"` / `"<turb>(|\..*)"` (and the
+    Final twins), the form the energy factors already use (`"h(|\..*)"`)."""
+    rf = data.get('relaxationFactors') if isinstance(data, dict) else None
+    eqs = rf.get('equations') if isinstance(rf, dict) else None
+    if not isinstance(eqs, dict):
+        return
+    from foamflow.openfoam.v13.euler_bc_policy import is_multiphase_euler
+    if not is_multiphase_euler(rname=writer._rname):
+        return
+    renames = {
+        'U': r'"U(|\..*)"', 'UFinal': r'"U(|\..*)Final"',
+        f'"{_TURB_NAMES}"': rf'"{_TURB_NAMES}(|\..*)"', f'"{_TURB_NAMES}Final"': rf'"{_TURB_NAMES}(|\..*)Final"',
+    }
+    if not any(k in eqs for k in renames):
+        return
+    rf['equations'] = {renames.get(k, k): v for k, v in eqs.items()}

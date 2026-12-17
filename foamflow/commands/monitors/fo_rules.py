@@ -345,7 +345,7 @@ def build(v: dict, base, fields_check=None):
 def save(v: dict, base, is_new: bool, fields_check=None):
     """Check and store; returns the stored configuration (raises Refused)."""
     from foamflow.base.monitor.monitor import MonitorManager
-    data = build(v, base, fields_check)
+    v = _field_writer_values(v); data = _field_writer_cadence(build(v, base, fields_check), v)  # noqa: E702 FF-1117l, one line
     try:
         if is_new:
             MonitorManager.addFunctionObjectMonitor(data)
@@ -407,3 +407,56 @@ def starter_row(name: str) -> dict:
     """One starter as `monitors.choices` lists it."""
     foType, entries = starter(name)
     return {'name': name, 'type': foType, 'entries': entries, 'group': _group_of(name)}
+
+
+# --------------------------------------------------------------------------- FF-1117l (R11.15, owner yes 2026-12-16)
+# A function object that writes volume fields defaults to Write Control writeTime (v13
+# etc/caseDicts/functions/fields/*: writeControl writeTime); its field is still computed every step, so monitors
+# sample each step. An explicit timeStep choice is stored as the cadence, so the writer keeps it. Residuals, Courant
+# and turbulenceFields keep timeStep (owner); text-output function objects are unchanged.
+FIELD_WRITING_REGISTRY_KEYS = frozenset(('MachNo', 'Q', 'vorticity', 'wallShearStress', 'yPlus', 'wallHeatFlux',
+                                         'heatTransferCoeff', 'pressure_total', 'exprField_celsius', 'streamLine'))
+
+
+def writes_fields(key: str) -> bool:
+    from foamflow.openfoam.function_objects import generic_fo
+    return key in FIELD_WRITING_REGISTRY_KEYS or key in generic_fo.FIELD_WRITING_TYPED_KEYS
+
+
+def default_write_control(key: str) -> str:
+    return 'writeTime' if writes_fields(key) else 'timeStep'
+
+
+_valuesOfBefore1117l = values_of
+
+
+def _field_writer_values(v: dict) -> dict:
+    """An API call that names no write control for a field writer gets writeTime (save builds from this)."""
+    v = dict(v)
+    if not v.get('write_control') and writes_fields(v.get('function_object')) \
+            and str(v.get('write_interval') or '1').strip() in ('1', '1.0'):
+        v['write_control'], v['write_interval'] = 'writeTime', '1'
+    return v
+
+
+def _field_writer_cadence(data, v: dict):
+    """The default writeTime/1 stores no cadence (execute stays every step); an explicit timeStep is kept."""
+    key = v.get('function_object')
+    if not writes_fields(key):
+        return data
+    if data.options.get('cadence') == {'control': 'writeTime', 'interval': 1.0}:
+        data.options = {k: x for k, x in data.options.items() if k != 'cadence'}
+    elif not data.options.get('cadence') and (v.get('write_control') or 'timeStep') == 'timeStep' \
+            and not own_cadence(key, (v.get('age') or {}).get('execute_control', 'timeStep')):
+        data.options = {**data.options, 'cadence': {'control': 'timeStep', 'interval': int(data.monitorBase.writeInterval)}}
+    return data
+
+
+def _values_of_1117l(data) -> dict:
+    out = _valuesOfBefore1117l(data)
+    if writes_fields(data.functionObjectKey) and not (data.options or {}).get('cadence'):
+        out['write_control'], out['write_interval'] = 'writeTime', '1'   # what the writer writes without a cadence
+    return out
+
+
+values_of = _values_of_1117l   # FF-1117l: what the dialog shows for a field writer without a cadence

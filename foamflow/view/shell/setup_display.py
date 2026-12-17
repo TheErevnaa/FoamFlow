@@ -49,6 +49,43 @@ class ViewRef:
     what: str
 
 
+@dataclass(frozen=True)
+class ContextRef:
+    """R11.19 r1119-g: the Setup mesh drawn as context on Results pages: 'mesh' (all of
+    it) or 'edges' (its cell edges).  Results pages only; the Setup view is not touched."""
+    what: str
+
+
+class ContextVisibility(QObject):
+    """VisibilityModel of the Results pages' context-mesh rows.  The state lives in
+    this module (resultsMeshContext); a click goes through ``setter(visible, edges)``,
+    which is the viewport.mesh_context.set operation in the live window."""
+
+    changed = Signal(object)
+
+    def __init__(self, parent: Optional[QObject] = None,
+                 setter: Optional[Callable[..., Any]] = None):
+        super().__init__(parent)
+        self._setter = setter
+
+    def isVisible(self, ref: Any) -> bool:
+        state = resultsMeshContext()
+        return bool(state['edges'] if ref.what == 'edges' else state['visible'])
+
+    def setVisible(self, ref: Any, on: bool) -> None:
+        state = resultsMeshContext()
+        key = 'edges' if ref.what == 'edges' else 'visible'
+        state[key] = bool(on)
+        if self._setter is not None:
+            self._setter(visible=state['visible'], edges=state['edges'])
+        else:
+            setResultsMeshContext(**state)
+        self.changed.emit(ref)
+
+    def isolate(self, ref: Any) -> None:
+        self.setVisible(ref, True)
+
+
 class SetupVisibility(QObject):
     """VisibilityModel over the mesh model's boundary actors and the RenderingView's
     two whole-view switches."""
@@ -149,18 +186,32 @@ def viewGroup():
     return group
 
 
+def contextGroup():
+    """R11.19 r1119-g: the two context-mesh rows above the Results rows: the Setup
+    mesh drawn behind every graphic, and its cell edges (Results pages only)."""
+    from foamflow.view.results.workspace.display_list import DispGroup, DispItem
+    group = DispGroup('Setup mesh', 'Surfaces')
+    group.items = [DispItem(ref=ContextRef('mesh'), name='Mesh'),
+                   DispItem(ref=ContextRef('edges'), name='Mesh edges')]
+    return group
+
+
 class RoutedVisibility(QObject):
     """One model for the DisplayList: boundary ids to the mesh, the rest to
     the Results model (built lazily, with the Results page)."""
 
     changed = Signal(object)
 
-    def __init__(self, setup: SetupVisibility, resultsModel: Callable[[], Optional[Any]]):
+    def __init__(self, setup: SetupVisibility, resultsModel: Callable[[], Optional[Any]],
+                 context: Optional[ContextVisibility] = None):
         super().__init__()
         self._setup = setup
         self._resultsModel = resultsModel
+        self._context = context
         self._bound = None
         setup.changed.connect(self.changed)
+        if context is not None:
+            context.changed.connect(self.changed)
 
     def _results(self):
         m = self._resultsModel()
@@ -173,6 +224,8 @@ class RoutedVisibility(QObject):
         return m
 
     def _route(self, ref):
+        if isinstance(ref, ContextRef):
+            return self._context
         return self._setup if isinstance(ref, (BoundaryRef, ViewRef)) else self._results()
 
     def isVisible(self, ref: Any) -> bool:
@@ -207,11 +260,75 @@ def setupMeshActors() -> list:
     return [a for info in infos.values() for a in (info.face, info.feature) if a is not None]
 
 
-def setSetupMeshContext(onResults: bool) -> None:
+#: R11.19 r1119-g: the context mesh switches of the Results pages (session only).
+#: visible False: the Setup mesh (or the Results canvas's own base mesh) is not
+#: drawn on Results pages; edges False: drawn without its cell edges.
+_CONTEXT = {'visible': True, 'edges': True}
+#: what setSetupMeshContext last applied, so a Setup page undoes only that
+_APPLIED = {'hidden': False, 'edgesOff': False}
+
+
+def resultsMeshContext() -> dict:
+    """The Results pages' context-mesh switches: {'visible': bool, 'edges': bool}."""
+    return dict(_CONTEXT)
+
+
+def setResultsMeshContext(visible: Optional[bool] = None, edges: Optional[bool] = None) -> dict:
+    """Set the switches (None keeps one); the next setSetupMeshContext applies them."""
+    if visible is not None:
+        _CONTEXT['visible'] = bool(visible)
+    if edges is not None:
+        _CONTEXT['edges'] = bool(edges)
+    return resultsMeshContext()
+
+
+def _restoreSetupEdges(actors) -> None:
+    """Give the Setup mesh actors back the edges their display mode draws."""
+    try:
+        from foamflow.app import app
+        mesh = app.meshModel() if app.meshModelLoaded() else None
+    except Exception:
+        mesh = None
+    apply = getattr(mesh, '_applyDisplayMode', None)
+    for actor in actors:
+        try:
+            if apply is not None:
+                apply(actor)
+            else:
+                actor.GetProperty().EdgeVisibilityOn()
+        except Exception:
+            logger.debug('setup mesh edges not restored', exc_info=True)
+
+
+def setSetupMeshContext(onResults: bool, baseActors=()) -> bool:
     """A5A-P2: on Results pages the Setup mesh is translucent context, as the
     Results canvas draws its own base mesh, so it no longer hides the graphics
     inside the domain; Setup pages get the opaque mesh back.  MeshModel never
-    sets opacity itself (its display modes change colour/representation only)."""
+    sets opacity itself (its display modes change colour/representation only).
+
+    R11.19 r1119-g: on Results pages the context switches (resultsMeshContext)
+    hide the mesh (actor visibility off; MeshModel adds/removes actors and never
+    sets the flag) or its edges.  ``baseActors`` are the Results canvas's own base
+    mesh actors, drawn when no Setup mesh model is loaded; the same switches apply.
+    Setup pages get back what was hidden here, nothing else.  True when the
+    hidden/edges state changed (the caller renders)."""
     opacity = RESULTS_CONTEXT_OPACITY if onResults else 1.0
-    for actor in setupMeshActors():
+    hide = bool(onResults and not _CONTEXT['visible'])
+    edgesOff = bool(onResults and not _CONTEXT['edges'])
+    actors = setupMeshActors()
+    for actor in actors:
         actor.GetProperty().SetOpacity(opacity)
+        if hide:
+            actor.VisibilityOff()
+        elif _APPLIED['hidden']:
+            actor.VisibilityOn()
+        if edgesOff:
+            actor.GetProperty().EdgeVisibilityOff()
+    if _APPLIED['edgesOff'] and not edgesOff:
+        _restoreSetupEdges(actors)
+    for actor in baseActors or ():
+        actor.SetVisibility(not hide)
+        actor.GetProperty().SetEdgeVisibility(not edgesOff)   # the base mesh draws its edges
+    changed = (hide, edgesOff) != (_APPLIED['hidden'], _APPLIED['edgesOff'])
+    _APPLIED['hidden'], _APPLIED['edgesOff'] = hide, edgesOff
+    return changed

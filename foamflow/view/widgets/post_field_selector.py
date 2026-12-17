@@ -39,3 +39,13 @@ def loadMonitorFieldsComboBox(fieldComboBox, includeCoordinate=False):
     for x in ExpressionManager.getExpressions():
         field = ExpressionField(x.uuid)
         fieldComboBox.addItem(field.text, field)
+
+
+# R11.14 lane E (FF-1114h): the Results report dialogs (point / surface / volume,
+# run by foamPostProcess on a written time) also offer sigmaEq and the components
+# and magnitude of sigma of a solidDisplacement region; the monitor dialogs keep
+# loadReportFieldsComboBox (a run-time function object cannot read them).
+def loadPostProcessReportFieldsComboBox(fieldComboBox, includeCoordinate=False):
+    from foamflow.openfoam.solver_field import postProcessReportFields
+    for field in postProcessReportFields(includeCoordinate):
+        fieldComboBox.addItem(field.text, field)

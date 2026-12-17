@@ -719,7 +719,7 @@ async def _acceptInOneOperation(self):
                            ('scalars', inputs.get('scalars')),
                            ('species', inputs.get('species')),
                            ('inlet_pressure', {'pressure_treatment': self._inletPressureWidget._treatment.currentData()
-                                               or 'fieldDefault'}),
+                                               or 'fieldDefault', **self._inletPressureWidget.gammaValues()}),  # FF-1119l
                            ('velocity_seed', {'velocity_seed': self._velocitySeedWidget._seed.text()}),
                            ('flow_rate_functions', dict(zip(('rate', 'rpm', 'radial'),
                                                             (_functions.as_dict(f) for f in functions)))),

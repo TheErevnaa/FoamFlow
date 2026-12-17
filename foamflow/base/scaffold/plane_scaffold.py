@@ -4,14 +4,14 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPlane, vtkPolyData
-from vtkmodules.vtkFiltersCore import vtkCutter, vtkClipPolyData
+from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData
+# R11.14 A2.4 P2: the cut is volume_ops request scaffold.plane (scaffold_ops)
 
 from foamflow.coredb import coredb
 from foamflow.coredb.libdb import E, nsmap
 from foamflow.base.scaffold.scaffold import Scaffold
-from foamflow_core.openfoam.polymesh import collectInternalMesh
-from foamflow_core.vtk_threads import vtk_run_in_thread
+from foamflow.volume_ops import scaffold_ops
+# (no volume filter or volume read in this module)
 
 
 @dataclass
@@ -111,42 +111,18 @@ class PlaneScaffold(Scaffold):
     def removeElement(self):
         coredb.CoreDB().removeElement(Scaffold.SCAFFOLDS_PATH + '/planeScaffolds' + self.xpath())
 
+    def requestParams(self) -> dict:
+        """The plain inputs of ``scaffold.plane`` (R11.14 A2.4 P2)."""
+        bounds = None
+        if self.bounded:
+            bounds = [float(self.boundsMinX), float(self.boundsMaxX),
+                      float(self.boundsMinY), float(self.boundsMaxY),
+                      float(self.boundsMinZ), float(self.boundsMaxZ)]
+        return {'origin': [float(self.originX), float(self.originY), float(self.originZ)],
+                'normal': [float(self.normalX), float(self.normalY), float(self.normalZ)],
+                'bounds': bounds}
+
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
-        mesh = await collectInternalMesh(mBlock)
-
-        plane = vtkPlane()
-        plane.SetOrigin(float(self.originX), float(self.originY), float(self.originZ))
-        plane.SetNormal(float(self.normalX), float(self.normalY), float(self.normalZ))
-
-        cutter = vtkCutter()
-        cutter.SetInputData(mesh)
-        cutter.SetCutFunction(plane)
-
-        if not self.bounded:
-            await vtk_run_in_thread(cutter.Update)
-            return cutter.GetOutput()
-
-        # W4 SCF (W4-GEO-02): keep the part inside the box by clipping with its
-        # six half-spaces, one plane at a time.  A vtkBox clip function is a
-        # distance field that is not linear across a cell, so the interpolated
-        # cut points fell inside the box and the kept polygon lost 5-8 % of its
-        # area.  A plane is linear, so each clip is exact: the result is the
-        # polygon boundedPlanePolygon previews and the function-object plan uses.
-        bounds = (float(self.boundsMinX), float(self.boundsMaxX),
-                  float(self.boundsMinY), float(self.boundsMaxY),
-                  float(self.boundsMinZ), float(self.boundsMaxZ))
-        last = cutter
-        for axis in range(3):
-            for value, sign in ((bounds[2 * axis], 1.0), (bounds[2 * axis + 1], -1.0)):
-                origin, normal = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
-                origin[axis], normal[axis] = value, sign
-                half = vtkPlane()
-                half.SetOrigin(*origin)
-                half.SetNormal(*normal)     # keeps sign * (x - value) >= 0
-                clip = vtkClipPolyData()
-                clip.SetInputConnection(last.GetOutputPort())
-                clip.SetClipFunction(half)
-                last = clip
-
-        await vtk_run_in_thread(last.Update)
-        return last.GetOutput()
+        # R11.14 A2.4 P2: the cut (and the W4-GEO-02 box clip) runs where the
+        # volume is, as volume_ops request scaffold.plane.
+        return await scaffold_ops.dataSet('scaffold.plane', self.requestParams(), mBlock)

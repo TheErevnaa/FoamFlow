@@ -72,22 +72,13 @@ BASE_UNITS = {'volume': 'm3', 'fraction': '1'}
 # -- geometry helpers ---------------------------------------------------------
 
 def cellVolumes(internal) -> np.ndarray:
-    """VTK geometric cell volumes [m3], the same computation as
-    ``services/results_api/_plot_frames.cell_volumes`` (copied: importing it
-    would load the results_api package into this pure module)."""
-    from vtkmodules.util.numpy_support import vtk_to_numpy
-    from vtkmodules.vtkFiltersVerdict import vtkCellSizeFilter
+    """VTK geometric cell volumes [m3], the same computation as the plots take
+    (``foamflow.volume_ops.number_ops.cellSizes``, R11.14 A2.4 P5: it runs where
+    the volume is held)."""
     if internal.GetNumberOfCells() == 0:
         return np.zeros(0)
-    sizes = vtkCellSizeFilter()
-    sizes.SetInputData(internal)
-    sizes.SetComputeVertexCount(False)
-    sizes.SetComputeLength(False)
-    sizes.SetComputeArea(False)
-    sizes.SetComputeVolume(True)
-    sizes.SetComputeSum(False)
-    sizes.Update()
-    return np.abs(vtk_to_numpy(sizes.GetOutput().GetCellData().GetArray('Volume'))).astype(np.float64)
+    from foamflow.volume_ops.number_ops import cellSizes
+    return cellSizes(internal).astype(np.float64)
 
 
 def meshSignature(internal) -> str:
@@ -170,16 +161,18 @@ def cellSetPath(caseRoot, region: str, name: str) -> Path:
 
 
 def readCellSetLabels(path) -> list:
-    """Labels of an ASCII OpenFOAM cellSet file (``N ( l0 l1 ... )``).
+    """Labels of an OpenFOAM cellSet file (``N ( l0 l1 ... )``), ASCII or binary.
 
-    Same reading as ``region_scaffold.readCellSetLabels`` (copied: that module
-    imports CoreDB)."""
+    FF-1114s: a v13 topoSet run with ``writeFormat binary`` writes ``format binary`` in the header but its
+    labelHashSet items as text (HashTableIO.C:224-251, ``os << label`` is text); a binary labelList (raw
+    32-bit labels, v13 UListIO.C:96-162) is read too. Both go through ``polymesh_io.read_label_list``."""
     raw = Path(path).read_bytes()
     if raw[:2] == b'\x1f\x8b':
         raise ValueError(f'{path}: compressed cell sets are not supported')
-    text = raw.decode('utf-8', errors='replace')
-    if re.search(r'\bformat\s+binary\s*;', text):
-        raise ValueError(f'{path}: binary cell sets are not supported')
+    text = raw.decode('latin-1')
+    if re.search(r'\bformat\s+binary\s*;', text[:4096]):
+        from foamflow.services.dynamic_mesh.remesh.polymesh_io import read_label_list
+        return read_label_list(path).tolist()
     text = re.sub(r'//[^\n]*|/\*.*?\*/', ' ', text, flags=re.S)
     text = re.sub(r'FoamFile\s*\{[^}]*\}', ' ', text, flags=re.S)
     m = re.search(r'(?:^|\s)(\d+)\s*\(([^)]*)\)', text)
@@ -193,7 +186,7 @@ def readCellSetLabels(path) -> list:
 
 def cellSetNames(caseRoot, region: str = '') -> list:
     """Names of the cell sets of a region that ``readCellSetLabels`` can read:
-    ASCII, uncompressed files of class ``cellSet`` in
+    ASCII or binary (FF-1114s), uncompressed files of class ``cellSet`` in
     ``constant[/<region>]/polyMesh/sets``.  Sorted; [] when there is no folder."""
     folder = cellSetPath(caseRoot, region, '')
     if not folder.is_dir():
@@ -209,8 +202,8 @@ def cellSetNames(caseRoot, region: str = '') -> list:
             continue
         if head[:2] == b'\x1f\x8b':
             continue
-        text = head.decode('utf-8', errors='replace')
-        if not re.search(r'\bclass\s+cellSet\s*;', text) or re.search(r'\bformat\s+binary\s*;', text):
+        text = head.decode('latin-1')
+        if not re.search(r'\bclass\s+cellSet\s*;', text):
             continue
         names.append(path.name)
     return sorted(names)
@@ -233,14 +226,8 @@ def _arrayValues(internal, name: str, pointData: str):
         if pointData != 'average':
             return None, (f'field "{name}" exists only as point values; choose '
                           '"average point values to cells" to use it')
-        from vtkmodules.vtkFiltersCore import vtkPointDataToCellData
-        p2c = vtkPointDataToCellData()
-        p2c.SetInputData(internal)
-        p2c.ProcessAllArraysOff()
-        p2c.AddPointDataArray(name)
-        p2c.PassPointDataOff()
-        p2c.Update()
-        arr = p2c.GetOutput().GetCellData().GetArray(name)
+        from foamflow.volume_ops.number_ops import pointToCellArray
+        arr = pointToCellArray(internal, name)
         if arr is None:
             return None, f'field "{name}" could not be averaged to cells'
     return vtk_to_numpy(arr), ''
@@ -451,13 +438,8 @@ def reduce(evaluation: SelectionEvaluation, internal, field: str, component: str
 # -- geometry output ----------------------------------------------------------
 
 def _extractCells(internal, cellIds):
-    from vtkmodules.vtkFiltersCore import vtkExtractCells
-    ids = np.ascontiguousarray(cellIds, dtype=np.int64)
-    extract = vtkExtractCells()
-    extract.SetInputData(internal)
-    extract.SetCellIds(ids, len(ids))
-    extract.Update()
-    return extract.GetOutput()
+    from foamflow.volume_ops.number_ops import extractCells
+    return extractCells(internal, cellIds)
 
 
 def _fieldData(dataSet, evaluation):
@@ -502,17 +484,18 @@ def extract(internal, evaluation: SelectionEvaluation):
     return out
 
 
-def exterior(internal, evaluation: SelectionEvaluation):
+def exterior(internal, evaluation: SelectionEvaluation, *, decomposed: bool = False):
     """Outer surface of the selected cells (vtkPolyData) with field data
-    ``SelectedCells``, ``SelectedVolume`` and ``Definition``."""
+    ``SelectedCells``, ``SelectedVolume`` and ``Definition``.
+
+    ``decomposed``: the mesh was read from processor folders (pieces appended
+    without merging points); the faces two processors share are dropped
+    (FF-1116a, the outer-surface rule)."""
     from vtkmodules.vtkCommonDataModel import vtkPolyData
-    from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
     out = vtkPolyData()
     if evaluation.status == 'ok' and internal is not None and internal.GetNumberOfCells() == evaluation.cellCount:
-        surface = vtkDataSetSurfaceFilter()
-        surface.SetInputData(_extractCells(internal, evaluation.cellIds))
-        surface.Update()
-        out.ShallowCopy(surface.GetOutput())
+        from foamflow.volume_ops.number_ops import cellsSurface
+        out.ShallowCopy(cellsSurface(_extractCells(internal, evaluation.cellIds), decomposed))
         if out.GetCellData().GetArray('vtkOriginalCellIds') is not None:
             out.GetCellData().RemoveArray('vtkOriginalCellIds')
     _fieldData(out, evaluation)

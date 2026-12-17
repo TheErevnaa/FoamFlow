@@ -387,3 +387,31 @@ def _fx6_name_structured_transport():
 
 
 _fx6_name_structured_transport()
+
+
+# FF-1116v (R11.14 A2 boot): the probe's snapshot no longer deep-copies the whole store on every save of an
+# owning operation (on the 3.8 M motorBike store a save froze the window ~0.4 s, most of it two serialisations
+# and this copy). The bytes taken on entry are the snapshot: when the probe left the store unchanged (the
+# common case) nothing is copied; when it changed it, the tree is rebuilt from those bytes (the same document
+# the deep copy held: elements, text, tails, attributes, comments). Module tail: cited lines stay where they are.
+class _store_untouched:      # noqa: F811
+    """A writer's build may fill defaults into the store while it reads it; a probe must leave the store as it
+    found it (the save keeps only what the operation wrote), so the tree is put back after the probe."""
+    def __enter__(self):
+        from foamflow.coredb import coredb
+        self._db = coredb.CoreDB() if coredb.loaded() else None
+        if self._db is not None:
+            self._xml = self._db.getXmlString()
+            self._count = self._db._configCount
+        return self
+
+    def __exit__(self, *exc):
+        db = self._db
+        if db is not None and db.getXmlString() != self._xml:
+            from lxml import etree
+            from foamflow.coredb.coredb import _reload_coredb_reader
+            parser = etree.XMLParser(huge_tree=True)
+            db._xmlTree = etree.fromstring(self._xml, parser).getroottree()
+            db._configCount = self._count
+            _reload_coredb_reader()
+        return False

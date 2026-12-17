@@ -1513,3 +1513,96 @@ TurbulenceModelDialog.__init__ = _init_gw6
 TurbulenceModelDialog._updateV13Coeffs = _updateV13Coeffs_gw6
 TurbulenceModelDialog._updateRequiredFields = _updateRequiredFields_gw6
 TurbulenceModelDialog._onV13ModelSelected = _onV13ModelSelected_gw6
+
+
+# R11.17 v2, FF-1119d (owner yes 2026-12-16): "Laminar Heat Transfer". A laminar single-component region gets no
+# constant/thermophysicalTransport by default, and OpenFOAM v13 then selects unityLewisFourier
+# (laminarThermophysicalTransportModel.C:105-116). Fourier stays a choice and is then written (Fourier.C:100-146).
+# Shown with the energy model on and a laminar (not inviscid) selection; OK hands it to models.turbulence.save
+# (laminar_thermophysical_transport). Appended so that no line the register cites moves.
+_init_before_ff1119d = TurbulenceModelDialog.__init__
+
+
+def _init_ff1119d(self, *args, **kwargs):
+    _init_before_ff1119d(self, *args, **kwargs)
+    if not getattr(self, '_is_v13', False):
+        return
+    from PySide6.QtWidgets import QComboBox, QFormLayout, QGroupBox
+    from foamflow.openfoam.validation.species_transport_rules import LAMINAR_DEFAULT, LAMINAR_FOURIER
+    group = QGroupBox(self.tr('Laminar Heat Transfer'), self._ui.widget_4)
+    group.setObjectName('laminarHeatTransferGroup')
+    form = QFormLayout(group)
+    configure_form_layout(form, wrap=True)
+    combo = QComboBox(group)
+    combo.setObjectName('laminarThermophysicalTransport')
+    combo.addItem(self.tr('OpenFOAM default (unityLewisFourier, no file written)'), LAMINAR_DEFAULT)
+    combo.addItem(self.tr('Fourier (written to constant/thermophysicalTransport)'), LAMINAR_FOURIER)
+    combo.setToolTip(self.tr(
+        'Heat flux model of a laminar, single-component fluid region.\n'
+        'OpenFOAM default: no constant/thermophysicalTransport is written and OpenFOAM v13 selects '
+        'unityLewisFourier, q = -(kappa/Cv) grad(e).\n'
+        'Fourier: q = -kappa grad(T); it differs from the default where Cv varies with temperature '
+        '(e.g. a JANAF gas with a large wall temperature difference).\n'
+        'A mixture region uses the Species / Combustion setting instead.'))
+    form.addRow(self.tr('Heat flux model:'), combo)
+    self._laminarTtmGroup = group
+    self._laminarTtmCombo = combo
+    right = self._ui.verticalLayout_16
+    at = right.indexOf(self._v13PrtGroup)
+    right.insertWidget(at + 1 if at >= 0 else 1, group)
+    _ff1119dLoadCombo(self)
+
+
+def _ff1119dLoadCombo(self):
+    from foamflow.openfoam.validation.species_transport_rules import laminar_model
+    try:
+        value = laminar_model(coredb.CoreDB())
+    except (LookupError, AttributeError, TypeError):
+        value = None
+    index = self._laminarTtmCombo.findData(value) if value else 0
+    self._laminarTtmCombo.setCurrentIndex(max(index, 0))
+    _ff1119dRefresh(self)
+
+
+def _ff1119dRefresh(self):
+    group = getattr(self, '_laminarTtmGroup', None)
+    if group is None:
+        return
+    from foamflow.openfoam.v13.turbulence_registry import TurbulenceRegistry
+    try:
+        checked = self._v13ModelRadios.checkedData()
+    except (KeyError, IndexError):
+        checked = 'laminar'
+    entry = TurbulenceRegistry.instance().get_model(self._currentV13Key())
+    laminar = (getattr(entry, 'simulation_type', '') or 'laminar') == 'laminar'
+    group.setVisible(ModelsDB.isEnergyModelOn() and laminar and checked != 'inviscid')
+
+
+def _load_ff1119d(self, *args, **kwargs):
+    result = _load_before_ff1119d(self, *args, **kwargs)
+    if getattr(self, '_laminarTtmCombo', None) is not None:
+        _ff1119dLoadCombo(self)
+    return result
+
+
+def _onV13ModelSelected_ff1119d(self, *args, **kwargs):
+    result = _onV13ModelSelected_before_ff1119d(self, *args, **kwargs)
+    _ff1119dRefresh(self)
+    return result
+
+
+def _v13SelectorParams_ff1119d(self):
+    params = _v13SelectorParams_before_ff1119d(self)
+    if getattr(self, '_laminarTtmCombo', None) is not None:
+        params['laminar_thermophysical_transport'] = self._laminarTtmCombo.currentData()
+    return params
+
+
+_load_before_ff1119d = TurbulenceModelDialog._load
+_onV13ModelSelected_before_ff1119d = TurbulenceModelDialog._onV13ModelSelected
+_v13SelectorParams_before_ff1119d = TurbulenceModelDialog._v13SelectorParams
+functools.update_wrapper(_init_ff1119d, _init_before_ff1119d)
+TurbulenceModelDialog.__init__ = _init_ff1119d
+TurbulenceModelDialog._load = _load_ff1119d
+TurbulenceModelDialog._onV13ModelSelected = _onV13ModelSelected_ff1119d
+TurbulenceModelDialog._v13SelectorParams = _v13SelectorParams_ff1119d  # merged into _turbulenceParams (params.update)

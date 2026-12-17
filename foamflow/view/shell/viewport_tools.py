@@ -301,11 +301,14 @@ class ViewportTools(QObject):
         # one list for both page families (mockup renderDisp): boundary patches
         # on Setup, the Results tree's graphics and surfaces on Results pages
         from foamflow.view.results.workspace.display_list import DisplayList
-        from foamflow.view.shell.setup_display import (RoutedVisibility, SetupVisibility,
-                                                       setupGroups, viewGroup)
+        from foamflow.view.shell.setup_display import (ContextVisibility, RoutedVisibility,
+                                                       SetupVisibility, setupGroups, viewGroup)
         self._setupGroups = setupGroups
         self._viewGroup = viewGroup
-        model = RoutedVisibility(SetupVisibility(self, self._canvas), self._visibilityModel)
+        # R11.19 r1119-g: the Results pages' Setup-mesh rows run viewport.mesh_context.set
+        context = ContextVisibility(self, lambda **kw: self._cmd('viewport.mesh_context.set',
+                                                                 'setMeshContext', **kw))
+        model = RoutedVisibility(SetupVisibility(self, self._canvas), self._visibilityModel, context)
         self._display = DisplayList(model, self._dispRows)
         self._display.setSetupPage(not isResultsPage(self._shell.lastPage()))
         self._display.attach(self._shell.overlayHost())
@@ -361,9 +364,24 @@ class ViewportTools(QObject):
             return [self._viewGroup()] + groups if groups else []   # no patches: no mesh yet
         page = self._resultsPage()
         rows = getattr(page, 'displayListGroups', None)
-        if callable(rows):
-            return rows()
-        return []
+        groups = list(rows()) if callable(rows) else []
+        # R11.19 r1119-g: the Setup mesh drawn behind the graphics can be hidden here
+        if self._contextMeshShown():
+            from foamflow.view.shell.setup_display import contextGroup
+            groups.insert(0, contextGroup())
+        return groups
+
+    def _baseMeshActors(self) -> list:
+        """The Results canvas's own base mesh (drawn only with no Setup mesh model)."""
+        return list(getattr(self._canvas(), '_baseMeshActors', None) or ())
+
+    def _contextMeshShown(self) -> bool:
+        """A mesh is drawn as context on the Results pages (Setup mesh or base mesh)."""
+        try:
+            from foamflow.view.shell.setup_display import setupMeshActors
+            return bool(setupMeshActors() or self._baseMeshActors())
+        except Exception:
+            return False
 
     def _installTimeStrip(self) -> None:
         canvas = self._canvas()
@@ -503,11 +521,19 @@ def install(window, shell) -> ViewportTools:
     return ViewportTools(window, shell)
 
 
-def _applySetupMeshContext(self, page) -> None:
-    """A5A-P2: ghost the Setup mesh on Results pages (setup_display.setSetupMeshContext)."""
+def _applySetupMeshContext(self, page, render: bool = False) -> None:
+    """A5A-P2: ghost the Setup mesh on Results pages (setup_display.setSetupMeshContext).
+    R11.19 r1119-g: also the Results context switches (viewport.mesh_context.set), on
+    the Setup mesh and on the Results canvas's own base mesh; renders when they changed."""
     try:
         from foamflow.view.shell.setup_display import setSetupMeshContext
-        setSetupMeshContext(isResultsPage(page))
+        base = self._baseMeshActors() if hasattr(self, '_baseMeshActors') else ()   # a test double has none
+        changed = setSetupMeshContext(isResultsPage(page), base)
+        if (changed or render) and hasattr(self, '_canvas'):
+            canvas = self._canvas()
+            view = canvas.view() if canvas is not None and hasattr(canvas, 'view') else None
+            if view is not None and hasattr(view, 'refresh'):
+                view.refresh()
     except Exception:
         logger.debug('setup mesh context not applied', exc_info=True)
 
@@ -713,6 +739,7 @@ class ViewportCommandHost:
                                   'checked': bool(a.isChecked()) if a.isCheckable() else None}
         if self._tools._display is not None:
             out['tools'].setdefault('display', {})['open'] = bool(self._tools._display.isOpen())
+        out['mesh_context'] = self.meshContext()
         rh = self._resultsHost()
         if rh is not None and hasattr(rh, 'stateInfo'):
             out['host'] = rh.stateInfo()
@@ -787,6 +814,20 @@ class ViewportCommandHost:
 
     def setRotationCenter(self, visible) -> dict:
         return self._toggle('rotation_center', 'rotationCenter', visible, '_toggleRotationCenter')
+
+    # -- R11.19 r1119-g: the Setup mesh drawn as context on Results pages -------------
+    def meshContext(self) -> dict:
+        from foamflow.view.shell.setup_display import resultsMeshContext
+        return resultsMeshContext()
+
+    def setMeshContext(self, visible, edges=None) -> dict:
+        """The Display list's Setup-mesh rows on Results pages: draw the context mesh
+        (the Setup mesh, or the Results canvas's base mesh) or not, with or without
+        its cell edges.  Results pages only; the Setup pages' view is not changed."""
+        from foamflow.view.shell.setup_display import setResultsMeshContext
+        setResultsMeshContext(visible=bool(visible), edges=None if edges is None else bool(edges))
+        self._tools._applySetupMeshContext(self._tools._shell.lastPage(), render=True)
+        return self.meshContext()
 
     def setBackgroundColors(self, color1=None, color2=None) -> dict:
         from PySide6.QtGui import QColor

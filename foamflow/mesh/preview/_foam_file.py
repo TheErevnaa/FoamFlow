@@ -36,8 +36,6 @@ COMMENT_BLOCK = re.compile(rb'/\*.*?\*/', re.DOTALL)
 COMMENT_LINE = re.compile(rb'//[^\n]*')
 FOAMFILE = re.compile(rb'FoamFile\s*\{(.*?)\}', re.DOTALL)
 ENTRY = re.compile(rb'(\w+)\s+([^;]+);')
-#: ``name { ... }`` for one boundary patch.
-NAMED_DICT = re.compile(rb'([A-Za-z_][\w.\-]*)\s*\{(.*?)\}', re.DOTALL)
 #: Counts OpenFOAM writes into the ``note`` of the ``owner`` header.
 NOTE_COUNT = re.compile(r'(nPoints|nCells|nFaces|nInternalFaces)\s*:\s*(\d+)')
 #: ``N{v}``: OpenFOAM's short form of a list whose entries are all ``v``.
@@ -234,7 +232,7 @@ def read_boundary(mesh: Path) -> tuple[BoundaryPatch, ...]:
             raise error
         count = None
     patches = []
-    for name, body in NAMED_DICT.findall(payload[open_at:]):
+    for name, body in patch_dicts(payload, open_at, path):
         entries = {
             key.decode('ascii'): value.strip().decode('ascii', 'replace')
             for key, value in ENTRY.findall(body)}
@@ -244,10 +242,10 @@ def read_boundary(mesh: Path) -> tuple[BoundaryPatch, ...]:
         except (KeyError, ValueError) as error:
             raise PolyMeshReadError(
                 'malformed_boundary',
-                f'boundary patch {name.decode()} has no usable '
+                f'boundary patch {name.decode("utf-8", "replace")} has no usable '
                 'startFace/nFaces', path=path) from error
         patches.append(BoundaryPatch(
-            name=name.decode('ascii'),
+            name=name.decode('utf-8', 'replace'),
             patch_type=entries.get('type', 'patch'),
             start_face=start_face, n_faces=n_faces, entries=entries))
     if count is not None and len(patches) != count:
@@ -256,3 +254,76 @@ def read_boundary(mesh: Path) -> tuple[BoundaryPatch, ...]:
             f'boundary declares {count} patches but holds {len(patches)}',
             path=path)
     return tuple(patches)
+
+
+# --------------------------------------------------------------------------- #
+# Patch names: OpenFOAM-13 words (fault 13, FF-1114b)
+# --------------------------------------------------------------------------- #
+#: A token starting with one of these is not a word in OpenFOAM-13
+#: (ISstream::read(token&)): punctuation tokens, a string or verbatim/function
+#: start, a variable, or a number ('-', '.', digits); plus the quote word::valid
+#: refuses.  Every other byte starts a word (``motorBike_frt-fairing:001%1``).
+_WORD_FIRST_REFUSED = frozenset(b';()[]{}:,=+*/"\'#$-.0123456789')
+#: Bytes word::valid refuses inside a word (besides white space).
+_WORD_REFUSED = frozenset(b'"\'/$;{}')
+_OPEN, _CLOSE, _BRACE, _BRACE_END = 0x28, 0x29, 0x7b, 0x7d
+
+
+def read_word(raw, at: int) -> tuple[bytes | None, int]:
+    """``(word, offset after it)`` at ``at`` as OpenFOAM-13 reads a word token
+    (ISstream::read(word&)): bytes word::valid accepts, a ``(`` opening a group
+    that a later ``)`` closes, and a ``)`` with no open ``(`` ending the word.
+    ``(None, at)`` when no word starts there."""
+    size = len(raw)
+    if at >= size or raw[at] in _SPACE or raw[at] in _WORD_FIRST_REFUSED:
+        return None, at
+    end, depth = at, 0
+    while end < size:
+        byte = raw[end]
+        if byte in _SPACE or byte in _WORD_REFUSED:
+            break
+        if byte == _OPEN:
+            depth += 1
+        elif byte == _CLOSE:
+            if not depth:
+                break
+            depth -= 1
+        end += 1
+    return bytes(raw[at:end]), end
+
+
+def patch_dicts(payload: bytes, open_at: int, path: Path) -> list[tuple[bytes, bytes]]:
+    """``[(name, body)]`` of the ``name { body }`` entries of the patch list that
+    opens at ``open_at``, up to its closing ``)``.  Names are OpenFOAM words; a
+    body ends at its matching brace."""
+    out = []
+    at, size = open_at + 1, len(payload)
+    while True:
+        at = skip_blank(payload, at)
+        if at >= size or payload[at] == _CLOSE:
+            return out
+        name, end = read_word(payload, at)
+        if not name:
+            raise PolyMeshReadError(
+                'malformed_boundary',
+                f'boundary has no patch name at {bytes(payload[at:at + 40])!r}', path=path)
+        at = skip_blank(payload, end)
+        if at >= size or payload[at] != _BRACE:
+            raise PolyMeshReadError(
+                'malformed_boundary',
+                f'boundary patch {name.decode("utf-8", "replace")} has no dictionary', path=path)
+        depth, close = 0, at
+        while close < size:
+            if payload[close] == _BRACE:
+                depth += 1
+            elif payload[close] == _BRACE_END:
+                depth -= 1
+                if not depth:
+                    break
+            close += 1
+        if close >= size:
+            raise PolyMeshReadError(
+                'malformed_boundary',
+                f'boundary patch {name.decode("utf-8", "replace")} is not closed', path=path)
+        out.append((name, bytes(payload[at + 1:close])))
+        at = close + 1

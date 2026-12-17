@@ -1995,3 +1995,77 @@ def steady_motion_warning(motion, steady=None) -> str:     # noqa: F811
 
 
 steady_motion_warning.__wrapped__ = _steady_motion_warning_before_ff_h1382
+
+
+# FF-1118h (R11.16 w2), at the tail (FF-H712): the loadBalancer distributor with no CPU load source
+# (topology_rules.load_balancer_cpu_load_refusal; v13 loadBalancer_fvMeshDistributor.C:89-95) joins the
+# combinations every motion edit, the page Save, the preflight and Generate refuse.
+_combination_refusals_before_ff1118h = combination_refusals
+
+
+def combination_refusals(motion, module=None) -> list:     # noqa: F811
+    """:func:`_combination_refusals_before_ff1118h` plus the loadBalancer with no CPU load (FF-1118h)."""
+    from .topology_rules import load_balancer_cpu_load_refusal
+    out = list(_combination_refusals_before_ff1118h(motion, module))
+    if text := load_balancer_cpu_load_refusal(motion):
+        out.append((text, 'not_applicable', 'distributor_type'))
+    return out
+
+
+combination_refusals.__wrapped__ = _combination_refusals_before_ff1118h
+
+
+# FF-1118l / FF-1118m (R11.16 w4, 2026-12-16), at the tail (FF-H712): a meshToMesh topoChanger whose times have
+# no mesh in constant/meshes/<t>/[<region>/] (topology_rules.mesh_to_mesh_meshes_refusal), or that runs with an
+# adjustable time step under a writeControl other than adjustableRunTime (mesh_to_mesh_write_control_refusal).
+# Read here, the two reach every motion edit (ops.edit), the page Save (solver_limits.motion_refusals), the
+# preflight and the generation backstop (stored_combination_refusals). The run controls come from the store;
+# a store that cannot answer (no case) adds nothing.
+def mesh_to_mesh_run_controls(db=None) -> dict:
+    """{transient, adaptive, write_control, time_format, precision} of the stored run conditions."""
+    from foamflow.coredb import coredb
+    from foamflow.coredb.general_db import GeneralDB
+    from foamflow.coredb.run_calculation_db import RunCalculationDB, TimeSteppingMethod, getTimeControl
+    db = coredb.CoreDB() if db is None else db
+    xpath = RunCalculationDB.RUN_CALCULATION_XPATH + '/runConditions'
+    transient = GeneralDB.isTimeTransient()
+    tc = getTimeControl(db)
+    return {'transient': transient,
+            'adaptive': transient and db.getValue(xpath + '/timeSteppingMethod') == TimeSteppingMethod.ADAPTIVE.value,
+            'write_control': tc['writeControl'], 'time_format': tc['timeFormat'],
+            'precision': db.getValue(xpath + '/timePrecision') or 6}
+
+
+def mesh_to_mesh_refusals(motion, controls=None, case_root=None) -> list:
+    """``[(sentence, reason, field)]`` of FF-1118l and FF-1118m for one motion."""
+    from .topology_rules import (mesh_to_mesh_meshes_refusal, mesh_to_mesh_write_control_refusal,
+                                 mesh_to_mesh_written)
+    if not mesh_to_mesh_written(motion):
+        return []
+    if controls is None:
+        try:
+            controls = mesh_to_mesh_run_controls()
+        except Exception:                       # noqa: BLE001 - no case open: nothing to judge
+            _log_rbd.debug('meshToMesh run controls unreadable', exc_info=True)
+            return []
+    out = []
+    if text := mesh_to_mesh_meshes_refusal(motion, case_root, controls.get('time_format', 'general'),
+                                           controls.get('precision', 6)):
+        out.append((text, 'required', 'topo_type'))
+    if text := mesh_to_mesh_write_control_refusal(motion, bool(controls.get('adaptive')),
+                                                  controls.get('write_control', 'auto')):
+        out.append((text, 'not_applicable', 'topo_type'))
+    return out
+
+
+import logging as _logging  # noqa: E402
+_log_rbd = _logging.getLogger(__name__)
+_combination_refusals_before_ff_1118l = combination_refusals
+
+
+def combination_refusals(motion, module=None) -> list:     # noqa: F811
+    """:func:`_combination_refusals_before_ff_1118l` plus the meshToMesh meshes and write control (FF-1118l/m)."""
+    return list(_combination_refusals_before_ff_1118l(motion, module)) + mesh_to_mesh_refusals(motion)
+
+
+combination_refusals.__wrapped__ = _combination_refusals_before_ff_1118l

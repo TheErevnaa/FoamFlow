@@ -17,8 +17,6 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
-from vtkmodules.vtkCommonCore import vtkIdList, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkPolyData
 
 _VALID = 'vtkValidPointMask'
@@ -73,62 +71,34 @@ def gridPoints(box, shape) -> np.ndarray:
 
 
 def _probeSource(mesh, vectorArray):
-    """A shallow copy of ``mesh`` with one association only: its point data
-    when that carries ``vectorArray`` (interpolated in the cell), else its
-    cell data (the value of the cell).  vtkProbeFilter writes both into the
-    output point data, and the OpenFOAM reader names them alike."""
-    source = mesh.NewInstance()
-    source.ShallowCopy(mesh)
-    if vectorArray and source.GetPointData().GetArray(vectorArray) is not None:
-        source.GetCellData().Initialize()
-    elif vectorArray and source.GetCellData().GetArray(vectorArray) is not None:
-        source.GetPointData().Initialize()
-    else:
-        source.GetCellData().Initialize()
-    return source
+    """R11.14 A2.4 P3: moved to ``foamflow.volume_ops.flow_ops._probeSource``."""
+    from foamflow.volume_ops.flow_ops import _probeSource as probeSource
+    return probeSource(mesh, vectorArray)
 
 
 def probeGrid(mesh, box, budget: int, vectorArray: str = None):
     """vtkPolyData of the grid points in ``box`` that lie inside ``mesh``,
-    each with the mesh fields probed at its position; None without a mesh."""
-    from vtkmodules.vtkCommonDataModel import vtkStaticCellLocator
-    from vtkmodules.vtkFiltersCore import vtkProbeFilter
+    each with the mesh fields probed at its position; None without a mesh.
+
+    R11.14 A2.4 P3: the probe is the volume operation ``vector.volume``
+    (``foamflow.volume_ops.flow_ops``), run where the volume is.  ``mesh`` is
+    a ``VolumeRef`` or (report phase, tests) the grid itself."""
+    from foamflow.volume_ops import flow_ops
     if mesh is None or mesh.GetNumberOfCells() == 0 or not validBox(box):
         return None
-    xyz = gridPoints(box, gridShape(box, budget))
-    grid = vtkPolyData()
-    points = vtkPoints()
-    points.SetDataTypeToDouble()
-    points.SetData(numpy_to_vtk(np.ascontiguousarray(xyz), deep=True))
-    grid.SetPoints(points)
+    result = flow_ops.call('vector.volume', {'box': [float(v) for v in box], 'budget': int(budget),
+                                             'vectorArray': vectorArray or ''}, mesh)
+    return result.value
 
-    probe = vtkProbeFilter()
-    probe.SetInputData(grid)
-    probe.SetSourceData(_probeSource(mesh, vectorArray))
-    probe.SetCellLocatorPrototype(vtkStaticCellLocator())
-    probe.PassPointArraysOff()
-    probe.PassCellArraysOff()
-    probe.PassFieldArraysOff()
-    probe.Update()
-    probed = probe.GetOutput()
 
-    mask = probed.GetPointData().GetArray(_VALID)
-    inside = (np.flatnonzero(vtk_to_numpy(mask)) if mask is not None
-              else np.arange(probed.GetNumberOfPoints()))
-    probed.GetPointData().RemoveArray(_VALID)
-
-    out = vtkPolyData()
-    kept = vtkPoints()
-    kept.SetDataTypeToDouble()
-    kept.SetData(numpy_to_vtk(np.ascontiguousarray(xyz[inside]), deep=True))
-    out.SetPoints(kept)
-    ids = vtkIdList()
-    ids.SetNumberOfIds(len(inside))
-    for j, i in enumerate(inside.tolist()):
-        ids.SetId(j, i)
-    out.GetPointData().CopyAllocate(probed.GetPointData(), len(inside))
-    out.GetPointData().CopyData(probed.GetPointData(), ids, 0)
-    return out
+def _meshKey(mesh):
+    """What a sample depends on of the mesh: a ref's key, a grid's identity and time."""
+    from foamflow.volume_ops.flow_ops import isVolumeRef
+    if mesh is None:
+        return (None, 0)
+    if isVolumeRef(mesh):
+        return (mesh.key, 0)
+    return (id(mesh), mesh.GetMTime())
 
 
 class VolumeGridSampler:
@@ -144,8 +114,7 @@ class VolumeGridSampler:
 
     def sample(self, mesh, box, budget: int, vectorArray: str = None):
         box = tuple(float(v) for v in box) if validBox(box) else None
-        key = (id(mesh), mesh.GetMTime() if mesh is not None else 0, box,
-               int(budget), vectorArray)
+        key = _meshKey(mesh) + (box, int(budget), vectorArray)
         if key != self._key or self._result is None:
             found = probeGrid(mesh, box, budget, vectorArray) if box is not None else None
             self._result = found if found is not None else vtkPolyData()

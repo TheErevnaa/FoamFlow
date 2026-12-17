@@ -151,31 +151,33 @@ def _blankOutside(image, name, lo, hi) -> float:
 
 def resample(mesh, resolution: int):
     """The mesh resampled onto a box-aligned image, ``resolution`` samples on
-    its longest edge."""
-    from vtkmodules.vtkFiltersCore import vtkResampleToImage
-    b = mesh.GetBounds()
-    sizes = [max(b[2 * i + 1] - b[2 * i], 0.0) for i in range(3)]
-    longest = max(sizes) or 1.0
-    dims = [max(2, int(round(resolution * s / longest)) or 2) for s in sizes]
-    r = vtkResampleToImage()
-    r.SetInputDataObject(mesh)
-    r.UseInputBoundsOn()
-    r.SetSamplingDimensions(*dims)
-    r.Update()
-    out = r.GetOutput().NewInstance()
-    out.DeepCopy(r.GetOutput())
-    return out
+    its longest edge.
+
+    R11.14 A2.4 P3: the volume operation ``volume.image``
+    (``foamflow.volume_ops.flow_ops``), run where the volume is; ``mesh`` is a
+    ``VolumeRef`` or (report phase) the internal mesh itself."""
+    from foamflow.volume_ops import flow_ops
+    return flow_ops.call('volume.image', {'resolution': int(resolution)}, mesh).value
 
 
-def buildVolume(mesh, fieldName: str, cfg: VolumeConfig, lut=None, valueRange=None):
+async def resampleAsync(mesh, resolution: int):
+    """``resample`` awaited: the voxel grid asked where the volume is (server
+    mode: the data server's image answer), never computed on the window loop."""
+    from foamflow.volume_ops import flow_ops
+    return (await flow_ops.requestOn('volume.image', {'resolution': int(resolution)}, mesh)).value
+
+
+def buildVolume(mesh, fieldName: str, cfg: VolumeConfig, lut=None, valueRange=None, image=None):
     """(vtkVolume, info dict) or (None, reason).  ``valueRange`` overrides the
-    data range (the graphic's colour range)."""
+    data range (the graphic's colour range).  ``image``: the voxel grid
+    already asked for (``resampleAsync``); without it it is resampled here."""
     from vtkmodules.vtkRenderingCore import vtkVolume, vtkVolumeProperty
     from vtkmodules.vtkRenderingVolumeOpenGL2 import vtkSmartVolumeMapper
     if mesh is None or mesh.GetNumberOfCells() == 0:
         return None, 'no internal mesh'
     points = parseOpacityPoints(cfg.opacity)
-    image = resample(mesh, cfg.resolution)
+    if image is None:
+        image = resample(mesh, cfg.resolution)
     name, dataRange = _pickArray(image, fieldName)
     if name is None:
         return None, f'field "{fieldName}" is not on the internal mesh'

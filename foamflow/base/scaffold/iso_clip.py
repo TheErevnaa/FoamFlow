@@ -8,9 +8,7 @@ The surface of the mesh region where fieldMin <= field <= fieldMax
 from dataclasses import dataclass
 from uuid import UUID
 
-from vtkmodules.vtkCommonDataModel import vtkDataObject, vtkMultiBlockDataSet, vtkPolyData
-from vtkmodules.vtkFiltersCore import vtkArrayCalculator, vtkThreshold
-from vtkmodules.vtkFiltersGeometry import vtkGeometryFilter
+from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData
 
 from foamflow.coredb import coredb
 from foamflow.coredb.libdb import E, nsmap
@@ -18,8 +16,7 @@ from foamflow.base.constants import FieldCategory, FieldType, VectorComponent
 from foamflow.base.field import VELOCITY, Field, getFieldInstance
 from foamflow.base.scaffold.scaffold import Scaffold
 from foamflow.openfoam.solver_field import getSolverFieldName
-from foamflow_core.openfoam.polymesh import collectInternalMesh
-from foamflow_core.vtk_threads import vtk_run_in_thread
+from foamflow.volume_ops import scaffold_ops
 
 
 @dataclass
@@ -72,45 +69,21 @@ class IsoClipScaffold(Scaffold):
         coredb.CoreDB().removeElement(Scaffold.SCAFFOLDS_PATH + '/isoClips'
                                       + self.xpath())
 
+    def requestParams(self) -> dict:
+        """The plain inputs of ``scaffold.isoclip`` (R11.14 A2.4 P2)."""
+        vector = self.field.type == FieldType.VECTOR
+        component = None
+        if vector and self.fieldComponent != VectorComponent.MAGNITUDE:
+            component = {VectorComponent.X: 0, VectorComponent.Y: 1,
+                         VectorComponent.Z: 2}.get(self.fieldComponent, 0)
+        return {'field': getSolverFieldName(self.field), 'vector': vector, 'component': component,
+                'lower': float(self.minValue), 'upper': float(self.maxValue)}
+
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
-        mesh = await collectInternalMesh(mBlock)
-
-        solverFieldName = getSolverFieldName(self.field)
-        threshold = vtkThreshold()
-        if self.field.type == FieldType.VECTOR:
-            # GFX-005: threshold on the requested magnitude / component.
-            # No ReplaceInvalidValues: NaN-padded regions (field absent)
-            # must stay NaN so that vtkThreshold excludes them.
-            calc = vtkArrayCalculator()
-            calc.SetInputData(mesh)
-            calc.SetAttributeTypeToPointData()
-            if self.fieldComponent == VectorComponent.MAGNITUDE:
-                calc.AddVectorArrayName(solverFieldName)
-                calc.SetFunction(f'mag({solverFieldName})')
-            else:
-                componentIndex = {VectorComponent.X: 0,
-                                  VectorComponent.Y: 1,
-                                  VectorComponent.Z: 2}.get(self.fieldComponent, 0)
-                calc.AddScalarVariable('component', solverFieldName, componentIndex)
-                calc.SetFunction('component')
-            calc.SetResultArrayName('isoClipScalar')
-            threshold.SetInputConnection(calc.GetOutputPort())
-            arrayName = 'isoClipScalar'
-        else:
-            threshold.SetInputData(mesh)
-            arrayName = solverFieldName
-
-        threshold.SetInputArrayToProcess(
-            0, 0, 0, vtkDataObject.FIELD_ASSOCIATION_POINTS, arrayName)
-        threshold.SetLowerThreshold(float(self.minValue))
-        threshold.SetUpperThreshold(float(self.maxValue))
-        threshold.SetThresholdFunction(vtkThreshold.THRESHOLD_BETWEEN)
-
-        geometry = vtkGeometryFilter()
-        geometry.SetInputConnection(threshold.GetOutputPort())
-
-        await vtk_run_in_thread(geometry.Update)
-        return geometry.GetOutput()
+        # R11.14 A2.4 P2: volume_ops request scaffold.isoclip: the field range
+        # answers first (fault 15, FF-1115r: outside -> empty, inside -> the outer
+        # surface), then threshold + the outer surface (processor faces dropped).
+        return await scaffold_ops.dataSet('scaffold.isoclip', self.requestParams(), mBlock)
 
 
 # W3-P2: on a multiphaseEuler case the default field VELOCITY names `U`, which

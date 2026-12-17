@@ -121,7 +121,9 @@ class FileBasis(Utilities):
                 self.openFile(keepContent=True,mode="w")
                 txt=str(self)
                 if bytes!=str and self.useBinary:
-                    txt=bytes(txt,"utf-8")
+                    # FoamFlow FF-1114o: a binary-format file was read latin-1; write it back
+                    # latin-1 so its raw blocks keep every byte (UTF-8 corrupts them)
+                    txt=bytes(txt,"latin-1" if getattr(self,"parsedBinary",False) else "utf-8")
                 self.fh.write(self.encode(txt))
                 self.closeFile()
         else:

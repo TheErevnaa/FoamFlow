@@ -109,8 +109,9 @@ def transform_apply(kind: str, values: dict):
 def info_get() -> dict:
     case = _case()
     regions = cmp.listMeshRegions(case)
-    from pathlib import Path
-    summaries = {r: cmp.readPolyMeshSummary(Path(case) / 'constant' / r) for r in regions} if regions \
+    # FF-1114l: a region's mesh is constant/<region>/polyMesh (the case root and the region, not
+    # constant/<region> as a case root, which read constant/<region>/constant/polyMesh and gave {})
+    summaries = {r: cmp.readPolyMeshSummary(case, r) for r in regions} if regions \
         else {'': cmp.readPolyMeshSummary(case)}
     last = cmp.lastResult()
     return {'regions': summaries, 'last_check': rules.check_result_dict(last)}

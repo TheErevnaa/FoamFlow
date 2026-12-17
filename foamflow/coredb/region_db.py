@@ -174,7 +174,7 @@ class RegionDB:
             if species and not any(species.values()):
                 # FA-A40-5: a mixture with no primary specie set (an import)
                 # was seeded all zero; mass fractions must sum to 1.
-                species[next(iter(species))] = True
+                species[_seedSpecie(primary, species)] = True  # F5610 F6: the inert, not the first (end of module)
         else:
             species = {}
 
@@ -752,3 +752,12 @@ class _FluidRegionStructuralReset(IRegionMaterialObserver):
 
 
 RegionDB.registerMaterialObserver(_FluidRegionStructuralReset())
+
+
+# -- R11.19 r1119-g F6 (F5610), appended so that no cited line moves.
+def _seedSpecie(mixture: str, species: dict) -> str:
+    """The specie seeded with Y = 1 in a mixture without a primary specie: the inert one the v13 tutorials
+    balance with (defaultSpecie N2 / Ar / air), else the first; generation warns when the entered composition
+    then sums far from 1 (case_generator.speciesSumWarnings)."""
+    from foamflow.coredb.species_thermo_importer import balancingSpecie
+    return balancingSpecie(MaterialDB.getSpecies(mixture)) or next(iter(species))

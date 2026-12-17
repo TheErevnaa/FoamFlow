@@ -37,7 +37,7 @@ from foamflow.coredb.run_calculation_db import RunCalculationDB, TimeSteppingMet
 from foamflow.coredb.scalar_model_db import ScalarSpecificationMethod, UserDefinedScalarsDB
 from foamflow.mesh.vtk_loader import isPointInDataSet
 from foamflow.openfoam.file_system import FileSystem
-from foamflow.openfoam.function_objects.collateral_fields import foAgeMonitor, foHeatTransferCoefficientMonitor
+from foamflow.openfoam.function_objects.collateral_fields import foAgeMonitor, foAgeCollateral, _additionalEntriesForMonitor, foHeatTransferCoefficientMonitor
 from foamflow.openfoam.function_objects.collateral_fields import foMachNumberMonitor, foQMonitor
 from foamflow.openfoam.function_objects.collateral_fields import foTotalPressureMonitor, foVorticityMonitor
 from foamflow.openfoam.function_objects.collateral_fields import foWallHeatFluxMonitor, foWallShearStressMonitor
@@ -184,10 +184,11 @@ class ControlDict(DictionaryFile):
             'writeControl': self._writeControl,
             'writeInterval': self._writeInterval,
             'purgeWrite': purgeWrite,
-            # Force ASCII output: the GUI re-reads fields with PyFoam, which
-            # cannot parse binary-format files. Writing ASCII keeps saved runs
-            # readable and avoids the destructive regenerate-from-binary fallback.
-            # (The /dataWriteFormat setting no longer selects binary.)  2026-06-23
+            # Generation writes ASCII: the setup tools (setFields, mapFields, potentialFoam,
+            # topoSet, mesh repair) then write ASCII start-time fields and meshes, the files the
+            # GUI edits. FF-1114q (R11.14 A2.2): the /dataWriteFormat setting (default binary)
+            # is written just before the solver starts and set back to ascii when it exits
+            # (foamflow/openfoam/solver_write_format.py).
             'writeFormat': 'ascii',
             'writePrecision': self._db.getValue(xpath + '/dataWritePrecision'),
             'writeCompression': 'off',
@@ -282,13 +283,13 @@ class ControlDict(DictionaryFile):
         # The optional element is absent by default, so behavior is unchanged
         # for all other cases.
         try:
-            from foamflow.coredb import coredb as _coredb
-            _cdb = _coredb.CoreDB()
-            if _cdb.exists('/general/solverWrapper'):
-                wrapper = _cdb.getValue('/general/solverWrapper')
-                if wrapper == 'functions' and self._data.get('solver') and self._data['solver'] != 'functions':
-                    self._data['subSolver'] = self._data['solver']
-                    self._data['solver'] = 'functions'
+            # R11.18 red2: the wrapper is read through its one getter, GeneralDB.getSolverWrapper (T9 C2 raw
+            # read of /general/solverWrapper in two modules); an absent leaf reads '' there, as it did here.
+            # (GeneralDB is the module-level import; a local import here would shadow it for the whole method.)
+            wrapper = GeneralDB.getSolverWrapper()
+            if wrapper == 'functions' and self._data.get('solver') and self._data['solver'] != 'functions':
+                self._data['subSolver'] = self._data['solver']
+                self._data['solver'] = 'functions'
         except Exception:
             import logging
             logging.getLogger(__name__).exception('Failed to apply solverWrapper; using resolved solver as-is.')
@@ -383,9 +384,9 @@ class ControlDict(DictionaryFile):
         # system/functions; matching its FILE layout would cost the case all of
         # its other function objects.)
         #
-        # libLagrangianCloud.so is registered at case level because the
-        # controlDict serializer emits no per-FO `libs` entry; no solver module
-        # links the library, so without this the FO type does not resolve.
+        # libLagrangianCloud.so: no solver module links it. Named here, then moved
+        # into the cloud entry's own `libs` by _buildMovingCloudLibraries (end of
+        # file, D-LIBCLOUD): at case level decomposePar loads it and aborts.
         try:
             from foamflow.base.model.DPM_model import DPMModelManager, DPMParticleType
             from foamflow.openfoam.lagrangian.cloud_placement import one_way_region_entry
@@ -650,7 +651,7 @@ class ControlDict(DictionaryFile):
         from foamflow.openfoam.function_objects.cloud_reports import v13CloudNames
         cloud = str(monitor.options.get('cloud') or '').strip()
         if cloud and cloud in v13CloudNames():
-            return False
+            return _cloudReportMassRefused(monitor, cloud)  # F5610 F5: a mass report on a kinematic cloud (end of module)
         from foamflow.openfoam.generation_report import GenerationReport
         GenerationReport.current().warn(
             f'The cloud report "{monitor.monitorBase.name}" is not written: "{cloud}" is not a v13 Lagrangian '
@@ -699,6 +700,11 @@ class ControlDict(DictionaryFile):
 
         foName = collateralFOName(field, rname)
         if foName in self._data['functions']:
+            if field == AGE and self._data['functions'][foName].get('executeControl') == 'writeTime':
+                # FF-1114i: the ticked collateral age runs at write time; a monitor reads it at every step
+                # (volFieldValue aborts on a missing field), so the monitor's cadence wins.
+                self._data['functions'][foName].update(_additionalEntriesForMonitor(rname, 1))
+                self._data['functions'][foName].pop('executeAtStart', None)
             return
 
         if ModelsDB.isEnergyModelOn():
@@ -771,7 +777,7 @@ class ControlDict(DictionaryFile):
         if monitor.snapOntoBoundary == '0':
             if not monitor.region and (app.internalMeshActorsLoaded() or '' not in self._db.getRegions()):  # '' is the single-region case's region (P-RMEX-21)
                 for name in (self._db.getRegions() if app.internalMeshActorsLoaded() else self._noMeshToLocate(monitor)):
-                    if isPointInDataSet(monitor.coordinate.toFloatList(), app.internalMeshActor(name).dataSet):
+                    if isPointInDataSet(monitor.coordinate.toFloatList(), _locatableMesh(monitor, name)):
                         monitor.region = name
                         MonitorManager.updatePointMonitorRegion(monitor.monitorBase.uuid, name)
                         break
@@ -853,7 +859,7 @@ class ControlDict(DictionaryFile):
 
                 if not GeneralDB.isTimeTransient():
                     if self._db.getBool(xpath + '/age'):
-                        self._data['functions'][collateralFOName(AGE, rname)] = foAgeMonitor(rname, 1)
+                        self._data['functions'][collateralFOName(AGE, rname)] = foAgeCollateral(rname)  # FF-1114i
 
                 if ModelsDB.isEnergyModelOn():
                     if self._db.getBool(xpath + '/machNumber'):
@@ -1011,14 +1017,14 @@ class ControlDict(DictionaryFile):
         try:
             from foamflow.base.model.DPM_model import DPMModelManager, DPMParticleType
             if DPMModelManager.particleType() == DPMParticleType.NONE:
-                return result
+                return _withCloudLibrariesPerFunctionObject(self, result)  # D-LIBCLOUD
             properties = DPMModelManager.properties()
             if getattr(properties, 'post_size_distribution', None):
                 _r2_cloud_distributions(self._data, properties.clouds or [], self._writer.adjust_libs)
         except (AssertionError, LookupError, AttributeError, ValueError):
             import logging
             logging.getLogger(__name__).debug('cloud distribution probe failed', exc_info=True)
-        return result
+        return _withCloudLibrariesPerFunctionObject(self, result)  # D-LIBCLOUD
 
 
 # Solver modules whose `p` is kinematic (p/rho). On them forcesBase must be told
@@ -1376,7 +1382,7 @@ def _r2_force_entry(fo, monitor):
             fo['CofR'] = _vectorText(monitor.centerOfRotation)
         if 'log' in fo:
             fo['log'] = 'true'
-    return fo
+    return _r2_force_phase(fo, monitor)  # D-FMPH
 
 
 _FLOW_RATE_REPORTS = (SurfaceReportType.MASS_FLOW_RATE, SurfaceReportType.VOLUME_FLOW_RATE)
@@ -1490,3 +1496,54 @@ def _monitorPitchAxis(monitor, dragDir, liftDir):
     or zero axis stops the case write with the reason (force_coeffs.monitorPitchAxis); an in-plane one is written."""
     from foamflow.openfoam.function_objects.force_coeffs import monitorPitchAxis
     return monitorPitchAxis(monitor, dragDir, liftDir)
+
+
+# FF-1116o, at the tail so no cited line moves (FF-H712).
+def _locatableMesh(monitor: PointMonitorConfiguration, rname):
+    # FF-1116o (R11.14 A2 server switch): with the data server running the window never reads the cells
+    # itself.  While the server is still reading them, say so instead of locating against no mesh (that
+    # silently dropped the monitor) or reading 9-13 s on the GUI thread (the old fallback).
+    from foamflow.openfoam.polymesh.polymesh_loader import cellsStillReading
+    info = app.internalMeshActor(rname)
+    if cellsStillReading(info):
+        raise RuntimeError(
+            f'Point monitor "{monitor.monitorBase.name}" has no region yet: the mesh cells are still being '
+            f'read in the background. Wait until the mesh has finished loading, then generate the case again.')
+    return info.dataSet
+
+
+# ---- D-LIBCLOUD (r1119-b): the cloud libraries go per function object --------------------------------------------
+# Defined at the end so no cited line moves; called from ControlDict.build. decomposePar loads controlDict's
+# case-level `libs`; with libLagrangianCloud loaded the `carrier` source of 0/Lagrangian/<cloud>/U aborts ("is not a
+# cloud, it is a objectRegistry"). v13 TJunction loads it inside the cloud function object (system/functions), which
+# only the solver constructs. Runs after every path that adds a library (cloud entry, reports, custom and user FOs).
+def _withCloudLibrariesPerFunctionObject(controlDict, result):
+    if controlDict._data is not None:
+        from foamflow.openfoam.system.function_object_libraries import moveCloudLibrariesIntoFunctionObjects
+        moveCloudLibrariesIntoFunctionObjects(controlDict._data, controlDict._writer.adjust_libs)
+    return result
+
+
+# ---- D-FMPH (r1119-b): a force monitor on a multiphaseEuler region names its phase ------------------------------
+# Defined at the end so no cited line moves; called from _r2_force_entry. v13 forcesBase looks up
+# groupName(U|p|rho, phase) (forcesBase.C:658-680) and stops "Could not find U, p" without `phase` on
+# multiphaseEuler; see forces.applyMultiphaseForces.
+def _r2_force_phase(fo, monitor):
+    rname = getattr(monitor, 'region', None)
+    if rname is None:  # a monitor record without a region (preview stubs): nothing to look up
+        return fo
+    from foamflow.openfoam.function_objects.forces import applyMultiphaseForces
+    options = getattr(getattr(monitor, 'monitorBase', None), 'options', None) or {}
+    return applyMultiphaseForces(fo, rname, options.get('phase', ''))
+
+
+# -- R11.19 r1119-g F5 (F5610), appended so that no cited line moves.
+def _cloudReportMassRefused(monitor, cloud: str) -> bool:
+    """cloudMass / cloudMassFlux / cloudBoundaryCollisionForce on a cloud that is not massive stop v13 at start
+    (cloudMass.C:83, cloudMassFlux.C:56, cloudBoundaryCollisionForce.C:61): say so and leave the report out."""
+    from foamflow.openfoam.function_objects.cloud_reports import massiveCloudRefusal
+    if not (why := massiveCloudRefusal(monitor.functionObjectKey, cloud)):
+        return False
+    from foamflow.openfoam.generation_report import GenerationReport
+    GenerationReport.current().warn(f'The cloud report "{monitor.monitorBase.name}" is not written: {why}')
+    return True

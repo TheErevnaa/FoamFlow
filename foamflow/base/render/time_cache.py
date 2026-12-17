@@ -71,6 +71,9 @@ class TimeCache:
         self.generation = 0
         self.lastReadSeconds = 0.0
         self.lastReadWasHit = False
+        #: FF-1114b: {case id: meshStamp} of the mesh on disk the cached blocks of the
+        #: case were read against; dropped with the case's entries by ``invalidate``.
+        self._meshStamps = {}
 
     def key(self, caseRoot: Path, timeValue):
         """(case id, exact time value); 100, 100.0 and '1e2' share one key."""
@@ -102,8 +105,10 @@ class TimeCache:
         return entry is not None and entry['generation'] == self.generation
 
     def put(self, caseRoot: Path, timeValue, value, generation: Optional[int] = None,
-            source=None, fingerprint=None) -> bool:
-        """Store ``value``; refused (returns False) when ``generation`` is stale."""
+            source=None, fingerprint=None, meshStamp=None) -> bool:
+        """Store ``value``; refused (returns False) when ``generation`` is stale.
+
+        ``meshStamp`` (FF-1114b): ``meshStamp(caseRoot)`` taken before the read."""
         if value is None:
             return False
         if generation is not None and generation != self.generation:
@@ -118,8 +123,29 @@ class TimeCache:
         self._items[key] = {'size': size, 'value': _clone(value), 'generation': self.generation,
                             'source': source, 'fingerprint': fingerprint}
         self._bytes += size
+        if meshStamp is not None:
+            self._meshStamps[key[0]] = meshStamp
         self._evict()
         return True
+
+    def meshStampOf(self, caseRoot: Path):
+        """FF-1114b: the mesh stamp the case's cached blocks were read against, or None."""
+        return self._meshStamps.get(str(Path(caseRoot).resolve()))
+
+    def latestBlock(self, caseRoot: Path, source=_ANY):
+        """FF-1114b: ``(time key, block)`` of the latest current-generation entry of the
+        case (of ``source`` when given), or None.  The block is a shallow copy and does
+        not count as a hit or a miss."""
+        case = str(Path(caseRoot).resolve())
+        found = None
+        for key, entry in self._items.items():
+            if key[0] != case or entry['generation'] != self.generation:
+                continue
+            if source is not _ANY and entry['source'] != source:
+                continue
+            if found is None or key[1] > found[0]:
+                found = (key[1], entry['value'])
+        return None if found is None else (found[0], _clone(found[1]))
 
     def _drop(self, key):
         entry = self._items.pop(key, None)
@@ -138,8 +164,11 @@ class TimeCache:
         if caseRoot is None:
             self._items.clear()
             self._bytes = 0
+            self._meshStamps.clear()
         else:
             case = str(Path(caseRoot).resolve())
+            if times is None:
+                self._meshStamps.pop(case, None)
             wanted = None if times is None else {_timeKey(t) for t in times}
             for key in [k for k in self._items if k[0] == case
                         and (wanted is None or k[1] in wanted)]:
@@ -171,6 +200,57 @@ class TimeCache:
         }
 
 
+#: FF-1114b: the polyMesh members whose identity (size, mtime) makes the mesh stamp.
+MESH_STAMP_MEMBERS = ('points', 'faces', 'owner', 'neighbour', 'boundary',
+                      'cellZones', 'faceZones', 'pointZones')
+
+
+def _polyMeshDirs(constant: Path) -> list:
+    """``constant/polyMesh`` and ``constant/<region>/polyMesh`` that exist."""
+    dirs = []
+    try:
+        if (constant / 'polyMesh').is_dir():
+            dirs.append(constant / 'polyMesh')
+        for child in sorted(constant.iterdir()):
+            if child.is_dir() and (child / 'polyMesh').is_dir():
+                dirs.append(child / 'polyMesh')
+    except OSError:
+        pass
+    return dirs
+
+
+def meshStamp(caseRoot) -> tuple:
+    """FF-1114b: the identity of the mesh on disk, cheap enough for every cache miss.
+
+    (path, size, mtime_ns) of the polyMesh members (plain or ``.gz``) of every region,
+    in ``constant`` and in every ``processor*/constant``, plus the time directories
+    that hold a polyMesh.  Any re-mesh, import, transform, refine, zone write or
+    decomposition rewrites one of them, so a changed mesh never has an equal stamp."""
+    root = Path(caseRoot)
+    out = []
+    constants = [root / 'constant']
+    try:
+        constants += [p / 'constant' for p in sorted(root.glob('processor*')) if p.is_dir()]
+    except OSError:
+        pass
+    for constant in constants:
+        for meshDir in _polyMeshDirs(constant):
+            for name in MESH_STAMP_MEMBERS:
+                for fileName in (name, name + '.gz'):
+                    path = meshDir / fileName
+                    try:
+                        st = path.stat()
+                    except OSError:
+                        continue
+                    out.append((str(path.relative_to(root)), st.st_size, st.st_mtime_ns))
+    try:
+        out += [('time-mesh', str(p.relative_to(root)))
+                for p in sorted(root.glob('[0-9]*/polyMesh')) + sorted(root.glob('[0-9]*/*/polyMesh'))]
+    except OSError:
+        pass
+    return tuple(out)
+
+
 GLOBAL_TIME_CACHE = TimeCache()
 _prefetchTask: Optional[asyncio.Task] = None
 _prefetchKey = None
@@ -198,18 +278,120 @@ async def readTime(caseRoot: Path, timeValue, region: Optional[str] = None):
         return cached
     wasStale = GLOBAL_TIME_CACHE.stale != staleBefore
     generation = GLOBAL_TIME_CACHE.generation
+    meshStampBefore = meshStamp(caseRoot)       # FF-1114b: taken before the read
 
-    from foamflow.openfoam.openfoam_reader import OpenFOAMReader
-    async with OpenFOAMReader() as reader:
-        mBlock = await reader.readResolved(resolution, refreshInfo=wasStale)
+    mBlock = await _readResolved(caseRoot, resolution, wasStale, generation)
     GLOBAL_TIME_CACHE.put(caseRoot, resolution.value, mBlock, generation=generation,
-                          source=resolution.source, fingerprint=stamp)
+                          source=resolution.source, fingerprint=stamp, meshStamp=meshStampBefore)
     GLOBAL_TIME_CACHE.lastReadSeconds = time.perf_counter() - started
     GLOBAL_TIME_CACHE.lastReadWasHit = False
     logger.info('time cache miss case=%s time=%s (%s %s) seconds=%.6f',
                 caseRoot, timeValue, resolution.source, resolution.dir_name,
                 GLOBAL_TIME_CACHE.lastReadSeconds)
     return _clone(mBlock)
+
+
+async def _readResolved(caseRoot, resolution, wasStale, generation):
+    """FF-1115a (R11.14 A2.3): the read itself.  In the data server when the window started it (no VTK
+    ``Update()`` in the window: it holds the GIL for the whole read), else in this process as before
+    (unit tests, headless tools)."""
+    from foamflow.services.data_server.client import DataServerClient
+    client = DataServerClient.active()
+    if client is None:
+        from foamflow.openfoam.openfoam_reader import OpenFOAMReader
+        async with OpenFOAMReader() as reader:
+            return await reader.readResolved(resolution, refreshInfo=wasStale)
+    return await readResolvedInServer(client, caseRoot, resolution, refresh=wasStale, generation=generation, keep=True)
+
+
+async def readResolvedInServer(client, caseRoot, resolution, refresh=False, generation=None, keep=False):
+    """``OpenFOAMReader.readResolved`` through the data server: the same output (mesh and every field of the
+    time, macro fields expanded, symmTensor components added), as a copy built in the window.
+
+    The server's reader is rescanned when the caller saw stale data or the cache generation moved since the
+    case's last server read (``ResultsService.invalidate``: the disk changed)."""
+    from foamflow.base import tensor_components
+    from foamflow.openfoam.file_system import FileSystem
+    from foamflow.openfoam.openfoam_reader import OpenFOAMReader, TimeMismatch
+    from foamflow.services.data_server import protocol
+    from foamflow.services.data_server.client import DataServerError
+    from foamflow.services.results.results_context import TimeUnavailable
+    case = str(Path(caseRoot).resolve())
+    generation = GLOBAL_TIME_CACHE.generation if generation is None else generation
+    rescan = refresh or client.generations.get(case) != generation
+    foamFile = FileSystem.foamFilePath() if FileSystem.caseRoot() is not None and \
+        Path(FileSystem.caseRoot()).resolve() == Path(caseRoot).resolve() else None
+    if foamFile is None:
+        foamFile = _foamFileOf(caseRoot)
+    try:
+        mBlock, warnings = await _serverRead(client, caseRoot, foamFile, resolution, rescan, generation, keep)
+    except DataServerError as error:
+        if error.kind == protocol.TIME_UNAVAILABLE:
+            raise TimeUnavailable(str(error)) from error
+        if error.kind == protocol.TIME_MISMATCH:
+            raise TimeMismatch(str(error)) from error
+        raise
+    client.generations[case] = generation
+    if warnings:
+        OpenFOAMReader().readerError.emit(_warningSummary(warnings))
+    return mBlock
+
+
+class _ServerReaderContext:
+    """``async with readerContext() as reader`` for the call sites that used the reader directly: the same
+    ``readResolved`` / ``update`` / ``getOutput`` calls, answered by the data server."""
+
+    def __init__(self, client):
+        self._client = client
+        self._output = None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return None
+
+    async def readResolved(self, resolution, refreshInfo: bool = False):
+        from foamflow.openfoam.file_system import FileSystem
+        self._output = await readResolvedInServer(self._client, FileSystem.caseRoot(), resolution,
+                                                  refresh=refreshInfo)
+        return self._output
+
+    async def update(self):
+        """The mesh of a case with no time directory (nothing else to read)."""
+        from foamflow.openfoam.file_system import FileSystem
+        from foamflow.openfoam.openfoam_reader import OpenFOAMReader
+        caseRoot = FileSystem.caseRoot()
+        self._output, _warnings = await self._client.readMesh(
+            caseRoot, FileSystem.foamFilePath(), OpenFOAMReader._defaultSource(caseRoot))
+
+    def getOutput(self):
+        return self._output
+
+
+def readerContext():
+    """FF-1115a: the data server's reader when the window started it, else the window's OpenFOAMReader."""
+    from foamflow.services.data_server.client import DataServerClient
+    client = DataServerClient.active()
+    if client is None:
+        from foamflow.openfoam.openfoam_reader import OpenFOAMReader
+        return OpenFOAMReader()
+    return _ServerReaderContext(client)
+
+
+def _foamFileOf(caseRoot) -> Path:
+    root = Path(caseRoot)
+    found = sorted(root.glob('*.foam'))
+    if found:
+        return found[0]
+    return root / f'{root.name}.foam'
+
+
+def _warningSummary(lines) -> str:
+    """As ``openfoam_reader._ReaderErrors.summary``: the last line, and how many more."""
+    text = lines[-1]
+    more = len(lines) - 1
+    return text[:240] + (f' (and {more} more)' if more > 0 else '')
 
 
 def cancelPrefetch():
@@ -258,3 +440,73 @@ def schedulePrefetch(caseRoot: Path, currentTime: float, times):
         _prefetchTask = asyncio.create_task(_run())
     except RuntimeError:
         _prefetchTask = None
+
+
+async def _serverRead(client, caseRoot, foamFile, resolution, rescan, generation, keep=False):
+    """FF-1116p (R11.14 A2 server switch, lane a23x): the time read of ``readTime`` (open, time change, prefetch,
+    all-times range) in the data server.  ``keep`` (``readTime`` only, the reads the time cache stores): the server
+    keeps the volume (core's ``readTimeKeep``) and the window's block is tagged with its ref
+    (``volume_ops.client.adoptRead``), so the volume work that follows (``holdTime`` of this time) needs no second
+    read.  The time cache holds that ref while the block is cached and releases it when the entry goes.  With
+    ``ENFORCE`` on, only the boundary crosses.  Other callers (``readerContext``) read without keep, as in A2.3."""
+    from foamflow.base import tensor_components
+    from foamflow import volume_ops
+    common = dict(refresh=rescan, tensors=tensor_components.registered(), timeName=resolution.dir_name)
+    readKeep = getattr(client, 'readTimeKeep', None)
+    adopt = getattr(volume_ops.client, 'adoptRead', None)
+    if not keep or readKeep is None or adopt is None:
+        return await client.readTime(caseRoot, foamFile, resolution.source, float(resolution.value), **common)
+    # r1114-enf: only the boundary crosses when volume_ops serves the volume from the server (server mode)
+    enforce = bool(volume_ops.client.ENFORCE and volume_ops.client.serverActive())
+    want = {'generation': generation, 'boundaryOnly': enforce}
+    if enforce:       # the graphics' volume is this read: the coordinate vector is added there
+        want['coordinates'] = volume_ops.client._coordinatesName()
+    mBlock, warnings, refState = await readKeep(caseRoot, foamFile, resolution.source, float(resolution.value),
+                                                keep=want, **common)
+    if refState is not None and mBlock is not None:
+        _adopted[id(mBlock)] = adopt(mBlock, refState, timeValue=float(resolution.value))
+    return mBlock, warnings
+
+
+#: FF-1116p: refs adopted by ``_serverRead`` for the block ``readTime`` is about to ``put`` (keyed by id(block)).
+_adopted: dict = {}
+
+
+def _releaseRef(ref):
+    if ref is None:
+        return
+    try:
+        from foamflow import volume_ops
+        volume_ops.client.release(ref)
+    except Exception:  # noqa: BLE001 - a release that fails leaves the server's LRU to drop the read
+        logger.debug('time cache: release of %s failed', ref, exc_info=True)
+
+
+def _holdingRefs(method):
+    """``TimeCache.put`` / ``invalidate``: an entry stored takes the ref adopted for its block; an entry that leaves
+    the cache (replaced, evicted, invalidated) releases its ref; a refused put releases the adopted ref at once."""
+    def wrapper(self, *args, **kwargs):
+        value = args[2] if method.__name__ == 'put' and len(args) > 2 else kwargs.get('value')
+        ref = _adopted.pop(id(value), None) if value is not None else None
+        before = {id(e): e for e in self._items.values()}
+        out = method(self, *args, **kwargs)
+        stored = None
+        if ref is not None:
+            if out and args[:2]:
+                stored = self._items.get(self.key(args[0], args[1]))
+            if stored is not None:
+                stored['ref'] = ref
+            else:
+                _releaseRef(ref)
+        after = {id(e) for e in self._items.values()}
+        for key, entry in before.items():
+            if key not in after:
+                _releaseRef(entry.get('ref'))
+        return out
+    wrapper.__wrapped__ = method
+    wrapper.__name__ = method.__name__
+    return wrapper
+
+
+TimeCache.put = _holdingRefs(TimeCache.put)
+TimeCache.invalidate = _holdingRefs(TimeCache.invalidate)

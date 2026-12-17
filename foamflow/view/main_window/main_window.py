@@ -1470,11 +1470,11 @@ class MainWindow(TitleRowMixin, QMainWindow, DialogManagerMixin):
                     await reader.setupReader()
 
                 ScaffoldsDB().load()
-                await GraphicsDB().load()
-
+                # FF-1114b: read once at open, boundary first (PolyMeshLoader.loadAtOpen).
                 loader = PolyMeshLoader()
                 loader.progress.connect(progressDialog.setLabelText)
-                await self._runCancelableLoad(progressDialog, loader.loadVtk())
+                await loader.loadAtOpen(GraphicsDB().load,
+                                        lambda coro: self._runCancelableLoad(progressDialog, coro))
 
             elif WorkflowAPIFacade.instance().has_poly_mesh():
                 # polyMesh exists but no CoreDB data yet — load mesh and save DB
@@ -2644,11 +2644,11 @@ def _projectLogHandler(projectPath) -> RotatingFileHandler:
 
 
 def _ownerHeaderCells(owner: Path) -> int:
-    """nCells from the ASCII note of a polyMesh owner header (binary files
-    keep it ASCII too); 0 if absent. Same read as readPolyMeshSummary."""
+    """nCells from the ASCII note of a polyMesh owner header (binary too); 0 if absent, as readPolyMeshSummary."""
     import re
+    from foamflow.commands.mesh.check_mesh import readHead
     try:
-        head = owner.read_bytes()[:4096].decode('latin-1')
+        head = readHead(owner, 4096)
     except OSError:
         return 0
     match = re.search(r'nCells:\s*(\d+)', head)
@@ -3887,3 +3887,38 @@ MainWindow.hideLoadingOverlay = _hideLoadingOverlayEndsSwitch
 from foamflow.view.main_window import window_host as _windowHostFF0985  # noqa: E402
 
 AsyncMessageBox = _windowHostFF0985.commandErrorBox(AsyncMessageBox)
+
+
+# R11.19 D-MODAL (r1119-c, 2026-12-17; module tail, FF-H712, so no cited line moves): the field notices
+# ("Initial Field Could Not Be Read") are informational -- phase_properties_euler.py
+# `_noticePopulationBalanceGoverns` calls them "a queued notice, not a dialog" -- but `_showFieldNotices`
+# showed a MODAL QMessageBox.warning, so the window had an active modal widget and every API/MCP call
+# answered busy until a person closed it (titaniaSynthesis, titaniaSynthesisSurface). The notice is now ONE
+# non-modal box (project_recovery.showNotice) that later notices extend; a message it already shows is not
+# repeated (one Generate builds phaseProperties several times) and every text is logged.
+def _showFieldNoticesNonModal(self):
+    if not self._fieldNotices:
+        return
+    messages, self._fieldNotices = self._fieldNotices, []
+    box = getattr(self, '_fieldNoticeBox', None)
+    shown = getattr(self, '_fieldNoticeShown', None)
+    if box is None or not box.isVisible() or shown is None:
+        shown = []
+    fresh = []
+    for message in messages:
+        if message not in shown and message not in fresh:
+            fresh.append(message)
+    if not fresh:
+        return
+    for message in fresh:
+        logger.warning('Field notice shown (non-modal): %s', message)
+    shown.extend(fresh)
+    self._fieldNoticeShown = shown
+    text = '\n\n'.join(shown)
+    if box is not None and box.isVisible():
+        box.setText(text)
+        return
+    self._fieldNoticeBox = showNotice(self, self.tr('Initial Field Could Not Be Read'), text)
+
+
+MainWindow._showFieldNotices = _showFieldNoticesNonModal

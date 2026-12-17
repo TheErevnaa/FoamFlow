@@ -710,3 +710,439 @@ _getAvailableFieldsNoPremixed = getAvailableFields
 def getAvailableFields(includeCoordinate=False, region=None) -> list[Field]:  # noqa: F811
     fields = _getAvailableFieldsNoPremixed(includeCoordinate, region)
     return fields + [f for f in premixedFields(region) if f not in fields]
+
+
+# --------------------------------------------------------------------------- #
+# R11.14 lane E (FF-1114h, closes NEW-F3-2): the stress tensor sigma of a
+# solidDisplacement region is offered as its six components and its magnitude
+# (base.field.STRESS_COMPONENT_FIELDS; names as v13's components / mag function
+# objects make them: sigmaxx .. sigmaxz, mag(sigma)).
+# - Results graphics (contours, iso-surfaces, clips, scaffolds): getAvailableFields
+#   lists them after sigmaEq; the reader output carries the arrays
+#   (base.tensor_components.addComponentArrays after every reader Update).
+# - Results reports (foamPostProcess on the written times): postProcessReportFields
+#   lists them and sigmaEq; foamPostProcess reads sigma / sigmaEq from their files
+#   (foamPostProcess.C:142-147) and the report adds the components / mag object.
+# - Run-time monitors and function objects: not offered (reportFields drops them,
+#   as it drops sigmaEq).  v13 builds sigma and sigmaEq as local fields inside
+#   solidDisplacement::postSolve at write times only (solidDisplacement.C:249-285)
+#   and destroys them before any function object runs, so a components, mag,
+#   volFieldValue, surfaceFieldValue or probes object finds no sigma.
+# At the end of the file so the lines the register cites stay put.
+# --------------------------------------------------------------------------- #
+from foamflow.base.field import STRESS_COMPONENT_FIELDS, SymmTensorComponentField  # noqa: E402
+
+for _f in STRESS_COMPONENT_FIELDS:
+    SOLVER_FIELDS[_f] = _f.solverName
+del _f
+
+#: the fields v13 writes only inside solidDisplacement::postSolve (no run-time function object sees them)
+POST_SOLVE_ONLY_FIELDS = (EQUIVALENT_STRESS,) + STRESS_COMPONENT_FIELDS
+
+POST_SOLVE_ONLY_REASON = (
+    'v13 solidDisplacement builds sigma and sigmaEq only at write times, as local fields inside postSolve '
+    '(solidDisplacement.C:249-285), and destroys them before any function object runs, so a run-time monitor '
+    'or function object cannot read them. Use a Results report or a contour on a written time instead '
+    '(foamPostProcess reads them from their files).')
+
+
+def isPostSolveOnly(name_or_field) -> bool:
+    """True for a post-solve-only field, its code name, its solver name or the tensor 'sigma' itself."""
+    if isinstance(name_or_field, Field):
+        return name_or_field in POST_SOLVE_ONLY_FIELDS
+    name = str(name_or_field or '')
+    if name in ('sigma',):
+        return True
+    return any(name in (f.codeName, SOLVER_FIELDS.get(f)) for f in POST_SOLVE_ONLY_FIELDS)
+
+
+def structuralFields(regions, includeCoordinate=False) -> list:  # noqa: F811
+    """The Results fields of the structural ``regions``: [Coordinate,] D, sigmaEq,
+    the components and magnitude of sigma, and T when one of them has thermal stress on."""
+    fields = [COORDINATE] if includeCoordinate else []
+    fields.extend(STRUCTURAL_FIELDS)
+    fields.extend(STRESS_COMPONENT_FIELDS)
+    if any(_structuralThermalStress(r) for r in regions):
+        fields.append(TEMPERATURE)
+    return fields
+
+
+def postProcessReportFields(includeCoordinate=False) -> list[Field]:
+    """The Results report list (reports run foamPostProcess on written times): reportFields
+    plus the post-solve-only fields of the structural regions (sigmaEq, sigma components)."""
+    return _reportFieldsWithEquivalentStress(includeCoordinate)
+
+
+_reportFieldsWithPostSolveFields = reportFields
+
+
+def reportFields(includeCoordinate=False) -> list[Field]:  # noqa: F811
+    """reportFields without any post-solve-only field (see POST_SOLVE_ONLY_REASON)."""
+    return [f for f in _reportFieldsWithPostSolveFields(includeCoordinate) if f not in POST_SOLVE_ONLY_FIELDS]
+
+
+def symmTensorReportFunctions(field, rname) -> dict:
+    """The function objects a foamPostProcess report runs before it reads ``field`` when that is a
+    symmTensor component: ``components`` or ``mag`` of the tensor, else {}."""
+    if not isinstance(field, SymmTensorComponentField):
+        return {}
+    import re
+    from foamflow.base.tensor_components import MAGNITUDE
+    tag = re.sub(r'\W', '_', f'{rname or "default"}_{field.tensorSolverName}')
+    if field.component == MAGNITUDE:
+        from foamflow.openfoam.function_objects.mag import foMagReport
+        return {f'mag_{tag}': foMagReport(field.tensorSolverName, rname)}
+    from foamflow.openfoam.function_objects.components import foComponentsReport
+    return {f'components_{tag}': foComponentsReport(field.tensorSolverName, rname)}
+
+
+def structuralRegionRefusal(field, rname) -> str:
+    """'' when ``rname`` writes ``field``; else why not (a post-solve-only field read on a region
+    that does not run solidDisplacement)."""
+    if field not in POST_SOLVE_ONLY_FIELDS:
+        return ''
+    structural = [r or '' for r in structuralRegions()]
+    if (rname or '') in structural:
+        return ''
+    return (f'{field.text} is written only by a region solved by solidDisplacement '
+            f'({", ".join(r or "default region" for r in structural) or "none in this case"}); '
+            f'region {rname or "default region"!r} does not write it.')
+
+
+# --------------------------------------------------------------------------- #
+# R11.15 t3 (FF-1117n..r): offer the fields v13 writes that had no field id, derived from the
+# configured physics (base.field documents the ids):
+# - FF-1117n multiphaseEuler: every phase has alpha.<phase>, a stationary (solid-material) phase too
+#   (phaseModel.C constructs alpha MUST_READ AUTO_WRITE for every phase; bed tutorial 0/alpha.solid).
+# - FF-1117n multiphaseEuler: a phase whose material is a mixture writes <specie>.<phase> for each of
+#   its species (one multicomponent thermo per phase; bubbleColumnEvaporatingDissolving 0/air.gas,
+#   water.gas).
+# - FF-1117o multiphaseEuler: IATE writes d.<phase> and kappai.<phase> (IATE.C:71-94), velocityGroup
+#   writes d.<phase> (velocityGroup.C:151-159); the other diameter models register no d field.
+# - FF-1117o incompressibleDenseParticleFluid: the carrier fields are U.<c>, alpha.<c> and the
+#   carrier's turbulence fields k.<c>, nut.<c> ... (incompressibleDenseParticleFluid.C:116-185,
+#   cyclone tutorial 0/U.air k.air nut.air); no plain U / k / nut exists there.
+# - FF-1117p kkLOmega writes kt (kkLOmega.C:282-290), named 'basic:turbulentKineticEnergyKt'.
+# - FF-1117p the Qdot function object (a Qdot monitor) writes Qdot, or Qdot.<phase> with `phase`
+#   (combustionModels/functionObjects/Qdot/Qdot.C:93-108); no solver writes Qdot by itself.
+# - FF-1117q a solidificationMelting fvModel writes <name>:alpha1 in its region
+#   (fvModels/general/solidificationMelting/solidificationMelting.C:279-288, AUTO_WRITE).
+# At the end of the file so the lines the register cites stay put.
+# --------------------------------------------------------------------------- #
+from foamflow.base.field import (  # noqa: E402
+    HEAT_RELEASE_RATE, INTERFACIAL_AREA_DENSITY, SAUTER_DIAMETER, TURBULENT_KINETIC_ENERGY_KT,
+    PhaseSpecieField, SolidificationFractionField)
+
+SOLVER_FIELDS[HEAT_RELEASE_RATE] = 'Qdot'
+SOLVER_FIELDS[TURBULENT_KINETIC_ENERGY_KT] = 'kt'
+SOLVER_FIELDS[SAUTER_DIAMETER] = 'd'
+SOLVER_FIELDS[INTERFACIAL_AREA_DENSITY] = 'kappai'
+
+_getSolverFieldNameNoR1115 = getSolverFieldName
+
+
+def getSolverFieldName(field: Field) -> str:  # noqa: F811
+    if isinstance(field, PhaseSpecieField):
+        return f'{MaterialDB.getOpenfoamName(field.sid)}.{MaterialDB.getOpenfoamName(field.mid)}'
+    if isinstance(field, SolidificationFractionField):
+        from foamflow.base.solidification.entry import alpha1_field_name
+        return alpha1_field_name(field.modelName)
+    return _getSolverFieldNameNoR1115(field)
+
+
+def _regionsOf(region) -> list:
+    regions = list(coredb.CoreDB().getRegions())
+    if region is not None and region in regions:
+        return [region]
+    return regions
+
+
+def _eulerRegionMaterials(rname) -> list:
+    return [str(m) for m in [RegionDB.getMaterial(rname)] + list(RegionDB.getSecondaryMaterials(rname)) if m]
+
+
+def _writtenEulerDiameterModels(rname: str) -> dict:
+    """{phase name: diameterModel} from the written phaseProperties, else from the stored pairs."""
+    try:
+        from pathlib import Path
+        from PyFoam.RunDictionary.ParsedParameterFile import ParsedParameterFile
+        from foamflow.openfoam.file_system import FileSystem
+
+        path = Path(FileSystem.caseRoot()) / 'constant' / rname / 'phaseProperties'
+        if path.is_file():
+            parsed = ParsedParameterFile(str(path), doMacroExpansion=False)
+            out = {}
+            for name in parsed.content.get('phases', []):
+                entry = parsed.content.get(str(name))
+                if hasattr(entry, 'get') and entry.get('diameterModel'):
+                    out[str(name)] = str(entry.get('diameterModel'))
+            return out
+    except Exception as e:  # noqa: BLE001 -- the stored pairs are the answer then
+        logger.debug(f'phaseProperties diameter models of region {rname!r} not read: {e}')
+    out = {}
+    try:
+        import foamflow.coredb.libdb as xml_         # the helper RegionDB.eulerIATEPhases reads pairs with
+        db = coredb.CoreDB()
+        base = RegionDB.getXPath(rname) + '/phaseInteractions/interactionModels/eulerEuler/pairs'
+        if db.exists(base):
+            for pair in db.getElements(base + '/pair'):
+                model = (xml_.getText(pair, 'diameterModel') or '').strip()
+                dispersed = xml_.getText(pair, 'dispersed')
+                if model and dispersed:
+                    out[MaterialDB.getOpenfoamName(dispersed)] = model
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f'stored diameter models of region {rname!r} not read: {e}')
+    return out
+
+
+def eulerExtraFields(region=None) -> list:
+    """FF-1117n/o: the multiphaseEuler fields the per-phase lists above leave out."""
+    from foamflow.base.field import PhaseBasicField
+    from foamflow.base.material.material import MaterialType
+    fields = []
+    for rname in _regionsOf(region):
+        try:
+            if not RegionDB.getRegionProperties(rname).isFluid() or not RegionDB.isEulerEulerRegion(rname):
+                continue
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f'region {rname!r} kind not resolved: {e}')
+            continue
+        mids = _eulerRegionMaterials(rname)
+        for mid in mids:                                    # alpha.<phase> of every phase, stationary too
+            if PhaseField(mid) not in fields:
+                fields.append(PhaseField(mid))
+        models = _writtenEulerDiameterModels(rname)
+        for mid in mids:
+            model = models.get(MaterialDB.getOpenfoamName(mid), '')
+            if model in ('IATE', 'velocityGroup'):
+                fields.append(PhaseBasicField(SAUTER_DIAMETER, mid))
+            if model == 'IATE':
+                fields.append(PhaseBasicField(INTERFACIAL_AREA_DENSITY, mid))
+        for mid in mids:
+            try:
+                if MaterialDB.getType(mid) != MaterialType.MIXTURE:
+                    continue
+            except Exception as e:  # noqa: BLE001
+                logger.debug(f'material {mid!r} type not read: {e}')
+                continue
+            for sid in MaterialDB.getSpecies(mid):
+                f = PhaseSpecieField(sid, mid)
+                if f not in fields:
+                    fields.append(f)
+    return fields
+
+
+_DENSE_CACHE: dict = {}
+
+
+def denseCarrier(rname='') -> tuple:
+    """(material id, phase name) of the carrier of an incompressibleDenseParticleFluid region, or
+    (None, None).  The phase name is the one physicalProperties writes as continuousPhaseName.
+    Remembered per database and change count (every configuration change bumps it)."""
+    try:
+        db = coredb.CoreDB()
+        key = (id(db), getattr(db, '_configCount', None), rname)
+    except Exception:  # noqa: BLE001 -- no database
+        return None, None
+    # id() is reused once a closed project's database is freed, so the entry also holds a weak
+    # reference and is used only while it still names this very database.
+    hit = _DENSE_CACHE.get(key) if key[1] is not None else None
+    if hit is not None and hit[0]() is db:
+        return hit[1]
+    found = _denseCarrier(rname)
+    try:
+        import weakref
+        ref = weakref.ref(db)
+    except TypeError:  # not weak-referenceable: do not remember
+        return found
+    if len(_DENSE_CACHE) > 64:
+        _DENSE_CACHE.clear()
+    _DENSE_CACHE[key] = (ref, found)
+    return found
+
+
+def _denseCarrier(rname='') -> tuple:
+    try:
+        from foamflow.openfoam.v13.euler_bc_policy import is_dense_particle_carrier, phase_mid
+        if not is_dense_particle_carrier(rname=rname):
+            return None, None
+        from foamflow.base.model.DPM_model import DPMModelManager
+        name = 'air'                                           # physical_properties.py default
+        props = DPMModelManager.properties()
+        if props.enabled and props.clouds:
+            name = props.clouds[0].carrier_phase or name
+        mid = phase_mid(rname, name) or RegionDB.getMaterial(rname)
+        return (str(mid), name) if mid else (None, None)
+    except Exception as e:  # noqa: BLE001 -- no solver resolvable: not a dense-particle region
+        logger.debug(f'dense carrier of region {rname!r} not resolved: {e}')
+        return None, None
+
+
+def _carrierFieldsOf(fields, mid) -> list:
+    """FF-1117o: the dense-particle carrier's fields, per phase: U and the turbulence fields become
+    <name>.<carrier>; alpha.<carrier> is added after the pressure."""
+    from foamflow.base.field import PhaseBasicField
+    perPhase = {VELOCITY, TURBULENT_KINETIC_ENERGY, TURBULENT_DISSIPATION_RATE, SPECIFIC_DISSIPATION_RATE,
+                MODIFIED_TURBULENT_VISCOSITY, TURBULENT_VISCOSITY, REYNOLDS_STRESS, VELOCITY_VARIANCE,
+                ELLIPTIC_RELAXATION_FACTOR, LAMINAR_KINETIC_ENERGY, TURBULENT_KINETIC_ENERGY_KT}
+    out = []
+    for f in fields:
+        if f in perPhase and not isinstance(f, PhaseBasicField):
+            out.append(PhaseBasicField(f, mid))
+        else:
+            out.append(f)
+    alpha = PhaseField(mid)
+    if alpha not in out:
+        at = out.index(PRESSURE) + 1 if PRESSURE in out else 0
+        out.insert(at, alpha)
+    return out
+
+
+def qdotFields() -> list:
+    """FF-1117p: Qdot / Qdot.<phase> of every configured Qdot function-object monitor."""
+    from foamflow.base.field import PhaseBasicField
+    try:
+        if not coredb.loaded():
+            return []
+        from foamflow.base.monitor.monitor import MonitorManager
+        monitors = MonitorManager.getFunctionObjectMonitors()
+    except Exception as e:  # noqa: BLE001 -- no monitors readable: none
+        logger.debug(f'function object monitors not read: {e}')
+        return []
+    fields = []
+    for m in monitors:
+        if m.functionObjectKey != 'Qdot':
+            continue
+        phase = str(((m.options or {}).get('params') or {}).get('phase') or '').strip()
+        if not phase:
+            f = HEAT_RELEASE_RATE
+        else:
+            from foamflow.openfoam.v13.euler_bc_policy import phase_mid
+            mid = next((phase_mid(r, phase) for r in coredb.CoreDB().getRegions() if phase_mid(r, phase)), None)
+            if mid is None:
+                continue
+            f = PhaseBasicField(HEAT_RELEASE_RATE, mid)
+        if f not in fields:
+            fields.append(f)
+    return fields
+
+
+def solidificationFields(region=None) -> list:
+    """FF-1117q: <name>:alpha1 of the enabled solidificationMelting entries of the region(s)."""
+    try:
+        from foamflow.coredb.solidification_db import SolidificationDB
+        entries = SolidificationDB.entries()
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f'solidification entries not read: {e}')
+        return []
+    regions = _regionsOf(region)
+    return [SolidificationFractionField(e.name) for e in entries
+            if e.enabled and (e.region or '') in [r or '' for r in regions]]
+
+
+def _hasKt() -> bool:
+    try:
+        from foamflow.openfoam.v13.turbulence_fields import get_turbulence_fields
+        return 'kt' in get_turbulence_fields(TurbulenceModelsDB.getModelKey(),
+                                             energy_on=ModelsDB.isEnergyModelOn())
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f'turbulence fields not resolved: {e}')
+        return False
+
+
+_getAvailableFieldsNoR1115 = getAvailableFields
+
+
+def getAvailableFields(includeCoordinate=False, region=None) -> list[Field]:  # noqa: F811
+    fields = _getAvailableFieldsNoR1115(includeCoordinate, region)
+    if not coredb.loaded():
+        return fields
+    try:
+        if _hasKt() and not ModelsDB.anyEulerEulerRegion() and TURBULENT_KINETIC_ENERGY_KT not in fields:
+            at = fields.index(TURBULENT_KINETIC_ENERGY) + 1 if TURBULENT_KINETIC_ENERGY in fields else len(fields)
+            fields.insert(at, TURBULENT_KINETIC_ENERGY_KT)
+        mid, _name = denseCarrier(region if region is not None else (coredb.CoreDB().getRegions() or [''])[0])
+        if mid is not None:
+            fields = _carrierFieldsOf(fields, mid)
+        if ModelsDB.anyEulerEulerRegion():
+            extra = eulerExtraFields(region)
+            lastPhase = max((i for i, f in enumerate(fields) if isinstance(f, PhaseField)), default=None)
+            at = len(fields) if lastPhase is None else lastPhase + 1
+            new = [f for f in extra if f not in fields]
+            fields = fields[:at] + new + fields[at:]
+        fields += [f for f in qdotFields() + solidificationFields(region) if f not in fields]
+    except Exception as e:  # noqa: BLE001 -- the configured list stays as it was
+        logger.warning(f'R11.15 field offer not completed: {e}')
+    return fields
+
+
+_perPhaseDefaultNoDense = perPhaseDefault
+
+
+def perPhaseDefault(field):  # noqa: F811
+    """FF-1117o: on a dense-particle case the Velocity default is the carrier's U.<c>."""
+    field = _perPhaseDefaultNoDense(field)
+    try:
+        from foamflow.base.field import PhaseBasicField
+        if field == VELOCITY and coredb.loaded():
+            mid, _name = denseCarrier((coredb.CoreDB().getRegions() or [''])[0])
+            if mid is not None:
+                return PhaseBasicField(VELOCITY, mid)
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f'dense default for {field!r} not resolved: {e}')
+    return field
+
+
+def writtenOnlyFields(region=None) -> list:
+    """FF-1117p: Results fields read from what is on disk although nothing configured writes them
+    now (a Qdot file left by a run whose Qdot monitor was later removed).  The newest time
+    directory that holds any field is looked at, in the case and in processor0."""
+    try:
+        from pathlib import Path
+        from foamflow.base.field_files import hasField
+        from foamflow.openfoam.file_system import FileSystem
+        root = FileSystem.caseRoot()
+        if root is None:
+            return []
+        out = []
+        for rname in ([region] if region else list(coredb.CoreDB().getRegions()) or ['']):
+            for base in (Path(root), Path(root) / 'processor0'):
+                if not base.is_dir():
+                    continue
+                times = sorted((p for p in base.iterdir() if p.is_dir() and _isTime(p.name)),
+                               key=lambda p: float(p.name), reverse=True)
+                for t in times[:2]:
+                    d = t / rname if rname else t
+                    if hasField(d, 'Qdot') and HEAT_RELEASE_RATE not in out:
+                        out.append(HEAT_RELEASE_RATE)
+        return out
+    except Exception as e:  # noqa: BLE001 -- nothing readable: nothing extra
+        logger.debug(f'written-only fields not read: {e}')
+        return []
+
+
+def _isTime(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+_getSolverFieldNameNoDense = getSolverFieldName
+
+
+def getSolverFieldName(field: Field) -> str:  # noqa: F811
+    """FF-1117o: on a dense-particle region the carrier's per-phase fields carry the name
+    physicalProperties writes as continuousPhaseName (clouds[0].carrier_phase), which can differ
+    from the material's OpenFOAM name (Goldschmidt: material air1, continuousPhaseName air)."""
+    from foamflow.base.field import PhaseBasicField
+    if isinstance(field, (PhaseBasicField, PhaseField)) and coredb.loaded():
+        mid = str(field.mid if isinstance(field, PhaseBasicField) else field.codeName)
+        for rname in coredb.CoreDB().getRegions() or ['']:
+            cmid, name = denseCarrier(rname)
+            if cmid is not None and cmid == mid:
+                if isinstance(field, PhaseField):
+                    return f'alpha.{name}'
+                return f'{SOLVER_FIELDS[field.base]}.{name}'
+    return _getSolverFieldNameNoDense(field)

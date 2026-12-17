@@ -18,13 +18,15 @@ from ..errors import FieldError, ValidationFailed
 NUMBER_KEYS = ('correctors', 'correctorTolerance', 'accelerationFactor')
 SWITCH_KEYS = ('flow', 'models', 'thermophysics')
 CASE_KEYS = ('d2dt2Scheme', 'linearSolverD')    # absent / None = the case value (A1 e5548614)
-KEYS = ('compactNormalStress',) + NUMBER_KEYS + SWITCH_KEYS + CASE_KEYS
+# FF-1114c: the region's run stop, PIMPLE residualControl D (pimpleMultiRegionControl.C:248-262); '' = none
+RUN_STOP_KEYS = ('residualControlD',)
+KEYS = ('compactNormalStress',) + NUMBER_KEYS + SWITCH_KEYS + CASE_KEYS + RUN_STOP_KEYS
 D2DT2_SCHEMES = ('Euler', 'steadyState')
 TRISTATE = ('default', 'yes', 'no')
 LABELS = {'compactNormalStress': 'Compact Normal Stress', 'correctors': 'Correctors',
           'correctorTolerance': 'Corrector Tolerance (D)', 'accelerationFactor': 'Acceleration Factor',
           'flow': 'Flow', 'models': 'Models', 'thermophysics': 'Thermophysics', 'd2dt2Scheme': 'd2dt2 Scheme',
-          'linearSolverD': 'D Linear Solver'}
+          'linearSolverD': 'D Linear Solver', 'residualControlD': 'Run-Stop Residual (D)'}
 SWITCH_GATES = ('D is solved only under pimple.flow() (foamMultiRun.C:204-206), energy only under thermophysics() '
                 '(:195-197), fvModels only under models() (:148)')
 THERMOPHYSICS_TEXT = ('Thermophysics is read only when thermal stress is on: solidDisplacement solves its energy '
@@ -61,6 +63,7 @@ def _values(db, rname) -> dict:
         out[k] = n[k] if n[k] in ('yes', 'no') else 'default'
     out['d2dt2Scheme'] = n.get('d2dt2Scheme')
     out['linearSolverD'] = n.get('linearSolverD')
+    out['residualControlD'] = n.get('residualControlD') or ''
     return out
 
 
@@ -113,6 +116,27 @@ def _number(key, value):
     return text
 
 
+def run_stop_residual_error(key, value):
+    """FF-1114c: the stored text of the run-stop D residual ('' = none), or a FieldError. v13 reads it as an
+    absolute residual (singleRegionConvergenceControl.C:62-75); 0 can never be met, so 0 or empty writes none."""
+    import math
+    label = LABELS.get(key, key)
+    if value is None:
+        return ''
+    if isinstance(value, bool):
+        return FieldError(key, 'wrong_type', f'{label} must be a number, or empty for no run stop on D.')
+    text = str(value).strip()
+    if not text:
+        return ''
+    try:
+        x = float(text)
+    except ValueError:
+        return FieldError(key, 'not_a_number', f'{label} must be a number, or empty for no run stop on D.')
+    if not math.isfinite(x) or x < 0:
+        return FieldError(key, 'out_of_range', f'{label} must be 0 or more (0 or empty: no run stop on D).')
+    return text
+
+
 def set_values(region: str, values: dict) -> dict:
     from foamflow.coredb import coredb
     from foamflow.coredb.structural_db import StructuralDB
@@ -146,6 +170,12 @@ def set_values(region: str, values: dict) -> dict:
                 errors.extend(got)
             else:
                 out[key] = _clean_solver(value)
+        elif key == 'residualControlD':
+            got = run_stop_residual_error(key, value)
+            if isinstance(got, FieldError):
+                errors.append(got)
+            else:
+                out[key] = got
         elif key in NUMBER_KEYS:
             got = _number(key, value)
             if isinstance(got, FieldError):
@@ -294,7 +324,8 @@ def operations() -> list:
         Operation('numerics.structural_region.get', 'numerics', get, (region,), result='object',
                   errors=('validation_failed', 'no_case'), reads=True,
                   description='{region, values {compactNormalStress, correctors, correctorTolerance, '
-                              'accelerationFactor, flow, models, thermophysics, d2dt2Scheme, linearSolverD}, '
+                              'accelerationFactor, flow, models, thermophysics, d2dt2Scheme, linearSolverD, '
+                              "residualControlD}, "
                               'offered {name: bool}, case {d2dt2Scheme, linearSolverD}}: d2dt2Scheme / '
                               'linearSolverD null = the case value (case gives it); the '
                               "region's solidDisplacement PIMPLE controls (solidDisplacement.C:58-61); "
@@ -305,7 +336,9 @@ def operations() -> list:
                                                                  "'default' (or null) removes the stored value")),
                   result='object', errors=('validation_failed', 'no_case', 'persistence_failed'),
                   description="{region, written}: the region's stress-analysis controls in one transaction; "
-                              'correctors a whole number 1 or more, correctorTolerance 0 or more; d2dt2Scheme '
+                              'correctors a whole number 1 or more, correctorTolerance 0 or more (the per-step '
+                              'corrector tolerance, PIMPLE D); residualControlD the run stop (PIMPLE residualControl '
+                              "D), a number 0 or more, '' or null for none; d2dt2Scheme "
                               'Euler|steadyState|default; linearSolverD an object of the case D group fields '
                               "(solver required, names v13 builds for the symmetric D matrix, 'final' an object) or "
                               'null for the case solver; '
@@ -314,5 +347,5 @@ def operations() -> list:
     ]
 
 
-__all__ = ['CASE_KEYS', 'D2DT2_SCHEMES', 'linear_solver_d_errors', 'KEYS', 'NUMBER_KEYS', 'SWITCH_KEYS', 'SWITCH_GATES', 'THERMOPHYSICS_TEXT', 'not_structural_text', 'get',
+__all__ = ['CASE_KEYS', 'RUN_STOP_KEYS', 'run_stop_residual_error', 'D2DT2_SCHEMES', 'linear_solver_d_errors', 'KEYS', 'NUMBER_KEYS', 'SWITCH_KEYS', 'SWITCH_GATES', 'THERMOPHYSICS_TEXT', 'not_structural_text', 'get',
            'set_values', 'operations']

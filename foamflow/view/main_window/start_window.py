@@ -461,3 +461,29 @@ _foammeshOpen.installStart(FoamFlowApp)
 from foamflow.view.main_window import window_host as _windowHost  # noqa: E402
 
 AsyncMessageBox = _windowHost.commandErrorBox(AsyncMessageBox)
+
+
+# R11.9 FF-0986 (2026-12-13; module tail, FF-H712): a command's open answers "Load the mesh only?" with its
+# load_mesh_only parameter instead of a modal (view/main_window/window_host.py, the FF-0986 block).  The
+# question box is skipped and the same recovery runs; a person's open still asks.
+_offerMeshRecoveryAsking = FoamFlowApp._offerMeshRecovery
+
+
+async def _offerMeshRecovery(self, path) -> bool:
+    hostObject = _windowHost._commandHost()
+    answer = hostObject.meshOnlyAnswer() if hostObject is not None else None
+    if answer is None:
+        return await _offerMeshRecoveryAsking(self, path)
+    recovered = False
+    if answer:
+        hostObject.answerNextQuestion(QMessageBox.StandardButton.Yes)
+        try:
+            recovered = await _offerMeshRecoveryAsking(self, path)
+        finally:
+            hostObject.answerNextQuestion(None)
+    hostObject.meshOnlyAnswered(answer, recovered, path)
+    return recovered
+
+
+_offerMeshRecovery.__wrapped__ = _offerMeshRecoveryAsking
+FoamFlowApp._offerMeshRecovery = _offerMeshRecovery

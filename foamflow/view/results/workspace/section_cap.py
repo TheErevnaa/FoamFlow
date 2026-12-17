@@ -16,17 +16,17 @@ Pure VTK helpers (``capPolyData``, ``appendCap``) run in the display control's
 worker thread; ``syncCapActor`` runs on the GUI thread after the pipeline;
 ``installCapControls`` / ``writeCapProps`` add the two controls to the clip
 group of a ``FiltersPanel``.
+
+R11.14 A2.4 P4: ``capPolyData`` and ``capSource`` live in
+``foamflow.volume_ops._section``; the cap's source surface is the outer surface
+of the cut pieces (FF-1115x: no processor-interface faces).
 """
 from __future__ import annotations
 
 import logging
 
-from vtkmodules.vtkCommonDataModel import vtkPlane, vtkPolyData
-from vtkmodules.vtkFiltersCore import (vtkAppendPolyData, vtkCellDataToPointData,
-                                       vtkCleanPolyData, vtkCutter,
-                                       vtkPointDataToCellData)
-from vtkmodules.vtkFiltersGeneral import vtkContourTriangulator
-from vtkmodules.vtkFiltersGeometry import vtkGeometryFilter
+from vtkmodules.vtkCommonDataModel import vtkPolyData
+from vtkmodules.vtkFiltersCore import vtkAppendPolyData
 
 from foamflow.base.graphic import props_xml as propsutil
 
@@ -55,65 +55,9 @@ def _hexToRgb(text: str):
 
 # ---------------------------------------------------------------------- #
 # geometry (worker thread)
-def capPolyData(dataSet, origin, normal) -> vtkPolyData:
-    """Filled polygons where the plane cuts ``dataSet``.
-
-    Surfaces (polydata) are cut into loops which ``vtkContourTriangulator``
-    fills; a volume is cut into its section face directly.  Every point and
-    cell array of the input exists on the cap with the same name, so the cap
-    can be appended to the clipped surface without losing a field."""
-    plane = vtkPlane()
-    plane.SetOrigin(*[float(v) for v in origin])
-    plane.SetNormal(*[float(v) for v in normal])
-
-    toPoints = vtkCellDataToPointData()
-    toPoints.PassCellDataOff()
-    toPoints.SetInputDataObject(dataSet)
-    cutter = vtkCutter()
-    cutter.SetCutFunction(plane)
-    cutter.SetInputConnection(toPoints.GetOutputPort())
-    cutter.Update()
-    cut = cutter.GetOutput()
-    if cut.GetNumberOfCells() == 0:
-        return vtkPolyData()
-
-    if cut.GetNumberOfPolys() == 0:          # a surface: fill the loops
-        clean = vtkCleanPolyData()
-        clean.SetInputData(cut)
-        tri = vtkContourTriangulator()
-        tri.SetInputConnection(clean.GetOutputPort())
-        tri.Update()
-        faces = tri.GetOutput()
-    else:                                    # a volume: the cut is the face
-        faces = cut
-    if faces.GetNumberOfCells() == 0:
-        return vtkPolyData()
-
-    toCells = vtkPointDataToCellData()
-    toCells.PassPointDataOn()
-    toCells.SetInputData(faces)
-    toCells.Update()
-    out = vtkPolyData()
-    out.DeepCopy(toCells.GetOutput())
-    _matchArrays(out, dataSet)
-    return out
-
-
-def _matchArrays(cap, source) -> None:
-    """Give the cap a cell array for every cell array of the source that it
-    lacks (a point array of the same name is averaged onto cells already, so
-    this only covers arrays the cutter could not interpolate)."""
-    cells = cap.GetCellData()
-    for i in range(source.GetCellData().GetNumberOfArrays()):
-        arr = source.GetCellData().GetArray(i)
-        if arr is None or cells.GetArray(arr.GetName()) is not None:
-            continue
-        filler = arr.NewInstance()
-        filler.SetName(arr.GetName())
-        filler.SetNumberOfComponents(arr.GetNumberOfComponents())
-        filler.SetNumberOfTuples(cap.GetNumberOfCells())
-        filler.Fill(0)
-        cells.AddArray(filler)
+# R11.14 A2.4 P4: the cut and the fill run in foamflow.volume_ops._section (where the
+# volume is held); a volume or a composite is capped from its outer surface (FF-1115p).
+from foamflow.volume_ops._section import _matchArrays, capPolyData, capSource  # noqa: E402,F401
 
 
 def appendCap(tail, data, props, control=None):
@@ -128,13 +72,8 @@ def appendCap(tail, data, props, control=None):
     try:
         origin = propsutil.getFloats(props, 'clip.origin', (0, 0, 0))
         normal = propsutil.getFloats(props, 'clip.normal', (0, 0, 1))
-        source = data
-        if not isinstance(source, vtkPolyData):
-            geo = vtkGeometryFilter()       # composite / unstructured -> surface
-            geo.SetInputDataObject(data)
-            geo.Update()
-            source = geo.GetOutput()
-        cap = capPolyData(source, origin, normal)
+        source = None if _serverHeld(data) else capSource(data)  # composite / unstructured -> outer surface (FF-1115p)
+        cap = capPolyData(source, origin, normal) if source is not None else _serverCap(data, origin, normal)  # R11.14 win
     except Exception:
         logger.exception('section_cap: cap not built')
         from foamflow.view.results.graphics import results_notice
@@ -257,3 +196,49 @@ def writeCapProps(panel, props) -> None:
     colour = panel._clipCapHex if panel._clipCapMode.currentData() == 'solid' else ''
     if colour or CAP_COLOR_KEY in props:
         props[CAP_COLOR_KEY] = colour
+
+
+# ==== R11.14 win tail block: no volume surfaced on the window worker for a cap ======================
+# Appended so no register-cited line moves.  A clipped display item whose data holds volume cells of a
+# volume the data server holds is capped there (``section.cap``); everything else as before.
+def _holdsVolume(data) -> bool:
+    """``data`` has volume cells (a non-polydata leaf): its cap would surface the volume."""
+    if data is None or isinstance(data, vtkPolyData):
+        return False
+    if data.IsA('vtkCompositeDataSet'):
+        iterator = data.NewIterator()
+        iterator.InitTraversal()
+        while not iterator.IsDoneWithTraversal():
+            leaf = iterator.GetCurrentDataObject()
+            if leaf is not None and not leaf.IsA('vtkPolyData'):
+                return True
+            iterator.GoToNextItem()
+        return False
+    return True
+
+
+def _remoteRef(data):
+    """The ref of ``data``'s volume when the data server holds it, else None."""
+    from foamflow.volume_ops import client
+    ref = client.refOf(data)
+    if ref is None:
+        return None
+    isRemote = getattr(client, 'isRemote', None)
+    if isRemote is not None:
+        return ref if isRemote(ref) else None
+    with client._lock:
+        return ref if ref.key in client._remote else None
+
+
+def _serverHeld(data) -> bool:
+    return _holdsVolume(data) and _remoteRef(data) is not None
+
+
+def _serverCap(data, origin, normal):
+    """The cap made in the data server (``section.cap``).  Runs on the display
+    control's worker: ``requestBlocking`` waits there for the answer."""
+    from foamflow import volume_ops
+    result = volume_ops.requestBlocking('section.cap', {'origin': [float(v) for v in origin],
+                                                        'normal': [float(v) for v in normal]}, _remoteRef(data))
+    return result.value if result.value is not None else vtkPolyData()
+# ==== end of the R11.14 win tail block ==============================================================

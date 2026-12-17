@@ -754,12 +754,12 @@ def completeRegionBoundaries(db, rname: str):
             if species and not any(species.values()):      # as RegionDB.updateMaterials: the fractions sum to 1
                 species[next(iter(species))] = True
         RegionMaterialObserver().materialsUpdating(db, rname, primary, RegionDB.getSecondaryMaterials(rname), species)
+    # R11.5 (13-12): a missing scalar entry is the one ScalarObserver.scalarAdded writes, so the region's
+    # boundaries and a newly added scalar share one default (T9 guard C4: no second copy of value=0).
     for scalarID, _name in db.getUserDefinedScalarsInRegion(rname):
-        for boundary in getBoundaryElements(rname):
-            scalars = xml.getElement(boundary, 'userDefinedScalars')
-            if xml.getElement(scalars, f'scalar[scalarID="{scalarID}"]') is None:
-                scalars.append(xml.createElement('<scalar xmlns="https://foamflow.org">'
-                                                 f'<scalarID>{scalarID}</scalarID><value>0</value></scalar>'))
+        lacking = [scalars for scalars in (xml.getElement(b, 'userDefinedScalars') for b in getBoundaryElements(rname))
+                   if scalars is not None and xml.getElement(scalars, f'scalar[scalarID="{scalarID}"]') is None]
+        ScalarObserver().scalarAdded(_ScalarContainers(lacking), scalarID)
 
 
 def addMissingWallAdhesions(boundary, primary: str, secondaries: list):
@@ -782,3 +782,14 @@ def addMissingWallAdhesions(boundary, primary: str, secondaries: list):
                     f'<mid>{mid1}</mid><mid>{mid2}</mid><contactAngle></contactAngle>'
                     '<advancingContactAngle></advancingContactAngle><recedingContactAngle></recedingContactAngle>'
                     '<characteristicVelocityScale></characteristicVelocityScale></wallAdhesion>'))
+
+
+# R11.5 (13-12; module tail): completeRegionBoundaries hands ScalarObserver.scalarAdded only the scalar lists
+# that lack the scalar, so the observer adds its own entry there and nowhere else.
+class _ScalarContainers:
+    """The db stand-in scalarAdded reads: the given userDefinedScalars elements, for every xpath."""
+    def __init__(self, containers):
+        self._containers = list(containers)
+
+    def getElements(self, _xpath):
+        return self._containers

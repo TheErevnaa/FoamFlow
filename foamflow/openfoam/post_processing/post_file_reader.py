@@ -91,6 +91,13 @@ Returned frame
   new one is a ``PostFileFormatError``. The live reader emits a time once
   all its fields arrived.
 
+* v13 per-patch tables (FF-1114e: ``wallHeatFlux``, ``wallShearStress``,
+  ``yPlus``, ``wallHeatTransferCoeff``): header ``Time patch <names>``, ONE
+  line per patch per time. Folded like ``fieldMinMax`` into one row per
+  time, the columns named ``<name>_<patch>`` (``Q_hot``, ``q_hot``,
+  ``min_hot``, ``max_hot``). A ``[unit]`` header token belongs to the name
+  before it and is dropped (``Q [W]`` -> ``Q``).
+
 * empty file, header-only file: an EMPTY frame (zero rows, index named
   ``'Time'``). Its columns are not guaranteed (shape is unknown without a
   row); callers test ``df.empty``. Never an exception.
@@ -349,8 +356,42 @@ class _KeyedLayout:
         return _Layout.frame(self, rows)
 
 
+class _PatchLayout(_KeyedLayout):
+    """FF-1114e: v13 per-patch tables (``wallHeatFlux``, ``wallShearStress``,
+    ``yPlus``, ``wallHeatTransferCoeff``): header ``Time patch <name>...``, ONE
+    line per patch per time with the patch name as text (writeFile
+    writeTabbed; e.g. wallHeatFlux.C:51-56). The lines of one time become one
+    row; every header name is suffixed with the patch, so wallHeatFlux gives
+    ``min_<patch> max_<patch> Q_<patch> q_<patch>`` and a vector value
+    expands as usual (``min_<patch>_x``). Block handling as ``_KeyedLayout``:
+    the patch set is fixed by the first time."""
+
+    def _layoutFor(self, field: str) -> _Layout:
+        layout = self._layouts.get(field)
+        if layout is None:
+            layout = self._layouts[field] = _Layout(
+                ['Time'] + [f'{token}_{field}' for token in self.header[2:]], self.source)
+        return layout
+
+
+def _mergeUnits(tokens: list[str]) -> list[str]:
+    """FF-1114e: a ``[unit]`` token belongs to the column before it (v13
+    wallHeatFlux.dat: ``min [W/m^2]``, ``Q [W]``); the unit is not part of the
+    column name. A unit with blanks (``[kg m/s]``) spans several tokens."""
+    names, inUnit = [], False
+    for token in tokens:
+        if inUnit:
+            inUnit = not token.endswith(']')
+            continue
+        if token.startswith('[') and names:
+            inUnit = not token.endswith(']')
+            continue
+        names.append(token)
+    return names
+
+
 def _headerNames(commentLine: str, stem: str, source: str) -> list[str]:
-    names = _splitTokens(commentLine.lstrip('#'))
+    names = _mergeUnits(_splitTokens(commentLine.lstrip('#')))
     if not names or names[0] != 'Time':
         raise PostFileFormatError(f'{source}: the last header line does not start with "Time"')
     if len(names) == 1:
@@ -358,14 +399,118 @@ def _headerNames(commentLine: str, stem: str, source: str) -> list[str]:
     return names
 
 
+_UNIT_TAIL = re.compile(r'\s*\[[^\[\]]*\]$')
+
+
+def _tabbedNames(commentLine: str) -> list[str]:
+    """FF-1117u: the header split on TABS. v13 writeFile::writeTabbed puts a tab before each name
+    (writeFile.C:120-127) and some writers put names with blanks between tabs (rigidBodyState.C:110-114:
+    ``Time<tab>Centre of rotation<tab>Orientation<tab>Linear velocity<tab>Angular velocity``). A trailing
+    ``[unit]`` is dropped as in ``_mergeUnits``."""
+    parts = [p.strip() for p in commentLine.lstrip('#').split('\t')]
+    return [_UNIT_TAIL.sub('', p) for p in parts if p]
+
+
+def _resolveHeader(comments: list[str], tokens: list[str], stem: str, source: str) -> list[str]:
+    """FF-1117u: the column names for a file's first data row ``tokens``, from the header lines before it.
+
+    * the LAST ``#`` line names the columns; it must start with ``Time``;
+    * whitespace split outside parentheses when that matches the row's token count; otherwise a TAB split
+      (rigidBodyState, names with blanks) when that matches;
+    * ``# Time`` alone: no value column when the row is the time alone (v13 residuals of a region that
+      solves none of the listed fields writes ``Time`` rows only), else one column named after the stem;
+    * a name repeated per location (interfaceHeight.C:180-208: ``# Location 0 1 2`` then
+      ``# Time hB hL hB hL hB hL``; position.dat ``# Time p p p``) is keyed by the location label from
+      the line before: ``hB_0 hL_0 hB_1 ...``, ``p_0`` (-> ``p_0_x``). Other repeated names (volFieldValue
+      ``location cell`` per field) stay repeated, as the module contract says (consumers disambiguate:
+      _plot_frames._unique_columns, monitors.read_monitor_series)."""
+    names = _headerNames(comments[-1], stem, source)
+    n = len(tokens)
+    if len(_mergeUnits(_splitTokens(comments[-1].lstrip('#')))) == 1:       # '# Time' alone
+        return ['Time'] if n == 1 else names
+    if names[1] in ('field', 'patch'):              # keyed layouts name their own columns
+        return names
+    if len(names) != n and '\t' in comments[-1]:
+        tabbed = _tabbedNames(comments[-1])
+        if len(tabbed) == n and tabbed[0] == 'Time':
+            names = tabbed
+    values = names[1:]
+    if len(set(values)) != len(values) and len(comments) > 1:
+        labels = _splitTokens(comments[-2].lstrip('#'))[1:]
+        if labels and _splitTokens(comments[-2].lstrip('#'))[0] != 'Time' and len(values) % len(labels) == 0:
+            group = len(values) // len(labels)
+            values = [f'{v}_{labels[i // group]}' for i, v in enumerate(values)]
+    return ['Time'] + values
+
+
+def _siblingHeader(path: Path, tokens: list[str]) -> list[str] | None:
+    """FF-1117u: header lines for a file that has data but no header, borrowed from a sibling file of the
+    same function object. v13 cloudInfo writes every cloud's header into the FIRST file
+    (cloudInfo.C:52-58 uses ``file()``, not ``file(i)``), so with two clouds ``coalCloud.dat`` holds two
+    header blocks and ``limestoneCloud.dat`` none. A sibling (same directory, same suffix, sorted) whose
+    last header line resolves to the row's token count is used; None when there is none."""
+    try:
+        siblings = sorted(p for p in path.parent.iterdir()
+                          if p != path and p.is_file() and p.suffix == path.suffix)
+    except OSError:
+        return None
+    for sib in siblings:
+        comments = []
+        try:
+            with open(sib, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    stripped = line.strip()
+                    if not stripped:
+                        continue
+                    if not stripped.startswith('#'):
+                        break
+                    comments.append(stripped)
+        except OSError:
+            continue
+        if not comments:
+            continue
+        try:
+            names = _resolveHeader(comments, tokens, path.stem, str(path))
+        except PostFileFormatError:
+            continue
+        if len(names) == len(tokens):
+            return names
+    return None
+
+
+def isPerPatchTable(path) -> bool:
+    """FF-1114e: True for a v13 per-patch table (header ``Time patch ...``). ``readPostFile`` folds such a file into
+    ``<name>_<patch>`` columns per time; a one-shot report keeps its rows per patch (report_runner.readTableFile)."""
+    last = None
+    try:
+        with open(_asPath(path), encoding='utf-8', errors='replace') as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                if not stripped.startswith('#'):
+                    break
+                last = stripped
+    except OSError:
+        return False
+    if last is None:
+        return False
+    names = _mergeUnits(_splitTokens(last.lstrip('#')))
+    return len(names) > 2 and names[0] == 'Time' and names[1] == 'patch'
+
+
 class _TextParser:
     """Incremental parser over complete lines of one file."""
 
     def __init__(self, path: Path):
         self.path = path
-        self.lastComment = None
+        self.comments = []          # header lines before the first data row (FF-1117u)
         self.layout = None
         self.lineNo = 0
+
+    @property
+    def lastComment(self):
+        return self.comments[-1] if self.comments else None
 
     def feed(self, lines: list[str]) -> list[list[float]]:
         rows = []
@@ -376,13 +521,21 @@ class _TextParser:
                 continue
             if stripped.startswith('#'):
                 if self.layout is None:
-                    self.lastComment = stripped
+                    self.comments.append(stripped)
                 continue
             if self.layout is None:
+                tokens = _splitTokens(stripped)
                 if self.lastComment is None:
-                    raise PostFileFormatError(f'{self.path}:{self.lineNo}: data before any "# Time" header')
-                header = _headerNames(self.lastComment, self.path.stem, str(self.path))
-                layoutType = _KeyedLayout if len(header) > 2 and header[1] == 'field' else _Layout
+                    header = _siblingHeader(self.path, tokens)       # FF-1117u: v13 cloudInfo
+                    if header is None:
+                        raise PostFileFormatError(f'{self.path}:{self.lineNo}: data before any "# Time" header')
+                else:
+                    header = _resolveHeader(self.comments, tokens, self.path.stem, str(self.path))
+                layoutType = _Layout
+                if len(header) > 2 and header[1] == 'field':
+                    layoutType = _KeyedLayout
+                elif len(header) > 2 and header[1] == 'patch':      # FF-1114e
+                    layoutType = _PatchLayout
                 self.layout = layoutType(header, str(self.path))
             rows.extend(self.layout.rows(stripped, self.lineNo))
         return rows

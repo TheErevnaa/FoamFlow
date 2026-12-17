@@ -12,6 +12,7 @@ graphic update and on restore.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
@@ -167,44 +168,150 @@ def _shownColourRange(graphic):
     return lo, hi
 
 
-def syncVolume(view) -> bool:
-    """Bring the view's volume in line with the graphic; True when it drew one."""
+def _volumeWanted(view):
+    """What the view's volume must be: ``None`` (no graphic or renderer),
+    ``'off'`` (nothing to draw), ``'same'`` (the drawn one is current) or the
+    request ``(mesh, field, cfg, lut, valueRange, signature)``."""
     graphic = getattr(view, '_graphic', None)
     renderer = _renderer(view)
     if graphic is None or renderer is None:
-        return False
+        return None
     cfg = V.VolumeConfig.fromOptions(graphic.renderOptions)
     mesh = getattr(graphic, 'internalMesh', None)
     if not cfg.on or mesh is None:
-        removeVolume(view)
-        return False
+        return 'off'
     from foamflow.openfoam.solver_field import getSolverFieldName
     field = cfg.field or getSolverFieldName(graphic.field)
     lut = getattr(view, '_lookupTable', None)
     lo, hi = _shownColourRange(graphic)   # FF-0750: the custom range when it is on
     valueRange = (float(lo), float(hi)) if lo is not None and hi is not None and not cfg.field \
         else None
-    signature = (cfg.signature(), field, id(mesh), mesh.GetMTime(), valueRange,
+    # R11.14 A2.4 P3: the voxel grid is the volume operation ``volume.image``;
+    # in the enforce phase ``mesh`` is the graphic's VolumeRef (named by its key)
+    from foamflow.base.render.vector_volume import _meshKey
+    signature = (cfg.signature(), field) + _meshKey(mesh) + (valueRange,
                  lut.GetMTime() if lut is not None else 0)
     if signature == getattr(view, '_p4VolumeSignature', None):
-        return getattr(view, '_p4Volume', None) is not None
+        return 'same'
+    return mesh, field, cfg, lut, valueRange, signature
+
+
+def _placeVolume(view, signature, volume, info) -> bool:
     removeVolume(view)
-    try:
-        volume, info = V.buildVolume(mesh, field, cfg, lut, valueRange)
-    except Exception:
-        logger.exception('volume rendering failed')
-        volume, info = None, 'failed'
     if volume is None:
         logger.warning('volume rendering skipped: %s', info)
         from foamflow.view.results.graphics import results_notice
         results_notice.tell(f'Volume rendering was not drawn: {info}', view)
         view._p4VolumeSignature = signature
         return False
+    renderer = _renderer(view)
+    if renderer is None:
+        return False
     renderer.AddVolume(volume)
     view._p4Volume = volume
     view._p4VolumeInfo = info
     view._p4VolumeSignature = signature
     return True
+
+
+def syncVolume(view) -> bool:
+    """Bring the view's volume in line with the graphic; True when it drew one.
+
+    R11.14 A2 switch (FF-1116f): a volume held by the data server (server
+    mode) is never resampled on the window loop.  Then this returns the
+    running task of ``syncVolumeAsync`` (an awaitable giving the same bool;
+    graphic_view awaits or spawns it): it draws the volume and refreshes the
+    view when the answer is in; the old volume stays until then.  The newest
+    request wins (an older task is cancelled: the server's soft cancel)."""
+    wanted = _volumeWanted(view)
+    if wanted is None:
+        return False
+    if wanted == 'off':
+        _cancelPending(view)
+        removeVolume(view)
+        return False
+    if wanted == 'same':
+        return getattr(view, '_p4Volume', None) is not None
+    mesh = wanted[0]
+    from foamflow.volume_ops import flow_ops
+    if flow_ops.isRemote(mesh):
+        task = _startAsync(view)
+        return task if task is not None else getattr(view, '_p4Volume', None) is not None
+    _, field, cfg, lut, valueRange, signature = wanted
+    _cancelPending(view)
+    removeVolume(view)
+    try:
+        volume, info = V.buildVolume(mesh, field, cfg, lut, valueRange)
+    except Exception:
+        logger.exception('volume rendering failed')
+        volume, info = None, 'failed'
+    return _placeVolume(view, signature, volume, info)
+
+
+async def syncVolumeAsync(view) -> bool:
+    """``syncVolume`` with the voxel grid awaited (``volume.image`` where the
+    volume is: the VTK worker in local mode, the data server in server mode);
+    the window loop runs while it is computed.  True when it drew one."""
+    wanted = _volumeWanted(view)
+    if wanted is None:
+        return False
+    if wanted == 'off':
+        _cancelPending(view)
+        removeVolume(view)
+        return False
+    if wanted == 'same':
+        return getattr(view, '_p4Volume', None) is not None
+    mesh, field, cfg, lut, valueRange, signature = wanted
+    view._p4VolumeWanted = signature
+    try:
+        image = None
+        if mesh.GetNumberOfCells() > 0:
+            image = await V.resampleAsync(mesh, cfg.resolution)
+        if getattr(view, '_p4VolumeWanted', None) != signature:
+            return getattr(view, '_p4Volume', None) is not None     # a newer request won
+        volume, info = V.buildVolume(mesh, field, cfg, lut, valueRange, image=image)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception('volume rendering failed')
+        volume, info = None, 'failed'
+    if getattr(view, '_p4VolumeWanted', None) != signature:
+        return getattr(view, '_p4Volume', None) is not None
+    view._p4VolumeWanted = None
+    return _placeVolume(view, signature, volume, info)
+
+
+def _cancelPending(view) -> None:
+    view._p4VolumeWanted = None
+    task = getattr(view, '_p4VolumeTask', None)
+    if task is not None and not task.done():
+        task.cancel()           # the data server's soft cancel of the image request
+    view._p4VolumeTask = None
+
+
+def _startAsync(view):
+    """Server mode: ``syncVolumeAsync`` as a task (the newest request wins),
+    the view refreshed when it changed the drawn volume; the task (None
+    without an event loop)."""
+    from foamflow.core_utils import tasks
+    _cancelPending(view)
+
+    async def run():
+        before = getattr(view, '_p4Volume', None)
+        drawn = await syncVolumeAsync(view)
+        if getattr(view, '_p4Volume', None) is not before:
+            inner = getattr(view, '_view', None)
+            if inner is not None and hasattr(inner, 'refresh'):
+                inner.refresh()
+        return drawn
+
+    try:
+        view._p4VolumeTask = tasks.spawn(run(), owner=tasks.PROJECT, name='volume rendering',
+                                         report=False)
+    except RuntimeError:        # no event loop (scripts): nothing can await the server
+        logger.warning('volume rendering needs the window event loop in server mode')
+        return None
+    return view._p4VolumeTask
 
 
 def volumeChecked(graphic) -> bool:

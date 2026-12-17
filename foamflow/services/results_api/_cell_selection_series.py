@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """Evaluate one cell selection at several times (design section 5).
 
-``evaluate_series(defn, times, *, read=readTime, fields=())`` reads each time
-with ``read(caseRoot, time, region)`` (injectable), evaluates the selection on
+``evaluate_series(defn, times, *, read=None, fields=())`` gets each time's
+volume with ``read(caseRoot, time, region)`` (injectable; default: the volume
+``volume_ops`` holds for that time, ``_case_volume.volumeAt``), evaluates the selection on
 that time's mesh (cell ids are resolved again at every time; a changed mesh
 signature adds a note) and reduces the requested fields over the selected
 cells.  A time that cannot be read, a missing field or NaN among the selected
@@ -11,13 +12,17 @@ on with the next time.
 
 Whole-cell semantics: a selected cell counts with its full volume.  Writes no
 file and no CoreDB.
+
+R11.14 A2.4 P5 (FF-1115z): each time is evaluated by the ``selection.eval``
+request where the volume is held; ``read`` may return a ``VolumeRef`` or a
+reader block (held for that one request).  ``evaluateBlock`` is what the
+request runs.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from foamflow.base.render.time_cache import readTime
 from foamflow.base.selection.cell_selection import CellSelectionDefinition
 from foamflow.base.selection.cell_selection_eval import (FieldReduction, SelectionEvaluation, evaluate,
                                                          internalMeshOf, reduce, regionRoot)
@@ -71,13 +76,6 @@ def _unavailableEvaluation(defn, reason) -> SelectionEvaluation:
                                text=describe(defn))
 
 
-async def _inVtk(fn):
-    from foamflow_core import vtk_threads
-    if vtk_threads.vtkThreadLock is None:
-        return fn()
-    return await vtk_threads.vtk_run_in_thread(fn)
-
-
 def _reduceOne(evaluation, internal, f: SeriesField, defn, fieldResolver) -> FieldReduction:
     integralUnit = f'{f.unit}·m3' if f.unit else 'm3'
     name = f.field
@@ -105,34 +103,121 @@ def evaluateBlock(defn: CellSelectionDefinition, mBlock, *, caseRoot=None, field
     return SeriesPoint(None, evaluation, reductions, internal)
 
 
-async def evaluate_series(defn: CellSelectionDefinition, times, *, read: Callable = readTime, fields=(),
-                          caseRoot=None, fieldResolver=None, progress: Optional[Callable] = None) -> list:
+async def defaultRead(caseRoot, timeValue, region=None):
+    """The ``VolumeRef`` of ``timeValue`` (``volume_ops`` holds it; the time cache reads it)."""
+    from pathlib import Path
+    from foamflow.volume_ops._case_volume import volumeAt
+    return await volumeAt(Path(caseRoot), timeValue, region or None)
+
+
+def _evaluationOf(numbers: dict, defn) -> SelectionEvaluation:
+    import numpy as np
+    data = dict(numbers)
+    ids = data.pop('cellIds', None)
+    volumes = data.pop('volumes', None)
+    ev = SelectionEvaluation(**data, definition=defn)
+    if ids is not None:
+        ev.cellIds = np.asarray(ids, dtype=np.int64)
+    if volumes is not None:
+        ev.volumes = np.asarray(volumes, dtype=np.float64)
+    return ev
+
+
+async def evaluateOn(volume, defn: CellSelectionDefinition, *, caseRoot=None, fieldResolver=None,
+                     previousSignature: Optional[str] = None, fields=(), includeIds: bool = False,
+                     time='') -> SeriesPoint:
+    """One time: the ``selection.eval`` request on ``volume`` (a ``VolumeRef`` or a reader block).
+    ``SeriesPoint.internal`` stays None (the mesh is where the volume is held)."""
+    from foamflow.volume_ops import request
+    from foamflow.volume_ops._case_volume import volumeOf
+    from foamflow.volume_ops.number_ops import selectionParams
+    fields = tuple(asSeriesField(f) for f in fields)
+    params = selectionParams(defn, resolver=fieldResolver, caseRoot=caseRoot, previousSignature=previousSignature,
+                             extraIds=[f.expressionId for f in fields],
+                             fields=[[f.field, f.component, f.unit, f.expressionId, f.label] for f in fields],
+                             includeIds=bool(includeIds))
+    async with volumeOf(volume, str(caseRoot or ''), str(time)) as ref:
+        res = await request('selection.eval', params, ref)
+    reductions = tuple(FieldReduction(**r) for r in res.value['reductions'])
+    return SeriesPoint(None, _evaluationOf(res.value['evaluation'], defn), reductions, None)
+
+
+async def evaluate_series(defn: CellSelectionDefinition, times, *, read: Optional[Callable] = None, fields=(),
+                          caseRoot=None, fieldResolver=None, progress: Optional[Callable] = None,
+                          includeIds: bool = False) -> list:
     """``[SeriesPoint]``, one per time in ``times`` (in the given order).
 
-    ``read(caseRoot, time, region)`` returns the reader output of that time
-    (``region`` is None for a selection without a region name).  A read that
-    raises makes that time unavailable with the error as the reason.
-    ``progress(fraction)`` is called after each time."""
+    ``read(caseRoot, time, region)`` returns the volume of that time, a
+    ``VolumeRef`` or a reader output (``region`` is None for a selection
+    without a region name).  A read that raises makes that time unavailable
+    with the error as the reason.  ``progress(fraction)`` is called after each
+    time.  ``includeIds``: the evaluations carry the selected cell ids."""
     fields = tuple(asSeriesField(f) for f in fields)
     times = list(times)
+    if read is None and len(times) > 1 and _serverSeries():
+        out = await _seriesOnServer(defn, times, fields, caseRoot, fieldResolver, progress, includeIds)
+        if out is not None:
+            return out
+    read = read or defaultRead
     out = []
     previous = None
     for i, t in enumerate(times):
         try:
-            mBlock = await read(caseRoot, t, defn.region or None)
+            volume = await read(caseRoot, t, defn.region or None)
         except Exception as e:      # noqa: BLE001 - one unreadable time is that time's reason
             evaluation = _unavailableEvaluation(defn, f'time {t} could not be read: {e}')
             reductions = tuple(FieldReduction(None, None, f.unit, 'unavailable', evaluation.reason,
                                               f'{f.unit}·m3' if f.unit else 'm3') for f in fields)
             out.append(SeriesPoint(t, evaluation, reductions, None))
         else:
-            point = await _inVtk(lambda: evaluateBlock(defn, mBlock, caseRoot=caseRoot,
-                                                       fieldResolver=fieldResolver,
-                                                       previousSignature=previous, fields=fields))
+            point = await evaluateOn(volume, defn, caseRoot=caseRoot, fieldResolver=fieldResolver,
+                                     previousSignature=previous, fields=fields, includeIds=includeIds,
+                                     time=t if isinstance(t, (str, int, float)) else '')
             point.time = t
             if point.evaluation.meshSignature:
                 previous = point.evaluation.meshSignature
             out.append(point)
         if progress is not None:
             progress((i + 1) / len(times))
+    return out
+
+
+# R11.14 A2 switch (FF-1116l): in server mode the whole series is ONE request
+# (``selection.series``): the data server reads each time itself (its warm
+# reader, nothing kept), evaluates, sends progress after each time and stops at
+# a soft cancel between times.  Local mode keeps the per-time loop above.
+def _serverSeries() -> bool:
+    """New case-time volumes go to the data server (``client.serverActive``)."""
+    from foamflow.volume_ops import client
+    return bool(client.serverActive())
+
+
+async def _seriesOnServer(defn, times, fields, caseRoot, fieldResolver, progress, includeIds):
+    """``evaluate_series`` as one ``selection.series`` request on the first
+    time's volume; None when that first volume cannot be held (the per-time
+    loop then gives each time its own reason)."""
+    from foamflow.volume_ops import client, request
+    from foamflow.volume_ops.number_ops import selectionParams
+    try:
+        ref = await defaultRead(caseRoot, times[0], defn.region or None)
+    except Exception:       # noqa: BLE001 - the loop reports it per time
+        return None
+    if not client.isRemote(ref):        # routing is per ref: a volume held here runs the loop
+        return None
+    params = selectionParams(defn, resolver=fieldResolver, caseRoot=caseRoot,
+                             extraIds=[f.expressionId for f in fields],
+                             fields=[[f.field, f.component, f.unit, f.expressionId, f.label] for f in fields],
+                             includeIds=bool(includeIds), times=[str(t) for t in times])
+    res = await request('selection.series', params, ref,
+                        progress=(lambda fraction, _text='': progress(fraction)) if progress is not None else None)
+    out = []
+    for t, answer in zip(times, res.value['points']):
+        if 'error' in answer:
+            evaluation = _unavailableEvaluation(defn, answer['error'])
+            reductions = tuple(FieldReduction(None, None, f.unit, 'unavailable', evaluation.reason,
+                                              f'{f.unit}·m3' if f.unit else 'm3') for f in fields)
+        else:
+            evaluation = _evaluationOf(answer['evaluation'], defn)
+            reductions = tuple(FieldReduction(**r) for r in answer['reductions'])
+        out.append(SeriesPoint(t, evaluation, reductions, None))
     return out

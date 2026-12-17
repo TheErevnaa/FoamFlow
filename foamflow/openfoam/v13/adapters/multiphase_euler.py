@@ -93,14 +93,14 @@ class MultiphaseEulerAdapter(SolverFamilyAdapter):
         if spec.euler_phase_species_enabled:
             for mid in [primary] + secondaries:
                 name = MaterialDB.getOpenfoamName(mid)
-                species = MaterialDB.getSpecies(mid)
+                species = MaterialDB.getSpecies(mid) or {n: n for n in _authoredPhaseSpecies(region, name)[0]}  # FF-1117c
                 for sid, sname in species.items():
                     fields.append(f"{sname}.{name}")
             # Ydefault for Euler species cases (+ phase-qualified for
             # reacting phases)
             fields.append("Ydefault")
             for mid in [primary] + secondaries:
-                if MaterialDB.getSpecies(mid):
+                if MaterialDB.getSpecies(mid) or _authoredPhaseSpecies(region, MaterialDB.getOpenfoamName(mid))[0]:  # FF-1117c
                     fields.append(f"Ydefault.{MaterialDB.getOpenfoamName(mid)}")
 
         # PBE fields
@@ -336,7 +336,7 @@ class MultiphaseEulerAdapter(SolverFamilyAdapter):
             _sp_inits = InitializationDB.getScalarFields(region, None)
             for mid in [primary] + secondaries:
                 name = MaterialDB.getOpenfoamName(mid)
-                species = MaterialDB.getSpecies(mid); _comp = _phaseComposition(region, mid, name, species, _sp_inits)  # RX2-002
+                species = MaterialDB.getSpecies(mid); _comp = _phaseComposition(region, mid, name, species, _sp_inits) if species else _authoredComposition(region, name, _sp_inits); species = species or {n: n for n in _comp}  # RX2-002; FF-1117c
                 for sid, sname in species.items():
                     _iv = _comp.get(sid)
                     fields.append(SpeciesQualifiedField(
@@ -352,7 +352,7 @@ class MultiphaseEulerAdapter(SolverFamilyAdapter):
             # Ydefault.vapour). Emit one per mixture phase alongside the plain
             # Ydefault — extra files are ignored by non-reacting solvers.
             for mid in [primary] + secondaries:
-                if MaterialDB.getSpecies(mid):
+                if MaterialDB.getSpecies(mid) or _authoredPhaseSpecies(region, MaterialDB.getOpenfoamName(mid))[0]:  # FF-1117c
                     name = MaterialDB.getOpenfoamName(mid)
                     yd = Ydefault(reg_prop, time, processor_no)
                     yd._header['object'] = f'Ydefault.{name}'
@@ -869,3 +869,47 @@ def _isGranular(region, mid) -> bool:  # noqa: F811
         return isinstance(block, dict) and str(block.get('model', '')).strip() in _GRANULAR_PHASE_MODELS
     except Exception as exc:  # noqa: BLE001
         writer_fault('multiphase_euler._isGranular', exc); return False
+
+
+
+# FF-1117c (R11.15 t1, D-YLIQ; appended so no cited line moves, FF-H712). A phase whose base material is pure but
+# whose authored per-phase thermo is a multicomponentMixture (the dissolving liquid of
+# bubbleColumnEvaporatingDissolving: physicalProperties.liquid species (air water), defaultSpecie water) is written as
+# multicomponentPhaseModel (phase_properties_euler._thermo_is_multicomponent), so v13 reads one Y field per specie,
+# <specie>.<phase>, falling back to Ydefault.<phase> (multicomponentThermo.C:140-157). The species fields came only
+# from the material's own species, so the liquid got none and the run stopped at "cannot find 0/Ydefault.liquid"
+# (test_176). The authored thermo's species list now writes them, with the tutorial's composition: a
+# `<specie>.<phase>` initial-field override when the phase has one, else defaultSpecie 1 and the others 0
+# (bubbleColumnEvaporatingDissolving/0/water.liquid uniform 1, 0/air.liquid uniform 0).
+def _authoredPhaseSpecies(region, phase_name):
+    """(species, defaultSpecie) of the phase's authored multicomponent thermo; ([], '') when none."""
+    try:
+        import yaml
+        from foamflow.coredb.coredb import CoreDB
+        from foamflow.coredb.region_db import RegionDB
+        db = CoreDB()
+        xp = RegionDB.getXPath(region) + '/phaseInteractions/interactionModels/eulerEuler/structuredPhasePhysicalProperties'
+        if not db.exists(xp):
+            return [], ''
+        for el in db.getElements(xp):
+            if el.get('phase') != phase_name or not (el.text or '').strip():
+                continue
+            data = yaml.safe_load(el.text)
+            if not isinstance(data, dict) or (data.get('thermoType') or {}).get('mixture') != 'multicomponentMixture':
+                continue
+            species = [str(s) for s in (data.get('species') or [])]
+            return species, str(data.get('defaultSpecie') or (species[0] if species else ''))
+    except Exception as exc:  # noqa: BLE001
+        writer_fault('multiphase_euler._authoredPhaseSpecies', exc)
+    return [], ''
+
+
+def _authoredComposition(region, phase_name, inits) -> dict:
+    """{specie: initial mass fraction} for a phase whose species come from its authored thermo."""
+    species, default = _authoredPhaseSpecies(region, phase_name)
+    if not species:
+        return {}
+    named = {s: inits.get(f'{s}.{phase_name}') for s in species}
+    if any(v is not None for v in named.values()):
+        return {s: (_specieNumber(v) if v is not None else 0.0) for s, v in named.items()}
+    return {s: (1.0 if s == default else 0.0) for s in species}

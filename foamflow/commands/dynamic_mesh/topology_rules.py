@@ -216,7 +216,7 @@ TEXT_KEYS = ('mesh_to_mesh_times', 'repeat', 'cycle', 'begin', 'time_delta', 'to
              'refiner_field', 'refiner_cell_zone', 'refiner_max_cells', 'refiner_max_refinement',
              'refiner_interval', 'refiner_lower_level', 'refiner_upper_level', 'refiner_buffer_layers',
              'refiner_velocity_fields', 'refiner_regions', 'refiner_correct_fluxes',
-             'mesh_sequence_target_root', 'mesh_times_target', 'mesh_sequence_times', 'zones',
+             'mesh_times_target', 'mesh_sequence_times', 'zones',
              'redistribution_interval', 'max_imbalance', 'distributor_libs', 'distributor_velocity_fields',
              'mover_velocity_fields')
 FLAG_KEYS = ('refiner_dump_level', 'mesh_sequence_enabled', 'distributor_enabled', 'multi_constraint')
@@ -265,7 +265,7 @@ def topology_values(dm) -> dict:
         'mesh_sequence_enabled': bool(sequence.enabled),
         'mesh_sequence_source': _shown(sequence.sourceKind, CHOICES['mesh_sequence_source']),
         'mesh_sequence_label_format': _shown(sequence.labelFormat, CHOICES['mesh_sequence_label_format']),
-        'mesh_sequence_target_root': sequence.targetRoot, 'mesh_times_target': sequence.meshTimesTarget,
+        'mesh_times_target': sequence.meshTimesTarget,
         'mesh_sequence_times': "\n".join(event.effectiveTimeName for event in sequence.events),
         'zones': "\n".join(format_zone_line(zone) for zone in dm.zonesGenerator.zones),
         'zones_target': _shown(getattr(dm.zonesGenerator, 'target', None) or "zonesGenerator",
@@ -415,7 +415,6 @@ def apply_topology(dm, values: dict):
     sequence.enabled = v['mesh_sequence_enabled']
     sequence.sourceKind = MeshSequenceSourceKind(v['mesh_sequence_source'])
     sequence.labelFormat = MeshSequenceLabelFormat(v['mesh_sequence_label_format'])
-    sequence.targetRoot = v['mesh_sequence_target_root'].strip()
     sequence.meshTimesTarget = v['mesh_times_target'].strip()
     sequence.repeat = topo.repeat
     sequence.timeDelta = topo.timeDelta
@@ -577,3 +576,199 @@ def mover_refiner_refusal(motion) -> str:
         return ''
     what, name, cite, via = found
     return MOVER_REFINER_REFUSAL.format(what=what, name=name, cite=cite, via=via)
+
+
+# FF-1118h (R11.16 w2, 2026-12-16), at the tail (FF-H712). The loadBalancer distributor balances only the
+# per-cell CPU loads that a model records: from the second time step of a parallel run
+# (loadBalancer_fvMeshDistributor.C:77-80) it collects every cpuLoad object on the mesh (:89) and stops with
+# "No CPU loads have been allocated" when there is none (:91-95). Only chemistry (chemistryModel.C:41, 648-651)
+# and a parcel cloud (MomentumCloud.C:301, Cloud.C:316-319) register one, each only with its `cpuLoad` switch
+# on, and both default it to false. Case 159 (counterFlowFlame2D_GRI, chemistry cpuLoad false, no cloud) stopped
+# that way at its second step. A serial run never redistributes (:78), so the distributor does nothing there.
+# Refused at every save that completes the pair (rbd_rules.combination_refusals and the save rule
+# U-LOAD-BALANCER-CPU-LOAD), in the preflight and at generation; no setting is switched for the user.
+LOAD_BALANCER_CPU_LOAD_REFUSAL = (
+    'The loadBalancer distributor has no CPU load to balance: OpenFOAM 13 balances only the per-cell loads '
+    'that chemistry or a particle cloud records with its cpuLoad switch on (loadBalancer_fvMeshDistributor.C:89; '
+    'chemistryModel.C:41 and MomentumCloud.C:301 default it to off), so a parallel run stops at its second time '
+    'step with "No CPU loads have been allocated" (loadBalancer_fvMeshDistributor.C:91-95), and a serial run '
+    'never redistributes. Accepted with Optimize CPU Load Balancing on for the chemistry (Species & Combustion) '
+    'or Report CPU Load (cpuLoad) on for a particle cloud (DPM / Lagrangian), or with the distributor type '
+    '"distributor" or the distributor off (Topology Tools).')
+
+
+def written_distributor_type(motion) -> str:
+    """The distributor ``type`` the dynamicMeshDict writer emits for ``motion`` ('' = none): the advanced
+    raw dictionary's ``distributor`` block wins over the Topology Tools block, as in
+    DynamicMeshDict._appendAdvancedDynamicBlocks."""
+    adv = getattr(motion, 'advancedOptions', None)
+    if adv is None:
+        return ''
+    out = ''
+    if getattr(adv, 'distributorEnabled', False) and (getattr(adv, 'distributorType', '') or 'none') != 'none':
+        coeffs = dict(getattr(adv, 'distributorCoeffs', None) or {})
+        out = str((coeffs.get('type') if coeffs else '') or adv.distributorType)
+    raw_text = getattr(adv, 'rawAdvancedDict', '') or ''
+    if raw_text:
+        try:
+            import yaml
+            raw = yaml.safe_load(raw_text) or {}
+        except Exception:                                # noqa: BLE001 - the writer refuses a bad raw dict itself
+            raw = {}
+        block = raw.get('distributor') if isinstance(raw, dict) else None
+        if isinstance(block, dict) and block.get('type'):
+            out = str(block['type'])
+    return out
+
+
+def _on(value) -> bool:
+    return str(value).strip().lower() in ('true', 'yes', 'on', '1')
+
+
+def cpu_load_sources() -> list:
+    """The models of the case that record a CPU load for the loadBalancer, as the writers emit them:
+    ``'chemistry'`` (constant/chemistryProperties ``cpuLoad true``, a chemistry workflow) and
+    ``'cloud <name>'`` (a parcel cloud's ``cpuLoad true``). Case-wide; an unreadable part answers none."""
+    out = []
+    try:
+        from foamflow.coredb.species_combustion_model_db import SpeciesCombustionModelDB
+        from foamflow.openfoam.v13.combustion_registry import CHEMISTRY_WORKFLOWS
+        if (SpeciesCombustionModelDB.getWorkflowType() in CHEMISTRY_WORKFLOWS
+                and SpeciesCombustionModelDB.getChemistryParams().get('cpuLoad', False)):
+            out.append('chemistry')
+    except Exception:                                    # noqa: BLE001 - no species model: no source
+        logger.debug('cpu_load_sources: chemistry not read', exc_info=True)
+    try:
+        from foamflow.base.model.DPM_model import DPMModelManager
+        from foamflow.base.model.model import DPMParticleType
+        from foamflow.openfoam.lagrangian.cloud_placement import is_v13_cloud
+        if DPMModelManager.particleType() != DPMParticleType.NONE:
+            for cloud in DPMModelManager.properties().clouds or []:
+                if not is_v13_cloud(cloud) and _on((getattr(cloud, 'physical_properties', None) or {})
+                                                   .get('cpuLoad', '')):
+                    out.append(f'cloud {getattr(cloud, "name", "")}'.strip())
+    except Exception:                                    # noqa: BLE001 - no DPM model: no source
+        logger.debug('cpu_load_sources: clouds not read', exc_info=True)
+    return out
+
+
+def load_balancer_cpu_load_refusal(motion, sources=None) -> str:
+    """LOAD_BALANCER_CPU_LOAD_REFUSAL for a written motion (an enabled region motion, or the root when it
+    has no region motions) whose distributor is ``loadBalancer`` while no model records a CPU load, else ''."""
+    if not getattr(motion, 'enabled', True):
+        return ''
+    if getattr(motion, 'regionMotions', None):
+        return ''
+    if written_distributor_type(motion) != 'loadBalancer':
+        return ''
+    sources = cpu_load_sources() if sources is None else sources
+    return '' if sources else LOAD_BALANCER_CPU_LOAD_REFUSAL
+
+
+# FF-1118l / FF-1118m (R11.16 w4, 2026-12-16), at the tail (FF-H712). A meshToMesh topoChanger switches the
+# case, at each of its times, to the mesh stored in constant/meshes/<timeName>/[<region>/]polyMesh: OpenFOAM 13
+# reads it MUST_READ at the mapping step (meshToMesh_fvMeshTopoChanger.C:244-258) and stops with "Cannot find
+# file "points" in directory "meshes/<t>/polyMesh"" when it is absent (v13 incompressibleFluid/movingCone run
+# without `blockMesh -mesh <t>`, 2026-12-16). FoamFlow writes those meshes only from an enabled mesh sequence
+# (openfoam/constant/raw_mesh_set.py); without one, the times were written and the meshes were not (test_98,
+# test_196). The step lands on a mesh time only when the time step is adjusted to it: the topoChanger's
+# meshToMeshAdjustTimeStep (meshToMeshAdjustTimeStep.C:97-100) reaches Time::adjustDeltaT (Time.C:70-96) only
+# under writeControl adjustableRunTime (Time.C:1056-1058); with adjustTimeStep on and any other writeControl the
+# run steps over every mesh time and never maps (meshToMesh_fvMeshTopoChanger.C:236-246; test_196: no "Mapping
+# to mesh time" line; the steps went 9.99853e-06 -> 1.00009e-05 and 1.99982e-05 -> 2.00006e-05).
+MESH_TO_MESH_MESHES_REFUSAL = (
+    'The meshToMesh topology changer switches to the mesh of each of its times, and {where} has no '
+    'mesh for {missing}: OpenFOAM 13 reads it at that time (meshToMesh_fvMeshTopoChanger.C:244-258) and '
+    'stops with "Cannot find file points". Accepted when every time has its mesh: enable the Mesh Sequence '
+    'and import one mesh per time, or put each mesh in {layout}.')
+MESH_TO_MESH_WRITE_CONTROL_REFUSAL = (
+    'The meshToMesh topology changer with an adjustable time step needs Write Control adjustableRunTime '
+    '(or auto): only then does OpenFOAM 13 shorten the step to land on each mesh time (Time.C:1056-1058, '
+    'meshToMeshAdjustTimeStep.C:97-100); with {write_control} the run steps over the mesh times and never '
+    'maps (meshToMesh_fvMeshTopoChanger.C:236-246). Accepted with Write Control auto or adjustableRunTime, '
+    'or a fixed time step.')
+
+
+def mesh_to_mesh_written(motion) -> bool:
+    """True when ``motion`` (an enabled region motion, or the root when it has no region motions) writes the
+    panel's meshToMesh topoChanger."""
+    from foamflow.base.dynamic_mesh.topo_changer import TopoChangerType
+    if not getattr(motion, 'enabled', True) or getattr(motion, 'regionMotions', None):
+        return False
+    topo = getattr(motion, 'topoChanger', None)
+    return topo is not None and topo.changerType == TopoChangerType.MESH_TO_MESH
+
+
+def v13_time_name(value, time_format: str = 'general', precision=6) -> str:
+    """Time::timeName of OpenFOAM 13 for a time value: C++ stream general / fixed / scientific at the
+    controlDict timePrecision (default 6), the name of the constant/meshes/<t> folder v13 reads."""
+    try:
+        p = int(float(str(precision).strip() or 6))
+    except (TypeError, ValueError):
+        p = 6
+    t = float(value)
+    if time_format == 'fixed':
+        return f'{t:.{p}f}'
+    if time_format == 'scientific':
+        return f'{t:.{p}e}'
+    return f'{t:.{p}g}'
+
+
+def mesh_to_mesh_time_names(topo, case_root, time_format: str = 'general', precision=6) -> list:
+    """The meshToMesh times as v13 names them: the inline times, else the tokens of the include file
+    (``$FOAM_CASE`` = ``case_root``); [] when they cannot be read (the writer reports those)."""
+    import re
+    from pathlib import Path
+    tokens = [str(t) for t in (getattr(topo, 'timesInline', None) or [])]
+    if not tokens:
+        include = str(getattr(topo, 'timesInclude', '') or '').strip()
+        path = Path(include.replace('$FOAM_CASE', str(case_root))) if include else None
+        if path is None or not path.is_file():
+            return []
+        text = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', path.read_text(encoding='utf-8', errors='ignore'), flags=re.S)
+        tokens = re.findall(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?', text)
+    names = []
+    for token in tokens:
+        try:
+            names.append(v13_time_name(token, time_format, precision))
+        except (TypeError, ValueError):
+            continue
+    return names
+
+
+def mesh_to_mesh_meshes_refusal(motion, case_root=None, time_format: str = 'general', precision=6) -> str:
+    """FF-1118l: MESH_TO_MESH_MESHES_REFUSAL when ``motion`` writes a meshToMesh topoChanger with no enabled mesh
+    sequence and a time has no complete polyMesh under constant/meshes/<timeName>/[<region>/]; else ''. An
+    enabled sequence is checked by MeshSequenceValidator and written by RawMeshSet."""
+    from pathlib import Path
+    from foamflow_core.openfoam.polymesh import isPolyMesh
+    if not mesh_to_mesh_written(motion):
+        return ''
+    sequence = getattr(motion, 'meshSequence', None)
+    if sequence is not None and getattr(sequence, 'enabled', False):
+        return ''
+    if case_root is None:
+        from foamflow.openfoam.file_system import FileSystem
+        case_root = FileSystem.caseRoot()
+    if case_root is None:
+        return ''
+    from foamflow.base.dynamic_mesh.mesh_sequence import mesh_time_poly_mesh
+    region = getattr(motion, 'region', '') or ''
+    names = mesh_to_mesh_time_names(motion.topoChanger, case_root, time_format, precision)
+    missing = [n for n in names if not isPolyMesh(Path(case_root) / mesh_time_poly_mesh(n, region))]  # D-M2MREG
+    if not missing:
+        return ''
+    where = f'region "{region}"' if region else 'the case'
+    shown = ', '.join(missing[:4]) + (f' and {len(missing) - 4} more' if len(missing) > 4 else '')
+    return MESH_TO_MESH_MESHES_REFUSAL.format(where=where, missing=f'time {shown}',
+                                              layout=mesh_time_poly_mesh('<time>', region).as_posix())
+
+
+def mesh_to_mesh_write_control_refusal(motion, adaptive: bool, write_control: str) -> str:
+    """FF-1118m: MESH_TO_MESH_WRITE_CONTROL_REFUSAL when ``motion`` writes a meshToMesh topoChanger, the time
+    step is adjustable and the written writeControl is not adjustableRunTime; else ''."""
+    if not mesh_to_mesh_written(motion) or not adaptive:
+        return ''
+    if write_control in ('auto', 'adjustableRunTime', '', None):
+        return ''
+    return MESH_TO_MESH_WRITE_CONTROL_REFUSAL.format(write_control=f'Write Control {write_control}')

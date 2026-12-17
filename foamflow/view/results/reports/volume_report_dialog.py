@@ -380,3 +380,8 @@ guardComputeSlot(VolumeReportDialog, '_compute', 'volume report')
 from foamflow.view.results.reports import report_regroup as _gw6Regroup  # noqa: E402
 
 _gw6Regroup.install(VolumeReportDialog)
+
+
+# R11.14 lane E (FF-1114h): the field list of this Results report is the foamPostProcess one (+ sigmaEq and the
+# sigma components of a solidDisplacement region).  Appended so no register-cited line moves.
+from foamflow.view.widgets.post_field_selector import loadPostProcessReportFieldsComboBox as loadFieldsComboBox  # noqa: E402,F811

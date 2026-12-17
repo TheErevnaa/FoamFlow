@@ -682,7 +682,7 @@ class _CoreDB(object):
                 element.set('batchParameter', parameter)
             else:
                 del element.attrib['batchParameter']
-            self._configCount += 1
+            self._configCount += 1; _stampStore(self._xmlTree)  # FF-1116z
 
     @require_transaction
     def setBulk(self, xpath: str, value: dict):
@@ -1424,7 +1424,7 @@ _element_orders = {
     # and the transaction rolls back silently.
     # flowRateInlet: pressureTreatment, velocitySeed, phaseInlets, speciesTotalFlowRate: optional
     # leaves in XSD order after `flowRate`; a later sibling must not precede an earlier one.
-    'flowRateInlet': ['flowRate', 'pressureTreatment', 'velocitySeed', 'phaseInlets', 'speciesTotalFlowRate', 'viscoelasticStress'], 'velocityInlet': ['velocity', 'pressureTreatment', 'phaseInlets', 'viscoelasticStress'],  # PF-17
+    'flowRateInlet': ['flowRate', 'pressureTreatment', 'waveGammaAutomatic', 'waveGamma', 'velocitySeed', 'phaseInlets', 'speciesTotalFlowRate', 'viscoelasticStress'], 'velocityInlet': ['velocity', 'pressureTreatment', 'waveGammaAutomatic', 'waveGamma', 'phaseInlets', 'viscoelasticStress'],  # PF-17
     'outflow': ['velocityTreatment', 'pressureTreatment', 'matchedInletPatch', 'matchedMassFlow'],
     'boundaryCondition': [
         'name', 'geometricalType', 'physicalType',
@@ -1450,7 +1450,7 @@ _element_orders = {
         'backflowVolumeFraction',
         'velocitySeed',
         'backflowNut',
-        'fieldInf', 'lInf', 'tangentialVelocity',
+        'fieldInf', 'lInf', 'waveGammaAutomatic', 'waveGamma', 'tangentialVelocity',
         'phaseTemperatureTreatment'
     ],
     # Region initial values. Several of these are minOccurs=0 and are created on
@@ -2334,3 +2334,290 @@ def _regionNameOf(boundary) -> str:
 def _addMissingWallAdhesions(bc, primary, secondaries):
     from foamflow.coredb.boundary_db import addMissingWallAdhesions
     addMissingWallAdhesions(bc, primary, secondaries)
+
+
+# R11.14 A2 a23x (FF-1116t): the schema walk above visits ~31 000 schema paths and asked
+# the same few hundred schema elements for their content model and attributes again at
+# every path (1 s on the GUI thread, at the first element insert of every session: the
+# chart ids during the main window's construction).  This is the same walk with the two
+# per-element answers memoised (pure functions of the static schema element): the same
+# three tables, several times faster.  Appended so no register-cited line moves.
+_xsdChildOrdersPlainWalk = _xsd_child_orders
+
+
+def _xsd_child_orders():
+    global _xsd_orders_cache, _xsd_decls_cache, _xsd_attrs_cache
+    if _xsd_orders_cache is not None:
+        return _xsd_orders_cache
+
+    orders: dict[str, list[str]] = {}
+    decls: dict[str, list[tuple]] = {}
+    attrs: dict[str, list[tuple]] = {}
+    try:
+        xsd = etree.parse(resource.file(_CoreDB.XSD_PATH))
+        root = xsd.getroot()
+        named_types = {ct.get('name'): ct
+                       for ct in root.findall(f'{_XS}complexType') if ct.get('name')}
+        keep = []                   # holds the element proxies, so the memo keys stay the same objects
+        children_memo: dict = {}
+        attrs_memo: dict = {}
+
+        def ctype_of(element):
+            ctype = element.find(f'{_XS}complexType')
+            if ctype is None:
+                tname = (element.get('type') or '').split(':')[-1]
+                ctype = named_types.get(tname)
+            return ctype
+
+        def content_children(element):
+            found = children_memo.get(element)
+            if found is not None:
+                return found
+            keep.append(element)
+            ctype = ctype_of(element)
+            out, ordered = [], False
+            if ctype is not None:
+                model = ctype.find(f'{_XS}sequence')
+                ordered = model is not None
+                if model is None:
+                    model = ctype.find(f'{_XS}all')
+                if model is None:
+                    ordered = False
+                else:
+                    for child in model:
+                        if child.tag != f'{_XS}element':
+                            continue
+                        name = child.get('name') or (child.get('ref') or '').split(':')[-1]
+                        if name:
+                            out.append((name, child))
+            found = (out, ordered)
+            children_memo[element] = found
+            return found
+
+        def declared_attrs(element):
+            found = attrs_memo.get(element)
+            if found is not None:
+                return found
+            keep.append(element)
+            ctype = ctype_of(element)
+            out = []
+            if ctype is not None:
+                for attribute in ctype.findall(f'{_XS}attribute'):
+                    name = attribute.get('name')
+                    default = attribute.get('default')
+                    if name and default is not None:
+                        out.append((name, default))
+            attrs_memo[element] = out
+            return out
+
+        decl_memo: dict = {}
+
+        def child_decls(element, children):
+            found = decl_memo.get(element)
+            if found is None:
+                found = [(child_name,
+                          int(child.get('minOccurs', '1') or '1'),
+                          child.get('default') or '',
+                          bool(content_children(child)[0]))
+                         for child_name, child in children]
+                decl_memo[element] = found
+            return list(found)
+
+        def walk(element, prefix, depth):
+            name = element.get('name')
+            if not name or depth > 24:
+                return
+            path = f'{prefix}/{name}'
+            children, ordered = content_children(element)
+            declared = declared_attrs(element)
+            if declared:
+                attrs[path] = list(declared)
+            if children and ordered:
+                orders[path] = [n for n, _ in children]
+            if children:
+                decls[path] = child_decls(element, children)
+            for _, child in children:
+                walk(child, path, depth + 1)
+
+        for element in root.findall(f'{_XS}element'):
+            walk(element, '', 0)
+    except Exception:                                          # noqa: BLE001
+        orders = {}
+        decls = {}
+        attrs = {}
+
+    _xsd_orders_cache = orders
+    _xsd_decls_cache = decls
+    _xsd_attrs_cache = attrs
+    return _xsd_orders_cache
+
+
+# FF-1116z (R11.14, owner 2026-12-16; the remainder of FF-1116v). Every
+# setValue validated the whole document, also when it changed nothing: eleven
+# full checks per General-page save, about 0.12 s on the 1.2 MB motorBike
+# store here and 0.35-0.45 s on a test PC. The last successful check is now
+# remembered as "this exact document state passed this exact schema", and a
+# check whose key equals it is not run again; it is never skipped otherwise.
+#
+# Key: (id of the tree, its write stamp, id of the schema, its stamp). A stamp
+# comes from one monotonic clock and is renewed on every write to the store:
+#   - assigning `_xmlTree` or `_xmlSchema` on any instance (load, loadDefault,
+#     transaction rollback, CoreDBReader.reloadCoreDB, the writer-probe
+#     restore, a test's monkeypatch) - the properties below;
+#   - every public _CoreDB method that is not a read (setAttribute, setBulk,
+#     add*/remove*/replace*/clear*, copyBoundaryConditions,
+#     increaseConfigCount, ...), after it returns or raises;
+#   - the module helpers _insert_or_restore, _rewrite_or_restore and
+#     _replace_or_restore, before and after they run;
+#   - _set_text_or_restore when it changes the text and again when it puts
+#     the old text back, and setValue's batchParameter change;
+#   - any hand-out of live nodes to code outside this module: getElement,
+#     getElements, getXmlTree, getRoot and a read of `_xmlTree` - the caller
+#     may change what it got, so its tree is treated as written.
+# An object that was never stamped has no key and is always checked. A
+# refused check never fills the cache (it is emptied before every full check).
+# Not covered: a node taken from the store earlier and changed later, with no
+# store call in between; the next write after it runs the full check, and
+# increaseConfigCount (what GUI editors call after changing nodes) always
+# runs it.
+import itertools as _itertools  # noqa: E402
+
+_storeClock = _itertools.count(1)
+_storeStamps = {}
+_lastPassedValidation = [None]
+_COREDB_GLOBALS = globals()
+
+
+def _stampStore(obj):
+    if obj is not None:
+        _storeStamps[id(obj)] = next(_storeClock)
+
+
+def _validationKey(schema, tree):
+    treeStamp = _storeStamps.get(id(tree))
+    schemaStamp = _storeStamps.get(id(schema))
+    if treeStamp is None or schemaStamp is None:
+        return None
+    return id(tree), treeStamp, id(schema), schemaStamp
+
+
+def _assertValidCached(schema, tree):
+    """schema.assertValid(tree), unless this tree state already passed this
+    schema (FF-1116z)."""
+    key = _validationKey(schema, tree)
+    if key is not None and key == _lastPassedValidation[0]:
+        return
+    _lastPassedValidation[0] = None
+    schema.assertValid(tree)
+    if key is not None and key == _validationKey(schema, tree):
+        _lastPassedValidation[0] = key
+
+
+def _set_text_or_restore(schema, tree, element, value):  # noqa: F811
+    """Set `element.text`, validate, and return 1 when the change counts
+    (0 otherwise). On failure the old text is back and nothing counts.
+
+    A change from '' to None is not counted: that pair happens because of XML
+    processing, as the comment it replaces in setValue said.
+
+    FF-1116z: the check is _assertValidCached; an unchanged text skips it when
+    the document already passed this schema since its last write."""
+    oldText = element.text
+    counted = int(oldText != value and bool(oldText or value))
+    if oldText != value:
+        element.text = value
+        _stampStore(tree)
+    try:
+        _assertValidCached(schema, tree)
+    except BaseException:
+        if element.text != oldText:
+            element.text = oldText
+            _stampStore(tree)
+        raise
+    return counted
+
+
+def _stampingHelper(helper):
+    @functools.wraps(helper)
+    def stamped(schema, tree, *args, **kwargs):
+        _stampStore(tree)
+        try:
+            return helper(schema, tree, *args, **kwargs)
+        finally:
+            _stampStore(tree)
+    return stamped
+
+
+_insert_or_restore = _stampingHelper(_insert_or_restore)
+_rewrite_or_restore = _stampingHelper(_rewrite_or_restore)
+_replace_or_restore = _stampingHelper(_replace_or_restore)
+
+
+def _calledFromOutside():
+    return sys._getframe(2).f_globals is not _COREDB_GLOBALS
+
+
+def _getStoreTree(self):
+    tree = self.__dict__.get('_xmlTree')
+    if _calledFromOutside():
+        _stampStore(tree)
+    return tree
+
+
+def _setStoreTree(self, tree):
+    old = self.__dict__.get('_xmlTree')
+    if old is not None and old is not tree:
+        _storeStamps.pop(id(old), None)
+    self.__dict__['_xmlTree'] = tree
+    _stampStore(tree)
+
+
+def _getStoreSchema(self):
+    return self.__dict__.get('_xmlSchema')
+
+
+def _setStoreSchema(self, schema):
+    self.__dict__['_xmlSchema'] = schema
+    _stampStore(schema)
+
+
+_CoreDB._xmlTree = property(_getStoreTree, _setStoreTree)
+_CoreDB._xmlSchema = property(_getStoreSchema, _setStoreSchema)
+
+# Public methods that only read. Every other public method is a write.
+_STORE_READS = frozenset({
+    'validate', 'exists', 'isModified', 'hasMesh', 'availableID', 'toUniqueText',
+    'save', 'saveAs', 'setValue', 'markRollbackOnly',
+    'registerTransactionListener', 'unregisterTransactionListener',
+})
+# Reads that hand out live nodes.
+_STORE_HANDOUTS = frozenset({'getElement', 'getElements', 'getXmlTree', 'getRoot'})
+
+
+def _stampingWrite(method):
+    @functools.wraps(method)
+    def write(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            _stampStore(self.__dict__.get('_xmlTree'))
+    return write
+
+
+def _stampingHandout(method):
+    @functools.wraps(method)
+    def handout(self, *args, **kwargs):
+        if sys._getframe(1).f_globals is not _COREDB_GLOBALS:
+            _stampStore(self.__dict__.get('_xmlTree'))
+        return method(self, *args, **kwargs)
+    return handout
+
+
+for _name, _member in list(vars(_CoreDB).items()):
+    if _name.startswith('_') or not callable(_member) or isinstance(_member, type):
+        continue
+    if _name in _STORE_HANDOUTS:
+        setattr(_CoreDB, _name, _stampingHandout(_member))
+    elif not _name.startswith('get') and _name not in _STORE_READS:
+        setattr(_CoreDB, _name, _stampingWrite(_member))
+del _name, _member

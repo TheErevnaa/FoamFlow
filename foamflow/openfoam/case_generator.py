@@ -887,7 +887,7 @@ class CaseGenerator(QObject):
                 raise RuntimeError(_initialisationFailure(rname, rc, self._cm))
             if self._canceled:
                 raise CanceledException
-        self._recordInitialization()  # D9 FA-A80-11
+        self._recordInitialization(); _decompositionIsStaleAfterInitialisation()  # D9 FA-A80-11; D-PINIT
 
     # D9 FA-A80-11: Generate never re-runs setFields / mapFields on an initialised
     # case; it only says when the initial fields no longer match the settings.
@@ -920,7 +920,7 @@ class CaseGenerator(QObject):
         from foamflow.openfoam.constant.dynamic_mesh_dict import createZonesArgs  # FA-RW2-2
         if cz := createZonesArgs(rname):
             self._cm = RunParallelUtility(*cz, '-case', FileSystem.caseRoot(), cwd=FileSystem.caseRoot(),
-                                          parallel=parallel.getEnvironment())
+                                          parallel=_INIT_SERIAL)
             await _startCapturingTail(self._cm)
             if (rc := await self._cm.wait()) != 0:
                 return rc
@@ -937,7 +937,7 @@ class CaseGenerator(QObject):
             self.progress.emit(self.tr('Setting the atmospheric boundary layer'))
             caseRoot = FileSystem.caseRoot()
             self._cm = RunParallelUtility(*abl, '-case', caseRoot,
-                                          cwd=caseRoot, parallel=parallel.getEnvironment())
+                                          cwd=caseRoot, parallel=_INIT_SERIAL)
             await _startCapturingTail(self._cm)
             rc = await self._cm.wait()
             if rc != 0:
@@ -952,10 +952,10 @@ class CaseGenerator(QObject):
             caseRoot = FileSystem.caseRoot()
             if rname:
                 self._cm = RunParallelUtility('setFields', '-case', caseRoot, '-region', rname,
-                                              cwd=caseRoot, parallel=parallel.getEnvironment())
+                                              cwd=caseRoot, parallel=_INIT_SERIAL)
             else:
                 self._cm = RunParallelUtility('setFields', '-case', caseRoot,
-                                              cwd=caseRoot, parallel=parallel.getEnvironment())
+                                              cwd=caseRoot, parallel=_INIT_SERIAL)
 
             await _startCapturingTail(self._cm)
 
@@ -971,7 +971,7 @@ class CaseGenerator(QObject):
             self.progress.emit(self.tr('Setting the wave fields'))
             caseRoot = FileSystem.caseRoot()
             self._cm = RunParallelUtility(*sw, '-case', caseRoot,
-                                          cwd=caseRoot, parallel=parallel.getEnvironment())
+                                          cwd=caseRoot, parallel=_INIT_SERIAL)
             await _startCapturingTail(self._cm)
             rc = await self._cm.wait()
             if rc != 0:
@@ -987,7 +987,7 @@ class CaseGenerator(QObject):
             self.progress.emit(self.tr('Setting the initial size distribution'))
             caseRoot = FileSystem.caseRoot()
             self._cm = RunParallelUtility(*pbe_args, '-case', caseRoot,
-                                          cwd=caseRoot, parallel=parallel.getEnvironment())
+                                          cwd=caseRoot, parallel=_INIT_SERIAL)
             await _startCapturingTail(self._cm)
             rc = await self._cm.wait()
             if rc != 0:
@@ -1011,10 +1011,10 @@ class CaseGenerator(QObject):
 
         self.progress.emit(self.tr('Mapping Fields from Previous Case...'))
         caseRoot = FileSystem.caseRoot()
-        environment = parallel.getEnvironment()
-        args = mapFieldsCommand(rname, settings, environment.isParallelOn())
+        # D-PINIT: serial on the case root (see _INIT_SERIAL)
+        args = mapFieldsCommand(rname, settings, False)
         self._cm = RunParallelUtility(args[0], *args[1:], '-case', caseRoot,
-                                      cwd=caseRoot, parallel=environment)
+                                      cwd=caseRoot, parallel=_INIT_SERIAL)
         await _startCapturingTail(self._cm)
         return await self._cm.wait()
 
@@ -1058,12 +1058,12 @@ class CaseGenerator(QObject):
         from foamflow.openfoam.hybrid_init_guard import HybridInitGuard, phiCollisionError
         from foamflow.openfoam.boundary_conditions.Phi import caseFilesystemIsCaseSensitive
         from foamflow.coredb.run_calculation_db import RunCalculationDB
-        environment = parallel.getEnvironment()
+        # D-PINIT: potentialFoam runs serially on the case root (see _INIT_SERIAL)
         sensitive = caseFilesystemIsCaseSensitive()
         if refusal := phiCollisionError(args, sensitive):
             raise RuntimeError(refusal)
         guard = HybridInitGuard(caseRoot, RunCalculationDB.getStartTime(), args,
-                                environment.isParallelOn(), sensitive)
+                                False, sensitive)
         try:
             guard.snapshot()
         except OSError as e:
@@ -1083,7 +1083,7 @@ class CaseGenerator(QObject):
 
         try:
             self._cm = RunParallelUtility(args[0], *args[1:], '-case', caseRoot,
-                                          cwd=caseRoot, parallel=environment)
+                                          cwd=caseRoot, parallel=_INIT_SERIAL)
             await _startCapturingTail(self._cm)
             rc = await self._cm.wait()
         except BaseException:
@@ -2754,3 +2754,154 @@ async def _createNonConformalCouples_PF45(self):
 
 _createNonConformalCouples_PF45.__wrapped__ = _createNonConformalCouples_beforePF45
 CaseGenerator._createNonConformalCouples = _createNonConformalCouples_PF45
+
+
+# ------------------------------------------------------- D-PINIT (R11.19 r1119-a; module tail, cited lines unmoved)
+# Every initialisation utility (createZones, mapFields, setAtmBoundaryLayer, setFields, setWaves, the population-
+# balance foamPostProcess, potentialFoam) runs SERIALLY on the case root, as the v13 Allrun scripts mostly do
+# (setFields / setWaves before decomposePar).  Run with `-parallel` they wrote only processor*/0, or failed (setWaves
+# "cannot find processor3/0/alpha.water": Initialize had removed processor*/0), and the next Generate & Run decomposed
+# again from the untouched 0/, so the initial fields were thrown away (DTCHullMoving, planingHullW3, parshallFlume,
+# DTCHullWave, membrane, depthCharge2D).  On the root 0/ they survive Generate (nonuniform fields are kept) and the
+# re-decomposition carries them into processor*/0.
+_INIT_SERIAL = None
+
+
+def _decompositionIsStaleAfterInitialisation():
+    """D-PINIT: the root 0/ changed, so a decomposed workspace no longer holds the initial fields; the next run
+    decomposes again from 0/ (instead of refusing on a fingerprint mismatch or running the old processor*/0)."""
+    try:
+        if parallel.getNP() <= 1:
+            return
+        from foamflow.services.parallel_workspace_service import ParallelWorkspaceService
+        ParallelWorkspaceService.invalidate('The initial fields were set on the case root by Initialize.')
+    except Exception as exc:
+        writer_fault('case_generator.initialize', exc)
+        logger.warning('Could not mark the parallel workspace stale after initialisation', exc_info=True)
+
+
+# ---- D-PHICASE (r1119-b): no velocity-potential template left in the start time on a case-insensitive folder -----
+# Appended wrappers, so no cited line moves (see Phi.removePotentialTemplates for the v13 reasoning). Generate writes
+# 0/Phi (FA-RL1-8); on a case-insensitive case folder it is the same entry as 0/phi, which the solver reads. So:
+#   - after setupCase, the template is removed (a Generate that skipped initialisation left it for the solver);
+#   - before potentialFoam it is written again from the settings, and after potentialFoam (success, failure or
+#     cancel) whatever template is left is removed. A flux phi is never touched (header check).
+def _phiCaseInsensitiveFolder():
+    from foamflow.openfoam.boundary_conditions.Phi import caseFilesystemIsCaseSensitive
+    return not caseFilesystemIsCaseSensitive()
+
+
+def _removePotentialTemplatesOrRefuse():
+    from foamflow.coredb.run_calculation_db import RunCalculationDB
+    from foamflow.openfoam.boundary_conditions.Phi import removePotentialTemplates
+    if failed := removePotentialTemplates(FileSystem.caseRoot(), RunCalculationDB.getStartTime()):
+        raise RuntimeError(
+            'The case folder does not tell Phi from phi (case-insensitive), and the potential-flow template '
+            + ', '.join(failed) + ' could not be removed; the solver would read it as the flux phi. '
+            'Remove the file, or move the case to a case-sensitive folder.')
+
+
+_setupCase_keepingPhiTemplate = CaseGenerator.setupCase
+
+
+async def _setupCase_D_PHICASE(self):
+    await _setupCase_keepingPhiTemplate(self)
+    if _phiCaseInsensitiveFolder():
+        _removePotentialTemplatesOrRefuse()
+
+
+_setupCase_D_PHICASE.__wrapped__ = _setupCase_keepingPhiTemplate
+CaseGenerator.setupCase = _setupCase_D_PHICASE
+
+
+_runPotentialFlow_withoutPhiTemplate = CaseGenerator._runPotentialFlow
+
+
+def _startEntryNamedPhi(caseRoot, startTime):
+    """The start-time entry whose name is phi in any case (one entry on this folder), or None."""
+    from foamflow.openfoam.hybrid_init_guard import _resolveTimeName
+    d = Path(caseRoot) / _resolveTimeName(Path(caseRoot), str(startTime))
+    try:
+        return next((e for e in d.iterdir() if e.name.lower() == 'phi'), None)
+    except OSError:
+        return None
+
+
+async def _runPotentialFlow_D_PHICASE(self, rname):
+    from foamflow.coredb.run_calculation_db import RunCalculationDB
+    from foamflow.openfoam.boundary_conditions.Phi import (
+        customPhiAllowed, potentialFlowEnabled, removePotentialTemplates)
+    if not (potentialFlowEnabled(rname) and _phiCaseInsensitiveFolder()):
+        return await _runPotentialFlow_withoutPhiTemplate(self, rname)
+    caseRoot, start = FileSystem.caseRoot(), RunCalculationDB.getStartTime()
+    wrote = False
+    if customPhiAllowed() and _startEntryNamedPhi(caseRoot, start) is None:
+        # A Generate removed it (above); potentialFoam reads it at construction (createFields.H, READ_IF_PRESENT).
+        Phi(self._db.getRegionProperties(rname), start, None).build0().write()
+        wrote = True
+    try:
+        rc = await _runPotentialFlow_withoutPhiTemplate(self, rname)
+    except BaseException:
+        # The guard restored the start time as it was; take back only the template written here, and show the
+        # first error. A Generate removes a restored one before any solver run.
+        if wrote:
+            removePotentialTemplates(caseRoot, start)
+        raise
+    _removePotentialTemplatesOrRefuse()
+    return rc
+
+
+_runPotentialFlow_D_PHICASE.__wrapped__ = _runPotentialFlow_withoutPhiTemplate
+CaseGenerator._runPotentialFlow = _runPotentialFlow_D_PHICASE
+
+
+# -- R11.19 r1119-g F6 (F5610): a species composition far from summing to 1 is reported. v13 divides every
+# mass fraction by their sum when the thermo is built (multicomponentThermo.C:38-70, correctMassFractions), so
+# a composition summing to 2 (nc7h16: the seeded balancing specie left at 1 next to a full air/fuel mixture)
+# silently starts as half that specie. The all-zero case stays a refusal (preSolverRefusals).
+SPECIES_SUM_TOLERANCE = 1e-3
+
+
+def speciesSumWarnings(db=None) -> list:
+    """One sentence per region whose initial mass fractions sum to more than 0 but not to 1."""
+    from foamflow.coredb.initialization_db import InitializationDB
+    from foamflow.coredb.region_db import RegionDB
+    from foamflow.base.material.material import MaterialType
+    db = db if db is not None else CoreDBReader()
+    out = []
+    for rname in db.getRegions():
+        try:
+            mid = RegionDB.getMaterial(rname)
+            if not mid or MaterialDB.getType(mid) != MaterialType.MIXTURE:
+                continue
+            composition = MaterialDB.getMaterialComposition(
+                InitializationDB.getXPath(rname) + '/initialValues/species', mid)
+            names = MaterialDB.getSpecies(mid)
+        except (LookupError, ValueError, TypeError):
+            continue
+        total = sum(v for _, v in composition or [])
+        if not total or abs(total - 1.0) <= SPECIES_SUM_TOLERANCE:
+            continue
+        shown = ', '.join(f'{names.get(sid, sid)} {v:g}' for sid, v in composition if v)
+        out.append(
+            f"Region '{rname or '(single region)'}': the initial species mass fractions sum to {total:g}, not 1 "
+            f"({shown}). OpenFOAM v13 divides each by the sum, so the case starts from other fractions than the "
+            f"ones entered. Set them so they sum to 1 (Setup > Initialization > species); the mixture's primary "
+            f"specie is the balancing one (defaultSpecie).")
+    return out
+
+
+_gatherFilesBeforeSpeciesSum = CaseGenerator._gatherFiles
+
+
+def _gatherFilesWarningSpeciesSum(self):
+    from foamflow.openfoam.generation_report import GenerationReport
+    try:
+        for message in speciesSumWarnings(self._db):
+            GenerationReport.current().warn(message)
+    except Exception as exc:  # noqa: BLE001 -- the notice never stops a generation
+        writer_fault('case_generator.speciesSumWarnings', exc)
+    return _gatherFilesBeforeSpeciesSum(self)
+
+
+CaseGenerator._gatherFiles = _gatherFilesWarningSpeciesSum

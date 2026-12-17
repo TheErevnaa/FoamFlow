@@ -4,15 +4,12 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData, vtkStaticCellLocator
-from vtkmodules.vtkFiltersCore import vtkPointDataToCellData, vtkResampleWithDataSet
-from vtkmodules.vtkFiltersSources import vtkPlaneSource
+from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData
 
 from foamflow.coredb import coredb
 from foamflow.coredb.libdb import E, nsmap
 from foamflow.base.scaffold.scaffold import Scaffold
-from foamflow_core.openfoam.polymesh import collectInternalMesh
-from foamflow_core.vtk_threads import vtk_run_in_thread
+from foamflow.volume_ops import scaffold_ops
 
 
 @dataclass
@@ -104,30 +101,14 @@ class Parallelogram(Scaffold):
     def removeElement(self):
         coredb.CoreDB().removeElement(Scaffold.SCAFFOLDS_PATH + '/parallelograms' + self.xpath())
 
+    def requestParams(self) -> dict:
+        """The plain inputs of ``scaffold.sample`` (R11.14 A2.4 P2)."""
+        return {'shape': 'parallelogram',
+                'origin': [float(self.originX), float(self.originY), float(self.originZ)],
+                'point1': [float(self.point1X), float(self.point1Y), float(self.point1Z)],
+                'point2': [float(self.point2X), float(self.point2Y), float(self.point2Z)],
+                'point1Samples': int(self.point1Samples), 'point2Samples': int(self.point2Samples)}
+
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
-        mesh = await collectInternalMesh(mBlock)
-
-        plane = vtkPlaneSource()
-        plane.SetOrigin(float(self.originX), float(self.originY), float(self.originZ))
-        plane.SetPoint1(float(self.point1X), float(self.point1Y), float(self.point1Z))
-        plane.SetPoint2(float(self.point2X), float(self.point2Y), float(self.point2Z))
-        plane.SetXResolution(self.point1Samples)
-        plane.SetYResolution(self.point2Samples)
-
-        resample = vtkResampleWithDataSet()
-        locator = vtkStaticCellLocator()
-        resample.SetCellLocatorPrototype(locator)
-        resample.ComputeToleranceOff()  #  Computed tolerance is too small so that some field values are not interpolated
-        resample.SetTolerance(1.0)  # "1.0" is the default value for "Tolerance" in vtkResampleWithDataSet
-        resample.PassPartialArraysOn()
-        resample.SetSourceData(mesh)
-        resample.SetInputConnection(plane.GetOutputPort())
-
-        p2c = vtkPointDataToCellData()
-        p2c.PassPointDataOn()
-        p2c.ProcessAllArraysOn()
-        p2c.SetInputConnection(resample.GetOutputPort())
-
-        await vtk_run_in_thread(p2c.Update)
-
-        return p2c.GetPolyDataOutput()
+        # R11.14 A2.4 P2: runs where the volume is (volume_ops request scaffold.sample).
+        return await scaffold_ops.dataSet('scaffold.sample', self.requestParams(), mBlock)

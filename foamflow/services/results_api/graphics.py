@@ -261,6 +261,7 @@ class EffectState(_ApiValue):
     time: str
     items: tuple
     scalar_bar: dict
+    warnings: tuple = ()            # FF-1119g: plane_cut.emptyPlaneCuts records
 
 
 @dataclass(frozen=True)
@@ -272,6 +273,7 @@ class RenderInfo(_ApiValue):
     height: int
     visible_actors: int
     note: str = ''
+    warnings: tuple = ()            # FF-1119g: a plane that cuts no cell, with the mesh bounds
 
 
 @dataclass(frozen=True)
@@ -634,7 +636,9 @@ class GraphicsAPI(SubAPI):
 
     # ------------------------------------------------------------------ internals
     def _resolve(self, time, region: str = '') -> Resolution:
-        return self.api.context.resolve_time(time, region)
+        if region:
+            return self.api.context.resolve_time(time, region)
+        return self.api.context._resolve_case_time(time)   # FF-1114j: a graphic's time needs no region
 
     def _receipt(self, op_id, uid, before, after, ctx) -> OpReceipt:
         return OpReceipt(op_id=op_id, object=ObjectRef('graphic', str(uid)), etag_before=before,
@@ -1629,7 +1633,8 @@ class GraphicsAPI(SubAPI):
                 items.append(_effect_of(sid, role, actor, control, item))
         graphic = getattr(rctx.view, '_graphic', None)
         return EffectState(graphic_id=str(uid), time=str(getattr(graphic, 'time', '')),
-                           items=tuple(items), scalar_bar=_scalar_bar(rctx))
+                           items=tuple(items), scalar_bar=_scalar_bar(rctx),
+                           warnings=_empty_plane_warnings(graphic))
 
     # ------------------------------------------------------------------ GFX-18
     def render(self, rctx, graphic_id, *, time=None) -> RenderInfo:
@@ -1661,8 +1666,11 @@ class GraphicsAPI(SubAPI):
         while renderer is not None:
             visible += int(renderer.VisibleActorCount())
             renderer = renderers.GetNextItem()
+        warnings = _empty_plane_warnings(live, _shown_bounds(window))
+        if warnings:
+            note = '; '.join(n for n in (note, *(w['message'] for w in warnings)) if n)
         return RenderInfo(graphic_id=str(uid), time=str(live.time), bound=bound, width=width,
-                          height=height, visible_actors=visible, note=note)
+                          height=height, visible_actors=visible, note=note, warnings=warnings)
 
     # ------------------------------------------------------------------ GFX-19
     def probe(self, point, field, *, time='latest', region: str = '', rctx=None) -> Job:
@@ -1687,13 +1695,17 @@ class GraphicsAPI(SubAPI):
                                                    f'the shown graphic is at t={shown.dir_name}, '
                                                    f'not t={resolution.dir_name}')])
             rendered = _shown_region_checked(mesh, graphic, region_dir)   # FF-0758
+            # R11.14 A2.4 P5: the graphic's held volume when it has one, else its grid (report phase)
+            from foamflow.volume_ops import isHeld, refOf
+            shown_ref = refOf(graphic)
+            if shown_ref is not None and isHeld(shown_ref):
+                rendered = shown_ref
         root = Path(ctx.case_root)
 
         async def run(job):
-            mesh = rendered
-            if mesh is None:
-                mesh = await _reader_mesh(root, resolution, region_dir)
-            cell, value = _probe_cell(mesh, xyz, array_name)
+            # FF-1115z (R11.14 A2.4 P5): the probe runs where the volume is held (volume_ops
+            # 'probe.points'); the API no longer reads and merges the case in the window.
+            cell, value = await _probe_volume(root, resolution, region_dir, rendered, xyz, array_name)
             if cell < 0:
                 raise ValidationError(errors=[_err('point', 'outside_mesh',
                                                    f'{xyz} is in no cell of the mesh')])
@@ -1809,38 +1821,28 @@ def _fo_connectivity(root: Path, cloud: str, until: float, history, notes: list)
     return 'connectivity', tuple(tracks)
 
 
-async def _reader_mesh(root: Path, resolution, region_dir: str):
-    from foamflow.base.render.time_cache import readTime
-    from foamflow_core.openfoam.polymesh import collectInternalMesh
-    block = await readTime(root, float(resolution.value), region_dir or None)
-    if region_dir:
-        block = _region_block(block, region_dir) or block
-    return await collectInternalMesh(block)
+async def _probe_volume(root: Path, resolution, region_dir: str, rendered, xyz, array_name: str):
+    """``(cell id, value tuple | None)`` of ``array_name`` at ``xyz`` (GFX-19).
 
-
-def _region_block(block, region: str):
-    from vtkmodules.vtkCommonDataModel import vtkCompositeDataSet, vtkMultiBlockDataSet
-    for i in range(block.GetNumberOfBlocks()):
-        meta = block.GetMetaData(i) if block.HasMetaData(i) else None
-        child = block.GetBlock(i)
-        if meta is not None and meta.Get(vtkCompositeDataSet.NAME()) == region \
-                and isinstance(child, vtkMultiBlockDataSet):
-            return child
-    return None
+    ``rendered``: the shown graphic's volume (its ``VolumeRef``, or the grid in the
+    report phase), probed as it is; else the case read at ``resolution``
+    (``volume_ops.volumeAt``), ``region_dir``'s block when named, else the whole read."""
+    from foamflow.volume_ops import request
+    from foamflow.volume_ops._case_volume import volumeAt, volumeOf
+    params = {'points': [list(xyz)], 'field': array_name}
+    if rendered is not None:
+        async with volumeOf(rendered) as ref:
+            res = await request('probe.points', dict(params, mode='held'), ref)
+    else:
+        ref = await volumeAt(root, float(resolution.value), region_dir or None)
+        res = await request('probe.points', dict(params, mode='named', region=region_dir), ref)
+    return res.value['cells'][0], res.value['values'][0]
 
 
 def _probe_cell(mesh, xyz, array_name: str):
-    from vtkmodules.vtkCommonDataModel import vtkCellLocator
-    locator = vtkCellLocator()
-    locator.SetDataSet(mesh)
-    locator.BuildLocator()
-    cell = int(locator.FindCell(list(xyz)))
-    if cell < 0:
-        return cell, None
-    array = mesh.GetCellData().GetArray(array_name)
-    if array is None:
-        return cell, _point_value(mesh, xyz, array_name)   # FF-0758: a PointData field
-    return cell, tuple(float(v) for v in array.GetTuple(cell))
+    """``(cell id, value)`` on a grid held here (``volume_ops.number_ops.cellProbe``)."""
+    from foamflow.volume_ops.number_ops import cellProbe
+    return cellProbe(mesh, xyz, array_name)
 
 
 # FF-0758: custom-zone names are the ZonesPanel keys of every region
@@ -1879,25 +1881,6 @@ def _shown_region_checked(mesh, graphic, region_dir: str):
                                            f'the shown graphic is on region {shown!r}, '
                                            f'not {region_dir!r}')])
     return mesh
-
-
-def _point_value(mesh, xyz, array_name: str):
-    """FF-0758: a point-data field, interpolated at ``xyz``; None when absent."""
-    if mesh.GetPointData().GetArray(array_name) is None:
-        return None
-    from vtkmodules.vtkCommonCore import vtkPoints
-    from vtkmodules.vtkCommonDataModel import vtkPolyData
-    from vtkmodules.vtkFiltersCore import vtkProbeFilter
-    points = vtkPoints()
-    points.InsertNextPoint(*xyz)
-    probe_at = vtkPolyData()
-    probe_at.SetPoints(points)
-    probe = vtkProbeFilter()
-    probe.SetInputData(probe_at)
-    probe.SetSourceData(mesh)
-    probe.Update()
-    array = probe.GetOutput().GetPointData().GetArray(array_name)
-    return None if array is None else tuple(float(v) for v in array.GetTuple(0))
 
 
 _ROLE_ATTRS = (('vectors', '_vectorActor'), ('streamlines', '_streamActor'),
@@ -1974,6 +1957,31 @@ def _effect_of(sid, role, actor, control, item) -> ItemEffect:
         points=int(data.GetNumberOfPoints()) if data is not None else 0,
         cells=int(data.GetNumberOfCells()) if data is not None else 0,
         glyph=glyph, stream_tracer=tracer, clip=clip)
+
+
+def _empty_plane_warnings(graphic, shown_bounds=None) -> tuple:
+    """FF-1119g: the graphic's plane surfaces that cut no cell, with the mesh
+    bounds (render and inspect_effect answered ok with an empty cut)."""
+    if graphic is None:
+        return ()
+    from foamflow.base.scaffold import plane_cut
+    try:
+        return tuple(plane_cut.emptyPlaneCuts(graphic, fallbackBounds=shown_bounds))
+    except Exception:       # noqa: BLE001 - a failed check never fails the render
+        logger.debug('empty plane check failed', exc_info=True)
+        return ()
+
+
+def _shown_bounds(window):
+    """Bounds of the 3D props the window's first renderer shows (the mesh), or
+    None: a render that switches time answers before the graphic holds its mesh."""
+    try:
+        renderers = window.GetRenderers()
+        renderers.InitTraversal()
+        renderer = renderers.GetNextItem()
+        return tuple(renderer.ComputeVisiblePropBounds()) if renderer is not None else None
+    except Exception:       # noqa: BLE001 - no bounds: the check is skipped
+        return None
 
 
 def _source_points(source) -> int:

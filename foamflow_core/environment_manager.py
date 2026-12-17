@@ -7,6 +7,7 @@ OpenFOAM solvers and utilities across WSL, native Linux, and container backends.
 """
 
 import asyncio, contextlib, contextvars
+import logging
 import os
 import platform
 import re
@@ -270,6 +271,21 @@ class WSLExecutor(OpenFOAMExecutor):
             f'source {self._config.bashrc} && cd {shlex.quote(wsl_path)} && exec bash'
         ]
 
+    # R11.20 F7: a WSL VM that is still starting (or busy with a solver) can take longer than 10 s to answer
+    # `wsl --list`; one fixed 10 s try refused a healthy environment. Retry with longer waits before refusing.
+    WSL_PROBE_TIMEOUTS = (10, 30, 60)
+
+    async def _run_probe_with_retry(self, label: str, cmd: List[str]) -> Tuple[int, str, str]:
+        last = None
+        for timeout in self.WSL_PROBE_TIMEOUTS:
+            try:
+                return await self._run_probe(label, cmd, timeout=timeout)
+            except TimeoutError as e:
+                last = e
+                logging.getLogger(__name__).warning("%s; retrying with a longer wait", e)
+        raise TimeoutError(f"{label} did not answer in {len(self.WSL_PROBE_TIMEOUTS)} tries "
+                           f"({', '.join(str(t) for t in self.WSL_PROBE_TIMEOUTS)} s)") from last
+
     async def _run_probe(self, label: str, cmd: List[str], timeout: int) -> Tuple[int, str, str]:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -311,10 +327,9 @@ class WSLExecutor(OpenFOAMExecutor):
             return None
 
         try:
-            rc, stdout, stderr = await self._run_probe(
+            rc, stdout, stderr = await self._run_probe_with_retry(
                 "WSL distribution list",
                 ['wsl.exe', '--list', '--quiet'],
-                timeout=10,
             )
         except TimeoutError as e:
             return ValidationResult(

@@ -223,19 +223,13 @@ def selectCellIds(renderer, dataset, polygon, visibleOnly=False, zbuf=None,
 
 
 def extractCells(dataset, cellIds):
-    """vtkUnstructuredGrid of the given cells (field data kept)."""
-    from vtkmodules.vtkFiltersCore import vtkExtractCells
-    ids = vtkIdList()
-    for cid in cellIds:
-        ids.InsertNextId(int(cid))
-    filt = vtkExtractCells()
-    filt.SetInputData(dataset)
-    filt.SetCellList(ids)
-    filt.Update()
-    out = filt.GetOutput()
-    copy = type(out)()
-    copy.DeepCopy(out)
-    return copy
+    """vtkUnstructuredGrid of the given cells (field data kept).
+
+    R11.14 A2.4 P4: the filter lives in ``foamflow.volume_ops._pick`` (shared with
+    the ``select.*`` requests); here it runs on the surfaces the window draws
+    (visible-only selection, find by id on a displayed object)."""
+    from foamflow.volume_ops import _pick
+    return _pick.extractCells(dataset, cellIds)
 
 
 # ---------------------------------------------------------------------------

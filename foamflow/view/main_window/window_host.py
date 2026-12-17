@@ -547,3 +547,101 @@ def commandErrorBox(base):
     CommandErrorBox.__qualname__ = f'CommandErrorBox({base.__name__})'
     return CommandErrorBox
 # ==== end of the R11.8 FF-0985 block ======================================================================
+
+
+# ==== R11.9 FF-0986 (2026-12-13; module tail, FF-H712) ===================================================
+# The one question a command's open still left to a person: an existing project that fails to open but
+# holds a mesh on disk asks "Load the mesh only?" (StartWindow._offerMeshRecovery).  No parameter answered
+# it, so every later API call waited on the modal.  window.project.open now takes ``load_mesh_only``:
+# true answers Yes (the mesh is loaded into a new temporary project, the original is left untouched; the
+# status reads opened, reason mesh_only); false, the default, answers No (the window falls back to a
+# temporary project; the status reads failed, reason mesh_only_declined, and its message says what
+# load_mesh_only=true would do).  A person's open still asks.
+MESH_ONLY = 'mesh_only'
+MESH_ONLY_DECLINED = 'mesh_only_declined'
+
+_projectOpenWithoutMeshAnswer = WindowCommandHost.project_open
+
+
+def _projectOpen(self, path, discard_unsaved=False, restore=False, load_mesh_only=False) -> dict:
+    """File > Open Project, with the mesh-recovery question answered by ``load_mesh_only``."""
+    self._meshOnlyAnswer = bool(load_mesh_only)
+    self._meshOnlyOutcome = None
+    return _projectOpenWithoutMeshAnswer(self, path, discard_unsaved=discard_unsaved, restore=restore)
+
+
+def _meshOnlyAnswerFor(self):
+    """The command's answer to "Load the mesh only?" (True / False), or None when no command's open is
+    running (a person's open: the box asks)."""
+    state = self._state
+    if state.get('state') not in ('running', 'switching') or state.get('action') != 'open':
+        return None
+    return bool(getattr(self, '_meshOnlyAnswer', False))
+
+
+def _meshOnlyAnswered(self, answer, recovered, path) -> None:
+    """Keep the outcome of the answered question for ``switchEnded`` and the status message."""
+    if answer and recovered:
+        self._meshOnlyOutcome = MESH_ONLY
+        note = (f'{Path(path).name} could not be opened; its mesh was loaded into a new temporary project '
+                '(the physics setup is reset to defaults, the original project is untouched).')
+    elif answer:
+        self._meshOnlyOutcome = None     # the recovery failed; its own error is in the message
+        return
+    else:
+        self._meshOnlyOutcome = MESH_ONLY_DECLINED
+        note = (f'{Path(path).name} could not be opened (saved by an older, incompatible FoamFlow); its mesh '
+                'can be loaded into a new project: open it again with load_mesh_only=true.')
+    self.__dict__.setdefault('_commandErrors', []).append(note)
+
+
+_switchEndedWithoutMeshOnly = WindowCommandHost.switchEnded
+
+
+def _switchEndedMeshOnly(self) -> None:
+    outcome = getattr(self, '_meshOnlyOutcome', None)
+    was = self._state.get('state')
+    _switchEndedWithoutMeshOnly(self)
+    if was != 'switching' or outcome is None or self._state.get('action') != 'open':
+        return
+    if outcome == MESH_ONLY:
+        self._state = {**self._state, 'state': 'opened', 'reason': MESH_ONLY}
+    elif self._state.get('state') == 'failed':
+        self._state = {**self._state, 'reason': MESH_ONLY_DECLINED}
+
+
+def _answerNextQuestion(self, button) -> None:
+    """The answer a command gives the next question box (None: a question asks a person again)."""
+    self._questionAnswer = button
+
+
+_commandErrorBoxWithoutAnswers = commandErrorBox
+
+
+def commandErrorBox(base):
+    """``commandErrorBox(base)`` whose question box takes the command's answer when it has one."""
+    errorBox = _commandErrorBoxWithoutAnswers(base)
+
+    class CommandAnswerBox(errorBox):
+        def question(self, parent, title, text, *args, **kwargs):
+            hostObject = _commandHost()
+            button = getattr(hostObject, '_questionAnswer', None) if hostObject is not None else None
+            if button is None:
+                return super().question(parent, title, text, *args, **kwargs)
+            hostObject._questionAnswer = None
+            answered = asyncio.get_running_loop().create_future()
+            answered.set_result(button)
+            return answered
+
+    CommandAnswerBox.__qualname__ = f'CommandAnswerBox({base.__name__})'
+    return CommandAnswerBox
+
+
+_projectOpen.__wrapped__ = _projectOpenWithoutMeshAnswer
+_switchEndedMeshOnly.__wrapped__ = _switchEndedWithoutMeshOnly
+WindowCommandHost.project_open = _projectOpen
+WindowCommandHost.meshOnlyAnswer = _meshOnlyAnswerFor
+WindowCommandHost.meshOnlyAnswered = _meshOnlyAnswered
+WindowCommandHost.answerNextQuestion = _answerNextQuestion
+WindowCommandHost.switchEnded = _switchEndedMeshOnly
+# ==== end of the R11.9 FF-0986 block ======================================================================

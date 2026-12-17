@@ -17,6 +17,7 @@ from foamflow.coredb.project import Project
 from foamflow.openfoam.file_system import FileSystem
 from foamflow.openfoam.parallel_workspace import (
     compute_decomposition_fingerprint,
+    reconstruct_start_time,
     processor_directories,
     verify_decomposed_workspace,
     verify_reconstructed_results,
@@ -267,6 +268,7 @@ class ParallelWorkspaceService:
             return ParallelRefreshResult(False, f'Cannot reconstruct: {verification.message}')
 
         await WorkflowStateService.acquire_lock('parallel_reconstruction')
+        set_format_here = False
         log_path = root / 'workflow_certification' / 'logs' / 'reconstructPar.log'
         log_path.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -281,9 +283,22 @@ class ParallelWorkspaceService:
             if len(regions) == 1 and regions[0]:
                 base_args = ('-region', regions[0])
             time_args: tuple = ('-latestTime',) if mode == 'latest' else ()
+            if mode == 'latest' and verification.result_times:
+                # D-M2MPAR: after a topology change (meshToMesh mesh time, refiner) v13 reconstructs only from the
+                # time that holds the new mesh (domainDecomposition.C:700-708); start there.
+                latest = max(verification.result_times, key=float)
+                start = reconstruct_start_time(root / 'processor0', latest)
+                if start:
+                    time_args = ('-time', f'{start}:{latest}')
             zero_args: tuple = ('-withZero',) if include_zero else ()
             args = base_args + time_args + zero_args + ('-case', root)
 
+            # FF-1114q (R11.14 A2.2): reconstructed result times are written in the stored
+            # /dataWriteFormat like the solver's own; controlDict is set back to ascii afterwards
+            from foamflow.openfoam import solver_write_format
+            if not solver_write_format.pending_reset(root):   # a solver run's own value is left alone
+                solver_write_format.apply_for_solver(root)
+                set_format_here = True
             command = RunUtility('reconstructPar', *args, cwd=root)
 
             def append_log(message):
@@ -322,6 +337,9 @@ class ParallelWorkspaceService:
             WorkflowStateService.write_state_trace()
             return ParallelRefreshResult(False, str(exc), {'reconstruction': str(log_path)})
         finally:
+            if set_format_here:
+                from foamflow.openfoam import solver_write_format
+                solver_write_format.reset_after_solver(root, 'reconstructPar ended')
             WorkflowStateService.release_lock()
             # W1-B: reconstructed time dirs appeared -> serial/decomposed layout changed
             from foamflow.services.results.results_service import notify_invalidate

@@ -543,3 +543,145 @@ def _getPredefinedFieldText(field: Field):  # noqa: F811
     if field == FLAME_WRINKLING:
         return QCoreApplication.translate('PostField', 'Flame Wrinkling (Xi)')
     return _getPredefinedFieldTextNoPremixed(field)
+
+
+# --------------------------------------------------------------------------- #
+# R11.14 lane E (FF-1114h, closes NEW-F3-2): the components of a symmetric
+# tensor field, each offered as a scalar (a Results picker draws scalars and
+# vectors only).  Generic: symmTensorComponentFields() builds the six
+# components (VTK order xx yy zz xy yz xz) and the magnitude of any v13
+# volSymmTensorField; foamflow.base.tensor_components names them as v13's
+# components / mag function objects do (sigmaxx, mag(sigma)) and adds them to
+# the reader output.  First user: sigma of solidDisplacement
+# (solidDisplacement.C:249-285), the stress whose sigmaEq is offered above.
+# Defined at the end of the file so the lines the register cites stay put.
+# --------------------------------------------------------------------------- #
+class SymmTensorComponentField(BasicField):
+    """Component ``component`` ('xx'.. 'xz', or 'mag') of the v13 symmTensor field ``tensorSolverName``."""
+
+    def __init__(self, tensorCodeName: str, tensorSolverName: str, component: str, label: str):
+        from foamflow.base import tensor_components
+        suffix = 'Magnitude' if component == tensor_components.MAGNITUDE else component.upper()
+        super().__init__(f'{tensorCodeName}{suffix}', FieldType.SCALAR)
+        self.tensorCodeName = tensorCodeName
+        self.tensorSolverName = tensorSolverName
+        self.component = component
+        self._label = label
+
+    @property
+    def solverName(self) -> str:
+        from foamflow.base.tensor_components import componentName
+        return componentName(self.tensorSolverName, self.component)
+
+    @property
+    def text(self) -> str:
+        from foamflow.base.tensor_components import MAGNITUDE
+        part = (QCoreApplication.translate('PostField', 'Magnitude') if self.component == MAGNITUDE
+                else self.component.upper())
+        return f'{QCoreApplication.translate("PostField", self._label)} {part} ({self.solverName})'
+
+
+def symmTensorComponentFields(tensorCodeName: str, tensorSolverName: str, label: str) -> tuple:
+    """The six components and the magnitude of a symmTensor field, registered in ALL_FIELDS."""
+    from foamflow.base import tensor_components
+    tensor_components.register(tensorSolverName)
+    fields = tuple(SymmTensorComponentField(tensorCodeName, tensorSolverName, c, label)
+                   for c in tensor_components.COMPONENTS + (tensor_components.MAGNITUDE,))
+    for f in fields:
+        ALL_FIELDS[(f.category, f.codeName)] = f
+    return fields
+
+
+#: sigma of solidDisplacement: stressXX .. stressXZ, stressMagnitude
+STRESS_COMPONENT_FIELDS = symmTensorComponentFields('stress', 'sigma', 'Stress')
+
+
+# --------------------------------------------------------------------------- #
+# R11.15 t3 (FF-1117n..s): fields OpenFOAM v13 writes that had no field id.
+# Ids (category:codeName) are stable; the MCP tool map names them:
+#   basic:heatReleaseRate            Qdot (the Qdot function object, Qdot.C:93-108)
+#   basic:heatReleaseRate.<mid>      Qdot.<phase> (Qdot function object with `phase`)
+#   basic:turbulentKineticEnergyKt   kt (kkLOmega.C:282-290, MUST_READ AUTO_WRITE)
+#   basic:sauterDiameter.<mid>       d.<phase> (IATE.C:86-94, velocityGroup.C:151-159, AUTO_WRITE)
+#   basic:interfacialAreaDensity.<mid>  kappai.<phase> (IATE.C:71-79, AUTO_WRITE)
+#   specie:<sid>.<mid>               <specie>.<phase>, a specie of a multiphaseEuler phase mixture
+#   basic:liquidFraction:<fvModel>   <fvModel>:alpha1 (solidificationMelting.C:279-288, AUTO_WRITE)
+# Defined at the end of the file so the lines the register cites stay put.
+# --------------------------------------------------------------------------- #
+HEAT_RELEASE_RATE = BasicField('heatReleaseRate')
+TURBULENT_KINETIC_ENERGY_KT = BasicField('turbulentKineticEnergyKt')
+SAUTER_DIAMETER = BasicField('sauterDiameter')
+INTERFACIAL_AREA_DENSITY = BasicField('interfacialAreaDensity')
+R1115_FIELDS = (HEAT_RELEASE_RATE, TURBULENT_KINETIC_ENERGY_KT, SAUTER_DIAMETER, INTERFACIAL_AREA_DENSITY)
+for _f in R1115_FIELDS:
+    ALL_FIELDS[(_f.category, _f.codeName)] = _f
+del _f
+
+_getPredefinedFieldTextNoR1115 = _getPredefinedFieldText
+
+
+def _getPredefinedFieldText(field: Field):  # noqa: F811
+    texts = {
+        HEAT_RELEASE_RATE: QCoreApplication.translate('PostField', 'Heat Release Rate (Qdot)'),
+        TURBULENT_KINETIC_ENERGY_KT: QCoreApplication.translate('PostField', 'Turbulent Kinetic Energy (kt)'),
+        SAUTER_DIAMETER: QCoreApplication.translate('PostField', 'Sauter Mean Diameter (d)'),
+        INTERFACIAL_AREA_DENSITY: QCoreApplication.translate('PostField', 'Interfacial Area Density (kappai)'),
+    }
+    if field in texts:
+        return texts[field]
+    return _getPredefinedFieldTextNoR1115(field)
+
+
+class PhaseSpecieField(SpecieField):
+    """Specie ``sid`` of the mixture of multiphaseEuler phase ``mid``: v13 names its mass
+    fraction ``<specie>.<phase>`` (one multicomponent thermo per phase)."""
+
+    def __init__(self, sid: str, mid: str):
+        Field.__init__(self, FieldCategory.SPECIE, f'{sid}.{mid}', FieldType.SCALAR)
+        self._sid = str(sid)
+        self._mid = str(mid)
+
+    @property
+    def sid(self) -> str:
+        return self._sid
+
+    @property
+    def mid(self) -> str:
+        return self._mid
+
+    @property
+    def text(self) -> str:
+        return f'{MaterialDB.getName(self._sid)} ({MaterialDB.getName(self._mid)})'
+
+
+LIQUID_FRACTION_PREFIX = 'liquidFraction:'
+
+
+class SolidificationFractionField(BasicField):
+    """The liquid fraction ``<fvModel>:alpha1`` a solidificationMelting fvModel writes."""
+
+    def __init__(self, modelName: str):
+        Field.__init__(self, FieldCategory.BASIC, f'{LIQUID_FRACTION_PREFIX}{modelName}', FieldType.SCALAR)
+        self._model = str(modelName)
+
+    @property
+    def modelName(self) -> str:
+        return self._model
+
+    @property
+    def text(self) -> str:
+        return QCoreApplication.translate('PostField', 'Liquid Fraction ({0})').format(f'{self._model}:alpha1')
+
+
+_getFieldInstanceNoR1115 = getFieldInstance
+
+
+def getFieldInstance(categoryStr: str, codeName: str):  # noqa: F811
+    category = FieldCategory(categoryStr)
+    codeName = str(codeName)
+    if category == FieldCategory.BASIC and codeName.startswith(LIQUID_FRACTION_PREFIX):
+        return SolidificationFractionField(codeName[len(LIQUID_FRACTION_PREFIX):])
+    if category == FieldCategory.SPECIE and '.' in codeName:
+        sid, mid = codeName.split('.', 1)
+        return PhaseSpecieField(sid, mid)
+    return _getFieldInstanceNoR1115(categoryStr, codeName)

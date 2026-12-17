@@ -10,11 +10,10 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem, QLabel, QWidget, QHBoxLayout
 from vtkmodules.vtkCommonColor import vtkNamedColors
 from vtkmodules.vtkCommonCore import vtkCommand, vtkLookupTable
-from vtkmodules.vtkCommonDataModel import vtkDataObject, vtkUnstructuredGrid
-from vtkmodules.vtkFiltersCore import (vtkGlyph3D, vtkMaskPoints, vtkPassThrough,
+from vtkmodules.vtkCommonDataModel import vtkDataObject, vtkPolyData, vtkUnstructuredGrid
+from vtkmodules.vtkFiltersCore import (vtkGlyph3D, vtkMaskPoints,
                                        vtkQuadricDecimation, vtkTriangleFilter)
 from vtkmodules.vtkFiltersFlowPaths import vtkStreamTracer
-from vtkmodules.vtkFiltersModeling import vtkRibbonFilter
 from vtkmodules.vtkFiltersSources import vtkArrowSource
 from vtkmodules.vtkFiltersGeometry import vtkGeometryFilter
 from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
@@ -30,6 +29,7 @@ from foamflow.base.render import filters as rfilters
 from foamflow.base.render import sources as rsources, safe_mask as rmask
 from foamflow.base.render import unsteady_pathlines
 from foamflow.base.render import vector_projection, vector_volume
+from foamflow.volume_ops import flow_ops
 from foamflow.base.render.animation import PulseAnimator
 from foamflow.base.field import Field
 from foamflow.core_utils import tasks
@@ -760,10 +760,15 @@ class DisplayControl(QTreeWidgetItem):
 
         # GH R4V V-P10: arrows on a grid in a box through the volume, probed
         # from the internal mesh (one arrow budget, as on a surface)
+        # R11.14 A2.4 P3: the probe is the volume operation vector.volume, run
+        # where the volume is; ``mesh`` is the graphic's VolumeRef (enforce phase)
+        # or the grid it still holds (report phase).  The sample points come back.
         volume = vector_options.isVolumeGrid(props)
         mesh = getattr(self._graphic, 'internalMesh', None) if volume else None
-        volumeSource = self._stableInput('vectorsVolume', mesh) if volume else None
+        volumeSource = mesh
         volumeBox = vector_options.volumeBox(props, mesh) if volume else None
+        if volume and flow_ops.isVolumeRef(mesh):
+            await self._knowVolumeVectorRange(mesh)     # _vectorTop reads it
         if volume and getattr(self, '_volumeSampler', None) is None:
             self._volumeSampler = vector_volume.VolumeGridSampler()
         volumeSampler = getattr(self, '_volumeSampler', None)
@@ -848,10 +853,15 @@ class DisplayControl(QTreeWidgetItem):
             self._vectorActor.GetProperty().SetOpacity(self._displayItem.opacity)
             self._vectorActor.SetVisibility(self._displayItem.vectorsOn)
 
-        if offthread.isLarge(data) or self._vectorJob.busy or (volume and offthread.isLarge(mesh)):
-            await self._vectorJob.run(compute, apply, abortables=(mask, glyph))
+        # R11.14 A2 switch (FF-1116f): a volume in the data server is sampled from the
+        # VTK worker (it waits for the answer there), never on the window loop
+        remote = mesh if volume and flow_ops.isRemote(mesh) else None
+        if (offthread.isLarge(data) or self._vectorJob.busy
+                or (volume and (offthread.isLarge(mesh) or remote is not None))):
+            await self._vectorJob.run(compute, apply, abortables=(mask, glyph),
+                                      ref=remote)
         else:
-            self._vectorJob.runSync(compute, apply)
+            self._vectorJob.runSync(compute, apply, ref=remote)
 
     # ------------------------------------------------------------------ #
     # Streamlines / Pathlines (R2-T1..T5): seed framework, termination,
@@ -863,8 +873,9 @@ class DisplayControl(QTreeWidgetItem):
         self._streamMask.RandomModeOn()
         self._streamMask.SetRandomModeType(vtkMaskPoints.SPATIALLY_STRATIFIED)
 
-        self._streamTracer = vtkStreamTracer()
-        self._streamTracer.SetComputeVorticity(True)
+        # R11.14 A2.4 P3: the window's tracer holds the settings and shows the
+        # last trace; the trace itself is the volume operation stream.trace
+        self._streamTracer = flow_ops.settingsTracer()
         self._streamTracer.SetIntegrationStepUnit(vtkStreamTracer.LENGTH_UNIT)
 
         self._streamMapper = vtkPolyDataMapper()
@@ -938,7 +949,10 @@ class DisplayControl(QTreeWidgetItem):
         backward = self._displayItem.streamlinesIntegrateBackward
         if not (forward or backward):
             raise AssertionError
-        mesh = self._stableInput('streamMesh', self._currentInternalMesh())   # GFX-004
+        # GFX-004: the current volume.  R11.14 A2.4 P3: a VolumeRef (enforce phase)
+        # or the grid the window still holds (report phase); the trace runs where
+        # the volume is (volume_ops request stream.trace), never on it here.
+        mesh = self._currentInternalMesh()
         # GH R3S (S-P4): pathlines / streaklines are traced by unsteady_stream;
         # the steady tracer is set up (seeds, settings) but not run
         traceSteady = not unsteady_pathlines.settings(props).unsteady
@@ -954,37 +968,33 @@ class DisplayControl(QTreeWidgetItem):
         styleName = propsutil.getStr(props, 'stream.style', '')
         if not styleName:
             styleName = self._graphic.streamlineType.value
+        radiusBy = propsutil.getStr(props, 'tube.radiusByArray', '')
         if styleName == 'tube':
-            deco = rfilters.makeTubeFilter(rfilters.TubeConfig(
-                radius=stream_scale.tubeRadius(scale, props, 0.0),
-                sides=propsutil.getInt(props, 'tube.sides', 12),
-                radiusByArray=propsutil.getStr(props, 'tube.radiusByArray', '') or None,
-                radiusFactor=propsutil.getFloat(props, 'tube.radiusFactor', 4.0)))
+            spec = flow_ops.decoSpec(
+                'tube', radius=stream_scale.tubeRadius(scale, props, 0.0),
+                sides=propsutil.getInt(props, 'tube.sides', 12), radiusByArray=radiusBy or None,
+                radiusFactor=propsutil.getFloat(props, 'tube.radiusFactor', 4.0))
         elif styleName == StreamlineType.RIBBON.value:
-            if propsutil.getBool(props, 'ribbon.twist', False):
-                deco = rfilters.makeRibbonFilter(
-                    width=stream_scale.ribbonWidth(scale, 0.0), twistByVorticity=True)
-            else:
-                deco = vtkRibbonFilter()
-                deco.SetWidth(stream_scale.ribbonWidth(scale, 0.0))
-                deco.SetAngle(0)
-                deco.VaryWidthOff()
+            spec = flow_ops.decoSpec('ribbon', width=stream_scale.ribbonWidth(scale, 0.0),
+                                     twist=propsutil.getBool(props, 'ribbon.twist', False))
         elif styleName == StreamlineType.LINE.value:
-            deco = _streamLineDeco(props)    # FA-RR3-2: solid, dashed or dotted
+            # FA-RR3-2: solid, dashed or dotted.  The Line pattern
+            # (stream.linePattern) is cut into the lines by the dash filter
+            # (foamflow.base.render.line_dash); the stipple pattern of vtkProperty
+            # is not drawn by the VTK OpenGL2 back end.  The cut keeps the point
+            # and cell data of every line, so field colouring and the direction
+            # arrows work as on a solid line, steady and unsteady (unsteady_stream
+            # feeds the same decorator).  A stored pattern other than these two
+            # draws a solid line.
+            spec = flow_ops.decoSpec('line', pattern=propsutil.getStr(props, 'stream.linePattern', 'solid'))
             self._streamActor.GetProperty().SetLineWidth(stream_scale.linePixels(scale))
-            # FA-RR3-2: the Line pattern (stream.linePattern) is cut into the
-            # lines by _streamLineDeco (foamflow.base.render.line_dash).  The
-            # stipple pattern set here before (vtkProperty
-            # SetLineStipplePattern) is not drawn by the VTK OpenGL2 back end,
-            # so dashed and dotted lines stayed solid.  The cut keeps the point
-            # data (interpolated at each cut) and the cell data of every line,
-            # so field colouring and the direction arrows work as on a solid
-            # line, steady and unsteady (unsteady_stream feeds the same
-            # decorator).  A stored pattern other than these two draws a
-            # solid line.
-            #
         else:
             raise AssertionError
+        # the window's decorator: unsteady_stream decorates its lines with it
+        deco = flow_ops.makeDeco(spec)
+        deco.SetInputConnection(rfilters.ribbonInput(deco, self._streamTracer.GetOutputPort()))   # FA-A58-2
+        if styleName == 'tube' and self._isVolumeVector(mesh, radiusBy):
+            deco.SetInputArrayToProcess(0, 0, 0, 0, f'{radiusBy}_mag')   # the radius follows |vector|
 
         colorMode = propsutil.getStr(props, 'stream.colorMode', 'field')
         arrowPlan = (self._streamArrowPlan(props)
@@ -993,24 +1003,29 @@ class DisplayControl(QTreeWidgetItem):
             self._ensureStreamArrowFilters()
         streamMask, tracer = self._streamMask, self._streamTracer
         arrowMask, arrowGlyph = self._streamArrowMask, self._streamArrowGlyph
+        abort = flow_ops.Abort()        # a superseded job aborts the trace where it runs
 
         def compute():
-            # GH S11 (FRZ-09): tracer, decorator and arrow glyphs feed no
-            # mapper (the mappers get detached copies), so on a large mesh this
-            # runs in the VTK worker; on a small one here, with the same output.
+            # GH S11 (FRZ-09): the seed mask and the arrow glyphs feed no mapper
+            # (the mappers get detached copies), so on a large mesh this runs in
+            # the VTK worker; on a small one here, with the same output.
+            # R11.14 A2.4 P3: the tracer and the decorator run in the volume
+            # operation stream.trace; the window sends the seed points and the
+            # settings and gets the traced and the decorated lines back.
             if seedPolyData is None:
                 streamMask.SetInputData(surface)
                 streamMask.SetMaximumNumberOfPoints(seedCount)
                 tracer.SetSourceConnection(streamMask.GetOutputPort())
             else:
                 tracer.SetSourceData(seedPolyData)
-            diagonal = mesh.GetLength() if mesh is not None else 0.0
+            diagonal = flow_ops.diagonalOf(mesh)
             tracer.SetIntegratorType(integrator)
             stream_scale.configure(tracer, stream_scale.integration(scale, diagonal))
             if styleName == 'tube':
-                deco.SetRadius(stream_scale.tubeRadius(scale, props, diagonal))
+                spec['radius'] = stream_scale.tubeRadius(scale, props, diagonal)
             elif styleName == StreamlineType.RIBBON.value:
-                deco.SetWidth(stream_scale.ribbonWidth(scale, diagonal))
+                spec['width'] = stream_scale.ribbonWidth(scale, diagonal)
+            flow_ops.sizeDeco(deco, spec)
             if arrowPlan is not None and arrowPlan['scale'] is None:
                 arrowPlan['scale'] = max(1e-9, self.STREAM_ARROW_FRACTION * diagonal)
             tracer.SetTerminalSpeed(terminalSpeed)
@@ -1020,32 +1035,32 @@ class DisplayControl(QTreeWidgetItem):
                 tracer.SetIntegrationDirectionToForward()
             else:
                 tracer.SetIntegrationDirectionToBackward()
-            tracer.SetInputData(mesh)
-            tracer.SetInputArrayToProcess(0, 0, 0, association, vectorName)
-            deco.SetInputConnection(rfilters.ribbonInput(deco, tracer.GetOutputPort()))   # FA-A58-2
-            radiusBy = propsutil.getStr(props, 'tube.radiusByArray', '')
-            if styleName == 'tube' and rfilters.isVectorArray(mesh, radiusBy):
-                calc = rfilters.magnitudeCalculator(radiusBy)    # the radius follows |vector|
-                calc.SetInputConnection(tracer.GetOutputPort())
-                deco.SetInputConnection(calc.GetOutputPort())
-                deco.SetInputArrayToProcess(0, 0, 0, 0, f'{radiusBy}_mag')
             if not traceSteady:
                 return None, None, None, None
-            deco.Update()
-            traced = self._detachedOutput('streamTrace', tracer.GetOutput())
-            lines = offthread.detachedCopy(deco.GetOutput())
+            if seedPolyData is None:
+                streamMask.Update()
+                seedData = streamMask.GetOutput()
+            else:
+                seedData = seedPolyData
+            seeds = _pointsOf(seedData)
+            found = flow_ops.call('stream.trace', {
+                'seeds': seeds, 'vector': vectorName, 'tracer': flow_ops.tracerSettings(tracer),
+                'deco': dict(spec), 'abort': abort.key}, mesh)
+            if found.value:
+                traced, lines = found.value['trace'], found.value['lines']
+            else:           # the volume has no such field (missing:<vector>)
+                traced, lines = vtkPolyData(), vtkPolyData()
             arrows = None
             if arrowPlan is not None:
                 arrows = self._computeStreamArrows(arrowMask, arrowGlyph, arrowPlan, traced)
-            seeds = (seedPolyData.GetNumberOfPoints() if seedPolyData is not None
-                     else streamMask.GetOutput().GetNumberOfPoints())
-            return traced, lines, arrows, stream_scale.traceStatus(traced, seeds)
+            return traced, lines, arrows, stream_scale.traceStatus(traced, len(seeds))
 
         def apply(result):
             traced, lines, arrows, status = result
             self._streamDeco = deco
             if traced is not None:
                 self._setStreamStatus(status)
+                flow_ops.showTrace(tracer, traced)
                 self._streamTraceData, self._streamTraceOwner = traced, tracer
                 self._streamMapper.SetInputData(lines)
 
@@ -1089,23 +1104,35 @@ class DisplayControl(QTreeWidgetItem):
                 self._applyStreamArrows(props, arrows)
             self._setUpPulse()
 
-        if offthread.isLarge(mesh) or self._streamJob.busy:
+        # R11.14 A2 switch (FF-1116f): a volume in the data server is traced from the VTK
+        # worker (it waits for the answer there; Abort is the server's soft cancel)
+        remote = mesh if flow_ops.isRemote(mesh) else None
+        if offthread.isLarge(mesh) or remote is not None or self._streamJob.busy:
             await self._streamJob.run(
                 compute, apply,
-                abortables=tuple(f for f in (streamMask, tracer, deco, arrowMask, arrowGlyph)
-                                 if f is not None))
+                abortables=tuple(f for f in (streamMask, abort, arrowMask, arrowGlyph)
+                                 if f is not None), ref=remote)
         else:
-            self._streamJob.runSync(compute, apply)
+            self._streamJob.runSync(compute, apply, ref=remote)
+
+    @staticmethod
+    def _isVolumeVector(mesh, name) -> bool:
+        """A three-component point array ``name`` on the volume (a ref: its metadata)."""
+        if mesh is None or not name:
+            return False
+        if flow_ops.isVolumeRef(mesh):
+            return mesh.meta.pointFields.get(name) == 3
+        return rfilters.isVectorArray(mesh, name)
 
     @staticmethod
     def _streamVectorAssociation(mesh, name):
         """GH RS S-P2: where ``name`` lives on the traced mesh (point data
-        first, as the reader writes it); None when the mesh has no such array."""
-        if mesh is None:
-            return None
-        if mesh.GetPointData().GetArray(name) is not None:
+        first, as the reader writes it); None when the mesh has no such array.
+        R11.14 A2.4 P3: a VolumeRef answers from its metadata."""
+        where = flow_ops.vectorAssociation(mesh, name)
+        if where == 'points':
             return vtkDataObject.FIELD_ASSOCIATION_POINTS
-        if mesh.GetCellData().GetArray(name) is not None:
+        if where == 'cells':
             return vtkDataObject.FIELD_ASSOCIATION_CELLS
         return None
 
@@ -1219,7 +1246,7 @@ class DisplayControl(QTreeWidgetItem):
     def _ensureStreamArrowFilters(self):
         if self._streamArrowGlyph is not None:
             return
-        self._streamArrowMask = vtkMaskPoints()
+        self._streamArrowMask = vtkMaskPoints()  # A2 switch (FF-1116f): traced lines only, never the volume
         self._streamArrowMask.RandomModeOff()
         self._streamArrowSource = vtkArrowSource()
         self._streamArrowSource.SetTipResolution(12)
@@ -1414,7 +1441,7 @@ class DisplayControl(QTreeWidgetItem):
                 tail = connect(rfilters.makeCrinkleClip(cfg))
             else:
                 tail = connect(rfilters.makeClipFilter(cfg))
-            geo = vtkGeometryFilter()
+            geo = vtkGeometryFilter()  # A2 switch (FF-1116f): the displayed surface, never the volume
             geo.SetInputConnection(tail.GetOutputPort())
             tail = geo; tail = _sectionCap().appendCap(tail, data, props, self) or tail  # P4 VIEW-16
 
@@ -1427,7 +1454,7 @@ class DisplayControl(QTreeWidgetItem):
                 propsutil.getFloat(props, 'thresh.max', 1.0),
                 self._useNodeValues)
             tail = connect(thresh)
-            geo = vtkGeometryFilter()
+            geo = vtkGeometryFilter()  # A2 switch (FF-1116f): the displayed surface, never the volume
             geo.SetInputConnection(tail.GetOutputPort())
             tail = geo
 
@@ -1441,7 +1468,7 @@ class DisplayControl(QTreeWidgetItem):
             # P0: array validated against the data; invalid -> pass-through
             warpFlt = _wv.makeValidatedWarp(data, warpMode, warpField, factor)
             tail = connect(warpFlt)
-            geo = vtkGeometryFilter()
+            geo = vtkGeometryFilter()  # A2 switch (FF-1116f): the displayed surface, never the volume
             geo.SetInputConnection(tail.GetOutputPort())
             tail = geo
 
@@ -1597,7 +1624,7 @@ class DisplayControl(QTreeWidgetItem):
             return None
         if nCells <= 500000:
             return None
-        geo = vtkGeometryFilter()
+        geo = vtkGeometryFilter()  # A2 switch (FF-1116f): LOD of a large surface, never the volume
         geo.SetInputDataObject(data)
         tri = vtkTriangleFilter()
         tri.SetInputConnection(geo.GetOutputPort())
@@ -2135,11 +2162,28 @@ class DisplayControl(QTreeWidgetItem):
         top = self._vectorTop()
         return length / top if top > 0.0 else float(text)
 
+    async def _knowVolumeVectorRange(self, ref) -> None:
+        """R11.14 A2.4 P3: the |vector| range of the volume, asked once per
+        volume (field.range); the ref keeps it for ``_vectorTop``."""
+        name = getSolverFieldName(self._graphic.vectorField)
+        comps = max(ref.meta.pointFields.get(name, 0), ref.meta.cellFields.get(name, 0))
+        if ref.knownRange(name, 'magnitude', True) is not None or comps < 2:
+            return
+        try:
+            from foamflow import volume_ops
+            await volume_ops.request('field.range', {'field': name, 'component': 'magnitude',
+                                                     'points': True}, ref)
+        except Exception:   # noqa: BLE001 - the scale then falls back to the stored default
+            logger.warning('volume vector range not known for %s', name, exc_info=True)
+
     def _vectorTop(self) -> float:
         """The largest |vector| of the displayed surface (0 when it has none)."""
         data = self._displayItem.dataSet
         if vector_options.isVolumeGrid(self._displayItem.properties):
             data = getattr(self._graphic, 'internalMesh', None) or data   # GH R4V V-P10
+        if flow_ops.isVolumeRef(data):   # R11.14 A2.4 P3: from the volume's known range
+            rng = data.knownRange(getSolverFieldName(self._graphic.vectorField), 'magnitude', True)
+            return float(rng[1]) if rng is not None and rng[1] == rng[1] else 0.0
         array = None
         if data is not None:
             array = data.GetPointData().GetArray(getSolverFieldName(self._graphic.vectorField))
@@ -2312,12 +2356,18 @@ _unsteady_stream.install(DisplayControl)
 
 def _streamLineDeco(props):
     """FA-RR3-2: the Line style's decorator: a pass-through for a solid line,
-    the dash filter for a dashed or dotted one."""
-    from foamflow.base.render.line_dash import PATTERNS, LineDashFilter
-    pattern = propsutil.getStr(props, 'stream.linePattern', 'solid')
-    if pattern in PATTERNS:
-        return LineDashFilter(pattern)
-    return vtkPassThrough()
+    the dash filter for a dashed or dotted one (R11.14 A2.4 P3: flow_ops.makeDeco)."""
+    return flow_ops.makeDeco(flow_ops.decoSpec(
+        'line', pattern=propsutil.getStr(props, 'stream.linePattern', 'solid')))
+
+
+def _pointsOf(data):
+    """``(n, 3)`` coordinates of ``data``'s points (the seed points sent to stream.trace)."""
+    import numpy as np
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    if data is None or not data.GetNumberOfPoints():
+        return np.zeros((0, 3))
+    return vtk_to_numpy(data.GetPoints().GetData()).astype(float).reshape(-1, 3)
 
 
 # FF-0748: the streamline arrows follow the opacity and the colour mode of the
@@ -2334,3 +2384,115 @@ def _streamArrowFollows(control, *, opacity=None, scalars=None):
 # S6A (S6-3): the graphic's persists go through the command layer
 # (results.graphic_edit.*).
 from foamflow.commands.results_graphics import client as _gfx  # noqa: E402
+
+
+# ==== R11.14 A2.5 (FF-1115g): the graphics' interaction copy without stalls ====
+# Appended so no register-cited line above moves (FF-H712).
+#
+# The G4-T2 proxy above ran vtkQuadricDecimation (after a geometry and a triangle
+# filter) on every surface over 500 000 cells, as one VTK worker job.  The VTK
+# Python wrapper keeps the GIL for a whole Update(), so the window stood still for
+# the whole build: 1.4 s for a 0.5 M-quad surface, which it hardly reduced.  The
+# copy then replaced the mapper's input at every drag start and the full surface
+# was uploaded again at every release.
+#
+# Now (plan item 9, V1 Q6): a reduced copy is wanted only when the surface is large
+# enough to rotate slowly (draw_staging.lodWanted: above 10 M triangles drawn with
+# edges, 20 M without).  It is built by quadric clustering in pieces of about 1 M
+# triangles, one VTK worker job each, so the window runs between them.  While the
+# camera moves the actor draws a second mapper over the copy; at release its own
+# mapper comes back unchanged, with its GPU buffers, so nothing is uploaded again.
+# 'lod.disabled' is honoured as before.
+from foamflow.base.render import draw_staging as _ds  # noqa: E402
+from foamflow.base.render.interaction.interaction_lod import _copyMapperState as _copyLodState  # noqa: E402
+
+
+def _lodBuildWanted(data) -> bool:
+    """A copy is built when the surface could need one (the edge limit, the lower)."""
+    return _ds.lodWanted(_ds.triangleCount(data), True)
+
+
+def _scheduleLodProxyBounded(self, generation):
+    if propsutil.getBool(self._displayItem.properties, 'lod.disabled'):
+        self._lodProxyData = None
+        return
+    data = self._fullResMapperData
+    if data is None:
+        return
+    old = self._lodTask
+    if old is not None and not old.done():
+        old.cancel()
+    self._lodTask = None
+    if not _lodBuildWanted(data):
+        self._lodProxyData = None
+        self._lodProxySource = None
+        return
+
+    async def build():
+        jobs, finish = await vtk_run_in_thread(_ds.reducedCopyJobs, data)
+        parts = []
+        for job in jobs:
+            if self._closed or generation != self._pipelineGeneration:
+                return
+            parts.append(await vtk_run_in_thread(job))
+        proxy = finish(parts)
+        if not self._closed and generation == self._pipelineGeneration:
+            self._lodProxyData = proxy
+            self._lodProxySource = data
+
+    self._lodTask = tasks.spawn(build(), owner=self, name='graphic interaction copy')
+
+
+def _onInteractionStartSwapped(self, *_):
+    proxy = self._lodProxyData
+    actor = self._scaffoldActor
+    if proxy is None or actor is None or self._lodInteracting:
+        return
+    if getattr(self, '_lodProxySource', None) is not self._fullResMapperData:
+        return      # made for other data: drawn in full until the new copy is ready
+    if not _ds.lodWanted(_ds.triangleCount(self._fullResMapperData), _ds.edgesShown(actor)):
+        return
+    own = actor.GetMapper()
+    if own is None or own.GetClassName() not in ('vtkOpenGLPolyDataMapper', 'vtkPolyDataMapper'):
+        return      # a LIC or other special mapper keeps its look while moving
+    lod = getattr(self, '_lodMapper', None)
+    if lod is None:
+        lod = vtkPolyDataMapper()
+        lod.SetStatic(True)
+        self._lodMapper = lod
+    if lod.GetInput() is not proxy:
+        lod.SetInputData(proxy)
+    _copyLodState(lod, own)
+    self._lodOwnMapper = own
+    actor.SetMapper(lod)
+    self._lodSwapped = True
+
+
+def _onInteractionEndSwapped(self, *_):
+    if not getattr(self, '_lodSwapped', False):
+        return
+    self._lodSwapped = False
+    actor = self._scaffoldActor
+    own, self._lodOwnMapper = getattr(self, '_lodOwnMapper', None), None
+    if actor is not None and own is not None and actor.GetMapper() is self._lodMapper:
+        actor.SetMapper(own)
+    self._view.refresh()
+
+
+_scheduleLodProxyBounded.__name__ = '_scheduleLodProxy'
+_scheduleLodProxyBounded.__qualname__ = 'DisplayControl._scheduleLodProxy'
+_scheduleLodProxyBounded.__wrapped__ = DisplayControl._scheduleLodProxy
+_onInteractionStartSwapped.__name__ = '_onInteractionStart'
+_onInteractionStartSwapped.__qualname__ = 'DisplayControl._onInteractionStart'
+_onInteractionStartSwapped.__wrapped__ = DisplayControl._onInteractionStart
+_onInteractionEndSwapped.__name__ = '_onInteractionEnd'
+_onInteractionEndSwapped.__qualname__ = 'DisplayControl._onInteractionEnd'
+_onInteractionEndSwapped.__wrapped__ = DisplayControl._onInteractionEnd
+DisplayControl._lodProxySource = None
+DisplayControl._lodMapper = None
+DisplayControl._lodOwnMapper = None
+DisplayControl._lodSwapped = False
+DisplayControl._scheduleLodProxy = _scheduleLodProxyBounded
+DisplayControl._onInteractionStart = _onInteractionStartSwapped
+DisplayControl._onInteractionEnd = _onInteractionEndSwapped
+# ==== end of the R11.14 A2.5 block ==========================================

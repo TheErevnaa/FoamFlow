@@ -21,6 +21,28 @@ vtkThreadLock: asyncio.Lock = None  # it should be initialized in main as soon a
 # until the job exits; callWhenIdle() defers reader-ownership release likewise.
 _draining: set = set()
 _idleCallbacks: list = []
+# FF-1114A: called on the event-loop (GUI) thread after every job, e.g. the drain of VTK's
+# output into the 'vtk' logger (core_utils.diagnostics.drain_vtk_output).
+_jobEndHooks: list = []
+
+
+def addJobEndHook(hook):
+    """Call ``hook()`` on the event-loop thread after each vtk_run_in_thread job ends."""
+    if hook not in _jobEndHooks:
+        _jobEndHooks.append(hook)
+
+
+def removeJobEndHook(hook):
+    if hook in _jobEndHooks:
+        _jobEndHooks.remove(hook)
+
+
+def _runJobEndHooks():
+    for hook in list(_jobEndHooks):
+        try:
+            hook()
+        except Exception:
+            logger.exception('vtk job-end hook failed')
 
 
 # Copied from asyncio.to_thread
@@ -139,6 +161,7 @@ async def vtk_run_in_thread(func, /, *args, **kwargs):
             resumeRendering()
         finally:
             lock.release()
+            _runJobEndHooks()
 
     try:
         result = await asyncio.shield(fut)

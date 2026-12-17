@@ -10,7 +10,7 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox,
                                QHBoxLayout, QHeaderView, QLabel, QPushButton,
@@ -399,6 +399,13 @@ class FindByIdDialog(QDialog):
             return
         header, rows = self._show(dataset, self.kind.currentData(), self.ident.value(),
                                   self.meshIds.isChecked(), self.centre.isChecked())
+        self.showAnswer(header, rows)
+
+    @Slot(str, list)
+    def showAnswer(self, header, rows):
+        """Show a lookup's answer.  Local mode: at once from ``showId``.  Server
+        mode (R11.14 win): ``showId`` shows 'Looking up', then the controller
+        calls this when the data server answers."""
         self.header.setText(header)
         _fillTable(self.table, rows)
 

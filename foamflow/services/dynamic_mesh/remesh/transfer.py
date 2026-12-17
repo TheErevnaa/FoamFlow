@@ -874,46 +874,17 @@ def format_value(values: np.ndarray, type_name: str, uniform=False) -> str:
     return f'nonuniform List<{type_name}> {len(v)}\n(\n' + '\n'.join(row(r) for r in v) + '\n)'
 
 
-_BIN_NCOMP = {'scalar': 1, 'vector': 3, 'symmTensor': 6, 'tensor': 9, 'sphericalTensor': 1}
-_BIN_LIST_RE = re.compile(r'nonuniform\s+List<(\w+)>\s*(\d+)\s*\(')
-
-
 def binary_to_ascii(text: str, path: str = '') -> str:
     """A binary OpenFOAM field (``format binary``) as ascii text. ``text`` is the file decoded as latin-1, so a
-    character is a byte. Every ``nonuniform List<T> N (`` is followed by N * ncomp scalars in the width the header's
-    ``arch`` names (``scalar=64`` double, ``scalar=32`` float, byte order ``LSB``/``MSB``) and a closing ``)``; they
-    become the ascii list, and the header says ``format ascii`` afterwards. Source: OpenFOAM 13 ``Field::writeEntry``
-    / ``UList::writeEntry`` (contiguous binary block after the count and the opening parenthesis)."""
-    import struct
-    am = re.search(r'arch\s+"([^"]*)"', text)
-    arch = am.group(1) if am else 'LSB;label=32;scalar=64'
-    width = 4 if 'scalar=32' in arch else 8
-    fmt_char = 'f' if width == 4 else 'd'
-    order = '>' if arch.startswith('MSB') else '<'
-    out, pos = [], 0
-    while True:
-        m = _BIN_LIST_RE.search(text, pos)
-        if not m:
-            out.append(text[pos:])
-            break
-        tname, cnt = m.group(1), int(m.group(2))
-        nc = _BIN_NCOMP.get(tname)
-        if nc is None:
-            raise FieldFormatError(f'{path}: binary list of unsupported type {tname}')
-        start = m.end()
-        nbytes = cnt * nc * width
-        block = text[start:start + nbytes].encode('latin-1')
-        if len(block) != nbytes or text[start + nbytes:start + nbytes + 1] != ')':
-            raise FieldFormatError(f'{path}: binary list of {cnt} {tname} is truncated or not closed')
-        vals = struct.unpack(f'{order}{cnt * nc}{fmt_char}', block) if cnt else ()
-        rows = []
-        for k in range(cnt):
-            r = vals[k * nc:(k + 1) * nc]
-            s = ' '.join(repr(float(x)) for x in r)
-            rows.append(s if nc == 1 else f'({s})')
-        out.append(text[pos:m.start()] + f'nonuniform List<{tname}> {cnt}\n(\n' + '\n'.join(rows) + '\n)')
-        pos = start + nbytes + 1
-    return re.sub(r'format\s+binary', 'format ascii', ''.join(out), count=1)
+    character is a byte. R11.14 A2.2: the v13 layout is read by foam_binary (no ``arch`` = 32-bit
+    labels, 64-bit LSB scalars; ``arch`` honoured when present; every contiguous list type, including an empty
+    list written ``0`` without parentheses); each list becomes the ascii list (repr: exact) and the header says
+    ``format ascii`` afterwards."""
+    from foamflow.openfoam import foam_binary
+    try:
+        return foam_binary.ascii_text_of_bytes(text.encode('latin-1'), path)
+    except foam_binary.FoamBinaryError as exc:
+        raise FieldFormatError(f'{path}: {exc}') from None
 
 
 def read_field_file(path) -> FieldFile:

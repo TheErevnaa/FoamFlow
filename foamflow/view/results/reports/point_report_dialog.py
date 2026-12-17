@@ -30,7 +30,7 @@ from foamflow.coredb import coredb, coredb_reader
 from foamflow.coredb.boundary_db import BoundaryDB
 from foamflow.coredb.region_db import RegionDB
 from foamflow.coredb.scalar_model_db import UserDefinedScalarsDB
-from foamflow.mesh.vtk_loader import isPointInDataSet, isPointInDataSetAsync
+from foamflow.mesh import volume_locate
 # W2-A: case paths, the parallel environment and the dict come from report_runner
 # W2-A: case paths, the parallel environment and the dict come from report_runner
 from foamflow.services.results.active_pick_service import ActivePickService
@@ -48,20 +48,17 @@ from .point_report_dialog_ui import Ui_PointReportDialog
 
 
 def _getRegionForPoint(coordinate: [float, float, float]) -> Optional[str]:
-    for rname in (coredb.CoreDB().getRegions() if app.internalMeshActorsLoaded() else ()):
-        if isPointInDataSet(coordinate, app.internalMeshActor(rname).dataSet):
-            return rname
-
-    return None
+    """``_getRegionForPointAsync`` for callers with no event loop (scripts, tests).
+    R11.14 A2.4 P4 (FF-1115w): no point test runs on the GUI thread any more."""
+    regions = coredb.CoreDB().getRegions() if app.internalMeshActorsLoaded() else ()
+    return volume_locate.regionForPointNow(coordinate, regions)
 
 
 async def _getRegionForPointAsync(coordinate: [float, float, float]) -> Optional[str]:
-    """_getRegionForPoint with each region's locator built off the GUI thread (FRZ-01)."""
-    for rname in (coredb_reader.CoreDBReader().getRegions() if app.internalMeshActorsLoaded() else ()):
-        if await isPointInDataSetAsync(coordinate, await app.internalMeshActor(rname).dataSetAsync()):
-            return rname
-
-    return None
+    """The region whose mesh holds ``coordinate``: the ``locate.point`` request
+    where the mesh is held (R11.14 A2.4 P4; FRZ-01 kept it off the GUI thread)."""
+    regions = coredb_reader.CoreDBReader().getRegions() if app.internalMeshActorsLoaded() else ()
+    return await volume_locate.regionForPoint(coordinate, regions)
 
 
 class PointReportDialog(QDialog):
@@ -463,3 +460,28 @@ guardComputeSlot(PointReportDialog, '_compute', 'point report')
 from foamflow.view.results.reports import report_regroup as _gw6Regroup  # noqa: E402
 
 _gw6Regroup.install(PointReportDialog)
+
+
+# R11.14 lane E (FF-1114h): the field list of this Results report is the foamPostProcess one (+ sigmaEq and the
+# sigma components of a solidDisplacement region).  Appended so no register-cited line moves.
+from foamflow.view.widgets.post_field_selector import loadPostProcessReportFieldsComboBox as loadFieldsComboBox  # noqa: E402,F811
+
+
+# ==== R11.14 win tail block: "cells still loading" instead of a read in the window ==================
+# Appended so no register-cited line moves.  Server mode: while the data server still reads the cells
+# and no volume is held for the region, ``volume_locate.regionForPoint`` answers None and records why;
+# the "no region" message then says to try again (nothing reads the cells here).
+_noRegionMessageNoLoading = PointReportDialog._noRegionMessage
+
+
+def _noRegionMessageWithLoading(self):
+    from foamflow.mesh import volume_locate as _vl
+    if _vl.takeStillLoading():
+        return self.tr(_vl.STILL_LOADING_TEXT)
+    return _noRegionMessageNoLoading(self)
+
+
+_noRegionMessageWithLoading.__name__ = '_noRegionMessage'
+_noRegionMessageWithLoading.__wrapped__ = _noRegionMessageNoLoading
+PointReportDialog._noRegionMessage = _noRegionMessageWithLoading
+# ==== end of the R11.14 win tail block ==============================================================

@@ -50,6 +50,8 @@ class LocalParallelService:
     """Preflight and command preview for local serial/MPI execution."""
 
     PROBE_TIMEOUT_SECONDS = 30
+    # R11.20 F7: a WSL VM still starting (or under a running solver) can miss one 30 s window; retry longer.
+    PROBE_RETRY_TIMEOUTS = (30, 90)
     PARALLEL_TOOLS = ('mpirun', 'decomposePar', 'reconstructPar')
 
     @staticmethod
@@ -85,6 +87,10 @@ class LocalParallelService:
         return (
             "CPU=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 0); "
             "printf 'FOAMFLOW_CPU=%s\\n' \"$CPU\"; "
+            # R11.19: physical cores (unique core,socket pairs). Open MPI's default slot count
+            # is one per processor CORE, not per hardware thread ("not enough slots" otherwise).
+            "CORES=$(lscpu -p=CORE,SOCKET 2>/dev/null | grep -v '^#' | sort -u | wc -l); "
+            "printf 'FOAMFLOW_CORES=%s\\n' \"$CORES\"; "
             f"for T in {quoted}; do "
             "if command -v \"$T\" >/dev/null 2>&1; then "
             "printf 'FOAMFLOW_TOOL=%s:OK\\n' \"$T\"; "
@@ -97,6 +103,17 @@ class LocalParallelService:
     @classmethod
     async def _run_target_probe(cls, executor, case_path: Path,
                                 tools: Sequence[str]) -> tuple[int, str]:
+        timeouts = cls.PROBE_RETRY_TIMEOUTS or (cls.PROBE_TIMEOUT_SECONDS,)
+        for attempt, timeout in enumerate(timeouts):
+            try:
+                return await cls._run_target_probe_once(executor, case_path, tools, timeout)
+            except TimeoutError:
+                if attempt == len(timeouts) - 1:
+                    raise
+
+    @classmethod
+    async def _run_target_probe_once(cls, executor, case_path: Path,
+                                     tools: Sequence[str], timeout: int) -> tuple[int, str]:
         script = cls._probe_script(tools)
         cmd = executor.build_utility_command('sh', ['-c', script], case_path)
         proc = await asyncio.create_subprocess_exec(
@@ -109,15 +126,27 @@ class LocalParallelService:
         )
         try:
             stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=cls.PROBE_TIMEOUT_SECONDS)
+                proc.communicate(), timeout=timeout)
         except asyncio.TimeoutError as exc:
             proc.kill()
             await proc.wait()
             raise TimeoutError(
-                f'Local execution preflight timed out after {cls.PROBE_TIMEOUT_SECONDS} seconds.'
+                f'Local execution preflight timed out after {timeout} seconds.'
             ) from exc
         output = (stdout + stderr).decode('utf-8', errors='replace')
         return int(proc.returncode or 0), output
+
+    @staticmethod
+    def _parse_probe_cores(output: str) -> int:
+        """R11.19: the physical core count the probe printed (FOAMFLOW_CORES), 0 when unknown."""
+        for raw_line in output.splitlines():
+            line = raw_line.strip()
+            if line.startswith('FOAMFLOW_CORES='):
+                try:
+                    return max(0, int(line.partition('=')[2].strip()))
+                except ValueError:
+                    return 0
+        return 0
 
     @staticmethod
     def _parse_probe(output: str) -> tuple[int, dict[str, bool], str]:
@@ -207,10 +236,12 @@ class LocalParallelService:
 
         available_cpus = cls.host_cpu_count()
         mpi_version = ''
+        physical_cores = 0
         if tools or ranks > 1:
             try:
                 returncode, output = await cls._run_target_probe(executor, root, tools)
                 target_cpus, tool_status, mpi_version = cls._parse_probe(output)
+                physical_cores = cls._parse_probe_cores(output)
                 if target_cpus:
                     available_cpus = target_cpus
                 checks.append(PreflightCheck(
@@ -234,6 +265,9 @@ class LocalParallelService:
              else f'{ranks} MPI processes were requested, but the execution environment reports '
                   f'{available_cpus} logical CPU(s).'),
         ))
+        slot_problem = mpi_slot_problem(ranks, physical_cores, available_cpus, mpi_version)
+        if within_capacity and slot_problem:
+            checks.append(PreflightCheck('mpi_slots', False, slot_problem))
 
         preview = ''
         try:
@@ -249,6 +283,26 @@ class LocalParallelService:
         return LocalParallelPreflightResult(
             valid, ranks, available_cpus, environment, preview, mpi_version, tuple(checks)
         )
+
+
+def mpi_slot_problem(ranks: int, physical_cores: int, logical_cpus: int, mpi_version: str) -> str:
+    """R11.19: why Open MPI would refuse ``mpirun -np <ranks>`` here, or ''.
+
+    FoamFlow launches ``mpirun -np N`` with no hostfile, --oversubscribe or
+    --use-hwthread-cpus, so Open MPI allows one slot per processor CORE and stops
+    "There are not enough slots available in the system to satisfy the N slots"
+    when N is larger, although the logical CPU count (hardware threads) is not
+    exceeded. Checked only for Open MPI (its --version names it) and a known
+    core count."""
+    version = str(mpi_version or '').lower()
+    if ranks <= 1 or physical_cores <= 0 or ranks <= physical_cores:
+        return ''
+    if 'open mpi' not in version and 'openrte' not in version and 'open-mpi' not in version:
+        return ''
+    return (f'{ranks} MPI processes were requested, but Open MPI starts at most {physical_cores} here: '
+            f'one per processor core ({physical_cores} cores, {logical_cpus} logical CPUs), and '
+            f'mpirun would stop "not enough slots available". Set the number of processes to '
+            f'{physical_cores} or fewer (Parallel Environment, or the API parallel.environment.set np).')
 
 
 # --------------------------------------------------------------------------- #

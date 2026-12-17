@@ -126,6 +126,31 @@ def pendingCellZoneInfo(czid):
     return info
 
 
+def zoneTreeOf(cellZoneInfos):
+    """R11.14 win: a reader-shaped tree of the Setup cell zones (one ``cellZones``
+    group, one leaf per zone named by its czid) for ``zone.surface``; None when
+    no zone has its cells.  A zone whose cells are still being read is left out
+    (its surface is then built on the VTK worker as before)."""
+    from vtkmodules.vtkCommonDataModel import vtkCompositeDataSet, vtkMultiBlockDataSet
+    group = vtkMultiBlockDataSet()
+    n = 0
+    for czid, info in (cellZoneInfos or {}).items():
+        if isinstance(info, DeferredVolumeInfo) and not info.isRead():
+            continue
+        dataSet = getattr(info, '_dataSet', None)
+        if dataSet is None or dataSet.GetDataObjectType() == VTK_POLY_DATA:
+            continue
+        group.SetBlock(n, dataSet)
+        group.GetMetaData(n).Set(vtkCompositeDataSet.NAME(), str(czid))
+        n += 1
+    if not n:
+        return None
+    root = vtkMultiBlockDataSet()
+    root.SetBlock(0, group)
+    root.GetMetaData(0).Set(vtkCompositeDataSet.NAME(), 'cellZones')
+    return root
+
+
 def _computeFeatureEdges(polyDatas):
     """VTK worker job: feature edges of each surface, in order."""
     return [featureEdgesOf(p) for p in polyDatas]
@@ -249,6 +274,7 @@ class ActorInfo:
         self._face = None
         self._feature = None
         self._facePending = None
+        self._surfaceRequest = None
         self._isSurface = dataSet.GetDataObjectType() == VTK_POLY_DATA
 
         if self._isSurface:
@@ -283,6 +309,12 @@ class ActorInfo:
     def isSurface(self):
         return self._isSurface
 
+    def setSurfaceRequest(self, request):
+        """R11.14 win: ``await request()`` gives this volume block's surface where
+        the volume is held (the Setup zone tree's ``zone.surface``); None or a
+        failed request: ``surfaceOf`` on the VTK worker as before."""
+        self._surfaceRequest = request
+
     def hasFace(self):
         return self._face is not None
 
@@ -310,7 +342,7 @@ class ActorInfo:
             if dataSet is None:
                 return None
         if self._facePending is None:
-            self._facePending = tasks.spawn(_inVtkWorker(surfaceOf, dataSet), owner=tasks.PROJECT,
+            self._facePending = tasks.spawn(self._surfaceJob(dataSet), owner=tasks.PROJECT,
                                             name='mesh face surface', report=False)
         pending = self._facePending
         try:
@@ -321,6 +353,17 @@ class ActorInfo:
         if self._face is None and self._dataSet is not None:
             self._face = actorFromSurface(surface)
         return self._face
+
+    async def _surfaceJob(self, dataSet):
+        request = self._surfaceRequest
+        if request is not None:
+            try:
+                surface = await request()
+                if surface is not None:
+                    return surface
+            except Exception:   # noqa: BLE001 - released or no server: the worker builds it below
+                logger.debug('mesh face: surface request failed; built on the VTK worker', exc_info=True)
+        return await _inVtkWorker(surfaceOf, dataSet)
 
     def containsPoint(self, point) -> bool:
         return cell_locator_cache.pointInDataSet(point, self.dataSet)
@@ -379,6 +422,7 @@ class DeferredVolumeInfo(ActorInfo):
         self._face = None
         self._feature = None
         self._facePending = None
+        self._surfaceRequest = None
         self._isSurface = False
         self._readNow = readNow
         self._reading = False
@@ -468,6 +512,10 @@ class MeshModel(RenderingModel):
         self._cellZoneInfos = {}
         self._internalMeshInfos = {}
         self._featureTask = None
+        # R11.14 win: the Setup view's zone tree, held for volume_ops (zone.surface)
+        self._zoneTree = None
+        self._zoneRef = None
+        self._zoneGeneration = 0
 
         self._connectSignalsSlots()
 
@@ -526,9 +574,56 @@ class MeshModel(RenderingModel):
         self._actorInfos[id_] = actorInfo
 
     def setVolumeInfos(self, cellZoneInfos, internalMeshInfos):
-        """The lazy ActorInfos of cell zones (by czid) and internal meshes (by region)."""
+        """The lazy ActorInfos of cell zones (by czid) and internal meshes (by region).
+
+        R11.14 win: the cell zones also form this view's zone tree (``zoneTree``),
+        held for volume_ops on first ask, so a zone's surface is the
+        ``zone.surface`` request (the outer-surface rule, FF-1115p)."""
+        self._dropZoneTree()
         self._cellZoneInfos = dict(cellZoneInfos or {})
         self._internalMeshInfos = dict(internalMeshInfos or {})
+        self._zoneTree = zoneTreeOf(self._cellZoneInfos)
+        if self._zoneTree is not None and _serverActive():     # local mode: surfaceOf on the VTK worker, as before
+            for czid, info in self._cellZoneInfos.items():
+                setter = getattr(info, 'setSurfaceRequest', None)
+                if callable(setter) and not info.isSurface():
+                    setter(lambda czid=czid: self.zoneSurfaceAsync(czid))
+
+    def zoneTree(self):
+        """The Setup cell zones as a reader-shaped tree (a ``cellZones`` group,
+        one leaf per zone named by its czid), or None."""
+        return self._zoneTree
+
+    async def zoneRef(self):
+        """The ``VolumeRef`` of the zone tree (held on first ask), or None."""
+        from foamflow import volume_ops
+        if self._zoneTree is None:
+            return None
+        if self._zoneRef is not None and volume_ops.isHeld(self._zoneRef):
+            return self._zoneRef
+        generation, tree = self._zoneGeneration, self._zoneTree
+        ref = await volume_ops.holdAsync('setup', 'zones', tree, None, region='', generation=generation)
+        if generation != self._zoneGeneration or tree is not self._zoneTree:   # replaced meanwhile
+            volume_ops.release(ref)
+            return None
+        self._zoneRef = ref
+        return ref
+
+    async def zoneSurfaceAsync(self, czid):
+        """The shell of cell zone ``czid`` (``zone.surface`` on the zone tree), or None."""
+        from foamflow import volume_ops
+        ref = await self.zoneRef()
+        if ref is None:
+            return None
+        result = await volume_ops.request('zone.surface', {'name': str(czid), 'region': None}, ref)
+        return result.value if result.info.get('found', True) else None
+
+    def _dropZoneTree(self):
+        ref, self._zoneRef, self._zoneTree = self._zoneRef, None, None
+        self._zoneGeneration += 1
+        if ref is not None:
+            from foamflow import volume_ops
+            volume_ops.release(ref)
 
     def cellZoneInfo(self, czid):
         return self._cellZoneInfos.get(czid)
@@ -551,6 +646,7 @@ class MeshModel(RenderingModel):
                 release()
         self._cellZoneInfos = {}
         self._internalMeshInfos = {}
+        self._dropZoneTree()
 
     def actorInfo(self, id_):
         if id_ in self._actorInfos:
@@ -880,3 +976,9 @@ class MeshModel(RenderingModel):
     def clearCheckMeshFailure(self):
         """Let the next measurement request run checkMesh again (Mesh Info reopened)."""
         self._checkMeshFailure = None
+
+
+def _serverActive() -> bool:
+    """R11.14 win: a data server is running (zone surfaces go through ``zone.surface``)."""
+    from foamflow.volume_ops import client
+    return client.serverActive()

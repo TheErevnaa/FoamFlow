@@ -127,7 +127,7 @@ class ParsedParameterFile(FileBasisBackup):
 
         self.content=parser.getData()
         self.header=parser.getHeader()
-        self.lastDecoration=parser._decorationBuffer
+        self.lastDecoration=parser._decorationBuffer; self.parsedBinary=_headerSaysBinary(self.header)  # FF-1114o
 
         return self.content
 
@@ -891,7 +891,7 @@ class FoamFileParser(PlyParser):
         '''list : '(' itemlist ')' '''
         p[0] = self.condenseAllPreFixLists(p[2])
 
-        if len(p[2])==1 and isinstance(p[2][0], (list, Vector, Tensor, SymmTensor)):  # it might not be a numbered list but a tuple
+        if len(p[2])==1 and id(p[2][0]) in getattr(self, '_prelistResults', {}):  # a tuple read as a prelist; D-RAW1 (FoamFlow): only a list p_prelist built, so ((-8 -3 0)) stays one point
             p[0] = [len(p[2][0]), p[2][0]]
 
         if not self.noVectorOrTensor and (
@@ -963,7 +963,7 @@ class FoamFileParser(PlyParser):
             if len(p[4])!=p[1] and self.checkPrelistLength:
                 p[0] = NotAPrelist(p[1],p[4])
             else:
-                p[0] = self.condenseAllPreFixLists(p[4])
+                p[0] = _rememberPrelist(self, self.condenseAllPreFixLists(p[4]))  # D-RAW1: see p_list
 
     def p_itemlist(self,p):
         '''itemlist : itemlist item
@@ -1434,3 +1434,23 @@ class ParsedFileHeader(ParsedParameterFile):
         return len(self.header)
 
 # Should work with Python3 and Python2
+
+def _headerSaysBinary(header):
+    """FoamFlow FF-1114o (R11.14 A2.2): True when a parsed header says `format binary`.
+    Such a file's text was read as latin-1 (one character per byte); FileBasis.writeFile
+    writes it back latin-1, never UTF-8 (UTF-8 turns every raw byte >= 0x80 into two bytes)."""
+    try:
+        return str((header or {}).get("format", "")).strip() == "binary"
+    except AttributeError:
+        return False
+
+
+def _rememberPrelist(parser, value):
+    """D-RAW1 (FoamFlow r1119-b; appended, so no cited line moves): remember a
+    list the prelist rule built, by identity (the dict keeps it alive, so its id
+    is not reused). p_list turns a one-element list back into the tuple
+    (len item) only for such a list -- `(3 (1.5 0 0))` read as the prelist
+    `3 (1.5 0 0)`, Issue #248 -- and keeps a real one-point list `((-8 -3 0))`,
+    which it used to write as `( 3 (-8 -3 0) )`."""
+    parser.__dict__.setdefault('_prelistResults', {})[id(value)] = value
+    return value

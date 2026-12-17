@@ -108,7 +108,8 @@ def target_field_info(case_root, region: str, field: str, resolver=None) -> tupl
     if case_root is not None:
         p = field_file(case_root, region, field)
         try:
-            head = p.read_bytes()[:8192].decode('latin-1')
+            with open(p, 'rb') as f:     # FF-1116r: the header only, not the whole field file
+                head = f.read(8192).decode('latin-1')
             cls, dims = field_class_from_header(head)
         except OSError:
             pass

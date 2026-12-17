@@ -18,6 +18,37 @@ from pathlib import Path
 from foamflow.coredb.libdb import E, nsmap
 
 
+# D-M2MREG (R11.19 r1119-e): where OpenFOAM 13 keeps the mesh of a meshToMesh time. The topoChanger builds that
+# fvMesh with name = mesh().dbDir() (the region), instance = constant and local = "meshes"/<timeName>
+# (meshToMesh_fvMeshTopoChanger.C:248-258), and polyMesh::regionDir (polyMesh.C:54-63) puts the region name
+# after the local path, so a region's mesh is constant/meshes/<timeName>/<region>/polyMesh, not
+# constant/<region>/meshes/<timeName>/polyMesh. The utilities' `-mesh <name> -region <region>` use the same path
+# (include/setMeshPath.H, createSpecifiedPolyMesh.H); multiRegion/CHT/engine2Valve2D/Allmesh lists the mesh
+# times with `ls constant/meshes`. WSL check 2026-12-17: `blockMesh -mesh 0.5 -region fluid` wrote
+# constant/meshes/0.5/fluid/polyMesh and checkMesh with the same options read it ("Mesh OK").
+MESHES_ROOT = Path('constant') / 'meshes'
+
+
+def mesh_time_poly_mesh(time_name: str, region: str = '', root: Path | str | None = None) -> Path:
+    """The polyMesh folder v13 reads for the meshToMesh time ``time_name`` of ``region`` ('' = the single
+    region): ``<root>/<timeName>/[<region>/]polyMesh``, ``root`` defaulting to constant/meshes, relative to the
+    case. The single source of truth for that path (writer, validators, boundary writers, refusals)."""
+    base = Path(root) if root not in (None, '') else MESHES_ROOT
+    base = base / str(time_name)
+    return (base / region if region else base) / 'polyMesh'
+
+
+#: The tooltip of the read-only "Mesh Location" rows (owner 2026-12-17: the typed target root is removed).
+MESH_LOCATION_TIP = ('Where the meshToMesh meshes go. OpenFOAM v13 reads them only from '
+                     'constant/meshes/<time>/[<region>/]polyMesh (meshToMesh_fvMeshTopoChanger.C:248-258), '
+                     'so the folder is fixed and not typed.')
+
+
+def mesh_location_text(region: str = '') -> str:
+    """The read-only "Mesh Location" text: ``constant/meshes/<time>/[<region>/]polyMesh``."""
+    return mesh_time_poly_mesh('<time>', region or '').as_posix()
+
+
 class MeshSequenceSourceKind(Enum):
     IMPORTED  = 'imported'
     GENERATED = 'generated'
@@ -79,7 +110,6 @@ class MeshSequence:
     enabled: bool                      = False
     region: str                        = ''
     sourceKind: MeshSequenceSourceKind = MeshSequenceSourceKind.IMPORTED
-    targetRoot: str                    = ''
     meshTimesTarget: str               = ''
     baseMeshPolicy: MeshSequenceBaseMeshPolicy = MeshSequenceBaseMeshPolicy.NONE
     selectedBaseTime: str              = ''
@@ -122,7 +152,6 @@ class MeshSequence:
             enabled=e.findtext('enabled', default='false', namespaces=nsmap) == 'true',
             region=e.findtext('region', default='', namespaces=nsmap) or '',
             sourceKind=sourceKind,
-            targetRoot=e.findtext('targetRoot', default='', namespaces=nsmap) or '',
             meshTimesTarget=e.findtext('meshTimesTarget', default='', namespaces=nsmap) or '',
             baseMeshPolicy=baseMeshPolicy,
             selectedBaseTime=e.findtext('selectedBaseTime', default='', namespaces=nsmap) or '',
@@ -141,7 +170,6 @@ class MeshSequence:
                  E('enabled', 'true' if self.enabled else 'false'),
                  E('region', self.region),
                  E('sourceKind', self.sourceKind.value),
-                 E('targetRoot', self.targetRoot),
                  E('meshTimesTarget', self.meshTimesTarget),
                  E('baseMeshPolicy', self.baseMeshPolicy.value),
                  E('selectedBaseTime', self.selectedBaseTime),
@@ -159,11 +187,10 @@ class MeshSequence:
     def effective_region(self, fallback: str = '') -> str:
         return self.region or fallback or ''
 
-    def effective_target_root(self, fallback_region: str = '') -> Path:
-        if self.targetRoot.strip():
-            return Path(self.targetRoot)
-        region = self.effective_region(fallback_region)
-        return Path('constant') / region / 'meshes' if region else Path('constant') / 'meshes'
+    def event_poly_mesh(self, time_name: str, fallback_region: str = '') -> Path:
+        """``constant/meshes/<timeName>/[<region>/]polyMesh`` relative to the case (D-M2MREG). No stored root:
+        v13 hard-codes the local "meshes" folder (meshToMesh_fvMeshTopoChanger.C:248-258), owner 2026-12-17."""
+        return mesh_time_poly_mesh(time_name, self.effective_region(fallback_region))
 
     def effective_mesh_times_target(self, fallback_region: str = '') -> Path:
         if self.meshTimesTarget.strip():

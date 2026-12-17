@@ -13,10 +13,10 @@ from foamflow.openfoam.solver_field import getAvailableFields
 from foamflow.base.scaffold.iso_surface import IsoSurface
 from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
 
-from foamflow.core_utils.util import getScalarRange, getVectorRange
-from foamflow.openfoam.openfoam_reader import OpenFOAMReader
+# R11.14 A2.4 P2 (FF-1115r): the range is a volume_ops answer (field.range);
+# no own reader and no merged internal mesh in the dialog.
 from foamflow.core_utils.collateral_fields import calculateCollateralField
-from foamflow_core.openfoam.polymesh import collectInternalMesh
+from foamflow.openfoam.solver_field import getSolverFieldName
 from widgets.async_message_box import AsyncMessageBox
 from widgets.progress_dialog import ProgressDialog
 from widgets.time_slider import TimeSlider
@@ -98,16 +98,16 @@ class IsoSurfaceDialog(QDialog):
                     progressDialog.finish(self.tr('Calculation failed'))
                     return
             progressDialog.setLabelText(self.tr('Computing range...'))
-            async with OpenFOAMReader() as reader:
-                await reader.refresh()
-                reader.setTimeValue(float(time))
-                await reader.update()
-                mBlock = reader.getOutput()
-                mesh = await collectInternalMesh(mBlock)
-                if field.type == FieldType.VECTOR:
-                    rangeMin, rangeMax = getVectorRange(mesh, field, fieldComponent, useNodeValues=True)
-                else:
-                    rangeMin, rangeMax = getScalarRange(mesh, field, useNodeValues=True)
+            # R11.14 A2.4 P2 (FF-1115r): the range is the volume_ops answer
+            # field.range on the point values (the values the contour reads),
+            # not an own reader and merge in the window: the volume at this
+            # time is read through the time cache, held by volume_ops for the
+            # one request, then released.  A vector field gives the range of
+            # its magnitude or of the chosen component; NaN values (a field
+            # absent in some region) are left out of the range.
+            # (A failure is shown in the progress dialog below.)
+            rangeMin, rangeMax = await _fieldPointRange(float(time), field, fieldComponent)
+
             if not (float('-inf') < rangeMin <= rangeMax < float('inf')):
                 raise ValueError(self.tr('no finite values at time {0}').format(time))
         except Exception as e:
@@ -215,3 +215,22 @@ class IsoSurfaceDialog(QDialog):
 
     def _showSpacing(self, value):
         self._ui.isoForm.setRowVisible(self._ui.spacing, value > 1)
+
+
+async def _fieldPointRange(timeValue: float, field: Field, fieldComponent: VectorComponent):
+    """(min, max) of ``field``'s point values at ``timeValue`` (a vector: its
+    magnitude or one component), from volume_ops request field.range."""
+    from foamflow.volume_ops import client, scaffold_ops
+    component = None
+    if field.type == FieldType.VECTOR:
+        component = {VectorComponent.X: 0, VectorComponent.Y: 1,
+                     VectorComponent.Z: 2}.get(fieldComponent, 'magnitude')
+    from foamflow.services.results import result_files
+    caseRoot = result_files.case_root()
+    _block, ref = await scaffold_ops.holdTime(caseRoot, timeValue)
+    try:
+        value = (await client.request('field.range', {'field': getSolverFieldName(field),
+                                                      'component': component, 'points': True}, ref)).value
+    finally:
+        client.release(ref)
+    return float(value['min']), float(value['max'])

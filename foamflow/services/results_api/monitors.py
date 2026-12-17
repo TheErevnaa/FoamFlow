@@ -116,6 +116,7 @@ def _field_spec(mf) -> dict:
 def _record(kind, xpath, cfg) -> MonitorRecord:
     from foamflow.coredb.boundary_db import BoundaryDB
     from foamflow.coredb.cell_zone_db import CellZoneDB
+    from foamflow.coredb import coredb
     base = cfg.monitorBase
     region, fields, patches, refs, options = '', (), (), (), {}
     if kind == 'force':
@@ -142,7 +143,8 @@ def _record(kind, xpath, cfg) -> MonitorRecord:
         options = {'field': _field_spec(cfg.field), 'reportType': cfg.reportType.value,
                    'surface': cfg.surface}
     elif kind == 'volume':
-        region = CellZoneDB.getCellZoneRegion(cfg.volume)
+        known = coredb.CoreDB().exists(CellZoneDB.getXPath(cfg.volume))  # FF-1114f: a gone zone has no region
+        region = CellZoneDB.getCellZoneRegion(cfg.volume) if known else ''
         fields = (cfg.field.openfoamField(),)
         options = {'field': _field_spec(cfg.field), 'reportType': cfg.reportType.value,
                    'volume': cfg.volume}
@@ -245,12 +247,15 @@ def _bcid(value, path, errs, *, case_checks=True) -> Optional[str]:
     s = str(value).strip()
     if s and db.exists(f'/regions/region/boundaryConditions/boundaryCondition[@bcid="{s}"]'):
         return s
-    rname, _, bname = s.rpartition(':')
-    for e in db.getElements('/regions/region/boundaryConditions/boundaryCondition'):
-        name = e.findtext('{*}name')
-        region = e.getparent().getparent().findtext('{*}name')
-        if name == bname and (not rname or rname == region):
-            return e.get('bcid')
+    # FF-1114k: a patch name may hold ':' ('motorBike_frt-fairing:001%1'): split only after a region's name
+    wanted = [(r, s[len(r) + 1:]) for r in db.getRegions() if r and s.startswith(r + ':')] + [(None, s)]
+    elements = db.getElements('/regions/region/boundaryConditions/boundaryCondition')
+    for rname, bname in wanted:
+        for e in elements:
+            name = e.findtext('{*}name')
+            region = e.getparent().getparent().findtext('{*}name')
+            if name == bname and (rname is None or rname == region):
+                return e.get('bcid')
     errs.add(path, 'not_found', f'no boundary {value!r}')
     return None
 
@@ -452,11 +457,12 @@ def build_configuration(kind, spec, *, existing=None, own_id=None, case_checks=T
                 errs.add('volume', 'required', 'select a volume')
             elif case_checks:
                 from foamflow.coredb.cell_zone_db import CellZoneDB
-                if not db.exists(CellZoneDB.getXPath(volume)):
-                    errs.add('volume', 'not_found', f'no cell zone {volume!r}')
+                czid, why = CellZoneDB.resolveCellZone(volume)  # FF-1114f: a czid or a zone name
+                if czid is None:
+                    errs.add('volume', 'not_found', why)
                 else:
-                    cfg.volume = str(volume)
-                    _check_region_field(CellZoneDB.getCellZoneRegion(volume), cfg.field, 'field', errs, 'Volume')
+                    cfg.volume = czid
+                    _check_region_field(CellZoneDB.getCellZoneRegion(czid), cfg.field, 'field', errs, 'Volume')
             else:
                 cfg.volume = str(volume)
     else:
@@ -622,6 +628,11 @@ def read_monitor_series(case_root, record, time_range=None, columns=None, since_
                 frame = frame[(frame.index >= float(lo)) & (frame.index <= float(hi))]
             if since_time is not None:          # incremental read: only rows after the caller's last time
                 frame = frame[frame.index > float(since_time)]
+            # FF-1117u: a name repeated in one v13 header (volFieldValue ``location cell`` per field) is read
+            # by POSITION and named like the History frame (_plot_frames._unique_columns: ``location (2)``);
+            # frame[name] on a repeated name is a frame, and iterating it gave "could not convert 'hB'".
+            from ._plot_frames import _unique_columns
+            frame = _unique_columns(frame)
             cols = [c for c in frame.columns if columns is None or c in columns]
             key = name if d.name == record.functionName else f'{d.name}/{name}'
             times = tuple(float(t) for t in frame.index)
@@ -1002,3 +1013,21 @@ def build_configuration(kind, spec, *, existing=None, own_id=None, case_checks=T
         if found := forceFrameRefusal(fd.dragDirection.toFloatList(), fd.liftDirection.toFloatList(), turned=turned):
             errs.add(f'forceDirection.{found[0]}Direction', 'direction', found[1])
     return cfg, errs
+
+
+# R11.14 lane E (FF-1114h): a monitor (a run-time function object) asked for
+# sigma, sigmaEq or a sigma component is refused with v13's reason: those fields
+# exist only inside solidDisplacement::postSolve at write times
+# (solver_field.POST_SOLVE_ONLY_REASON).  The dialogs never list them.
+# Appended so no register-cited line moves.
+_monitorFieldNoPostSolveReason = _monitor_field
+
+
+def _monitor_field(spec, path, errs, *, case_checks=True, expressions=False):  # noqa: F811
+    name = spec.get('field') if isinstance(spec, dict) else spec
+    if case_checks and name:
+        from foamflow.openfoam.solver_field import POST_SOLVE_ONLY_REASON, isPostSolveOnly
+        if isPostSolveOnly(name):
+            errs.add(path, 'field_unavailable', f'field {str(name)!r} cannot be monitored: {POST_SOLVE_ONLY_REASON}')
+            return None
+    return _monitorFieldNoPostSolveReason(spec, path, errs, case_checks=case_checks, expressions=expressions)

@@ -42,7 +42,7 @@ from typing import Optional
 _NUM = r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[+-]?(?:nan|inf(?:inity)?)'
 _REGION = r'(?:(?P<region>[A-Za-z_][\w.\-]*)\s+)?'
 
-RE_TIME = re.compile(r'^\s*Time\s*=\s*(?P<time>' + _NUM + r')\s*s?\s*$', re.IGNORECASE)
+RE_TIME = re.compile(r'^\s*Time\s*=\s*(?P<time>' + _NUM + r')\s*(?P<unit>[A-Za-z]\w*)?\s*$', re.IGNORECASE)  # D-CAD
 RE_SOLVE = re.compile(
     r'^\s*' + _REGION + r'(?P<solver>[A-Za-z_]\w*):\s+Solving for\s+(?P<field>[^,\s]+),\s*'
     r'Initial residual\s*=\s*(?P<initial>' + _NUM + r'),\s*'

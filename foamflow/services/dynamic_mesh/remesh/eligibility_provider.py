@@ -29,7 +29,8 @@ from foamflow.services.dynamic_mesh.remesh.gui_adapter import EligibilityView
 from foamflow.services.dynamic_mesh.remesh.layer_source import records_signature, resolve_layers
 from foamflow.services.dynamic_mesh.remesh.zones import build_zones
 
-BINARY_MESSAGE = 'binary mesh: convert with foamFormatConvert -ascii'
+# FF-1114x: v13 foamFormatConvert has no -ascii option; it writes in the controlDict writeFormat
+BINARY_MESSAGE = 'binary mesh: set writeFormat ascii in system/controlDict, then run foamFormatConvert'
 
 _TOPOLOGY_FILES = ('points', 'faces', 'owner', 'neighbour', 'boundary')
 
@@ -101,7 +102,7 @@ class RealEligibilityProvider:
             mesh = polymesh_io.read_polymesh(case_dir, region)
         except polymesh_io.BinaryMeshError:
             return _failure_view('mesh.format.ascii', BINARY_MESSAGE,
-                                 ['ASCII polyMesh (run foamFormatConvert -ascii)'])
+                                 ['ASCII polyMesh (writeFormat ascii in system/controlDict, then foamFormatConvert)'])
         except polymesh_io.PolyMeshFormatError as ex:
             return _failure_view('mesh.readable', f'the polyMesh could not be read: {ex}', [])
 

@@ -263,3 +263,99 @@ def _constructConstraintPatch_PF44(self, bcid, type_):
 
 
 Phi._constructConstraintPatch = _constructConstraintPatch_PF44
+
+
+# ---- D-PHICASE (r1119-b): on a case-insensitive case folder 0/Phi lives only while potentialFoam runs -------------
+# Appended, so no cited line moves. On such a folder `Phi` and `phi` are ONE directory entry. Every v13 solver module
+# opens its flux `phi` READ_IF_PRESENT (e.g. compressibleVoF), so a velocity-potential template left in the start-time
+# directory is read as the flux and the run stops: "Unknown patchField type zeroGradient ... for field phi"
+# (diag_r1118 test_44_ballValve, after a Generate that skipped initialisation). customPhiAllowed only covered the
+# potentialFoam -> phi direction. The template is therefore written right before potentialFoam reads it
+# (createFields.H, READ_IF_PRESENT) and never left behind; on a case-sensitive folder nothing changes.
+import re as _re
+
+_POTENTIAL_TEMPLATE_HEADER = _re.compile(rb'\bclass\s+volScalarField\s*;')
+
+
+def isPotentialTemplate(path) -> bool:
+    """True for a `Phi`/`phi` entry whose FoamFile header is a volScalarField: the
+    velocity potential. A flux (surfaceScalarField phi) is never matched."""
+    path = Path(path)
+    if path.name.lower() != 'phi' or not path.is_file():
+        return False
+    try:
+        with open(path, 'rb') as fh:
+            head = fh.read(4096)
+    except OSError:
+        return False
+    return bool(_POTENTIAL_TEMPLATE_HEADER.search(head))
+
+
+def potentialTemplatePaths(caseRoot, startTime) -> list:
+    """The velocity-potential files in the start-time directory of the case and of
+    each processor folder."""
+    from foamflow.openfoam.hybrid_init_guard import _resolveTimeName
+    root = Path(caseRoot)
+    found = []
+    for parent in [root, *sorted(root.glob('processor[0-9]*'))]:
+        d = parent / _resolveTimeName(parent, str(startTime))
+        if not d.is_dir():
+            continue
+        try:
+            entries = list(d.iterdir())
+        except OSError:
+            continue
+        found.extend(e for e in entries if isPotentialTemplate(e))
+    return found
+
+
+def removePotentialTemplates(caseRoot, startTime) -> list:
+    """Remove the velocity-potential templates from the start-time directories.
+    Returns the paths that could NOT be removed."""
+    failed = []
+    for path in potentialTemplatePaths(caseRoot, startTime):
+        try:
+            path.unlink()
+            logger.info('Removed %s: on a case-insensitive case folder the solver would read it as phi.', path)
+        except OSError:
+            failed.append(str(path))
+    return failed
+
+
+# ---- F4 (r1119-g): Phi never merges into a flux phi on a case-insensitive folder ----------------------------------
+# Appended, so no cited line moves. BoundaryCondition no longer merges a field into an entry that holds another field
+# differing only in case (boundary_condition._existingEntryIsThisField). For Phi that entry is the flux `phi`:
+#   - a VOLUMETRIC phi (dimensions [0 3 -1 ...], what potentialFoam writes, potentialFoam.C:137) is stale here: the
+#     template is only written for modules that want a MASS flux (customPhiAllowed), and for those the generator
+#     drops potentialFoam's volumetric phi after initialisation (case_generator _runPotentialFlow). It is removed the
+#     same way and the template is written fresh (diag_r1119h test_44_ballValve);
+#   - any other phi (a mass flux, e.g. mapped or restart data) is kept intact and the template is not written;
+#     potentialFoam then infers the potential's boundaries from the pressure field (createFields.H, READ_IF_PRESENT).
+_VOLUMETRIC_FLUX_DIMS = _re.compile(rb'dimensions\s*\[\s*0\s+3\s+-1(\s+0)*\s*\]')
+
+
+def _isVolumetricFlux(path) -> bool:
+    try:
+        with open(path, 'rb') as fh:
+            head = fh.read(4096)
+    except OSError:
+        return False
+    return bool(_VOLUMETRIC_FLUX_DIMS.search(head))
+
+
+def _resolveCaseAliasConflict_F4(self, path):
+    if _isVolumetricFlux(path) and not volumetricPhiSurvivesInitialisation():
+        try:
+            Path(path).unlink()
+        except OSError:
+            logger.warning('Could not remove the stale volumetric phi %s; it is kept and 0/Phi is not written.',
+                           path, exc_info=True)
+            return 'preserve'
+        logger.info('Removed the stale volumetric phi %s: the solver module expects a mass flux; 0/Phi is '
+                    'written in its place.', path)
+        return 'replace'
+    logger.info('%s is a flux phi; it is kept and 0/Phi is not written (case-insensitive folder).', path)
+    return 'preserve'
+
+
+Phi._resolveCaseAliasConflict = _resolveCaseAliasConflict_F4

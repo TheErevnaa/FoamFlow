@@ -64,6 +64,11 @@ def graphicFields(includeCoordinate: bool = True, includeExpressions: bool = Tru
         from foamflow.openfoam import solver_field
         available = solver_field.getAvailableFields
     fields = withStaticPressure(available(includeCoordinate))
+    try:  # FF-1117p: Results also read what is on disk (a Qdot file of an earlier run)
+        from foamflow.openfoam.solver_field import writtenOnlyFields
+        fields += [f for f in writtenOnlyFields() if f not in fields]
+    except Exception:  # noqa: BLE001 - no case: nothing extra
+        import logging; logging.getLogger(__name__).debug('writtenOnlyFields unreadable', exc_info=True)
     if includeExpressions:
         fields += expressionFields()
     return fields

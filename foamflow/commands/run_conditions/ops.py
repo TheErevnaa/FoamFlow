@@ -222,3 +222,27 @@ def operations() -> list:  # noqa: F811 - see above
 
 
 operations.__wrapped__ = _operations_without_warnings
+
+
+# ---- FF-1117m (R11.15 D-WINT): a write interval the write control does not use is not dropped silently ---------------
+# The page shows Write Interval only for timeStep / clockTime / cpuTime (run_conditions_page.py:258); for runTime and
+# Automatic the interval written to controlDict is Report Interval Seconds (transient) or Report Interval Steps (steady)
+# (control_dict.py:151, 161), which v13 reads as writeInterval (TimeIO.C:57). A write_interval given with any
+# other control was stored as '' with warnings [] (test_31: write_interval 90 with runTime, controlDict kept 5).
+_set_before_1117m = set_
+
+
+def set_(settings: dict = None, labels: dict = None) -> dict:  # noqa: F811 - see above
+    out = _set_before_1117m(settings, labels)
+    given = str((settings or {}).get('write_interval', '') or '').strip()
+    control = out['settings'].get('write_control')
+    if given and control not in rules.INTERVAL_CONTROLS:
+        where = 'report_interval_seconds' if out['transient'] else 'report_interval_steps'
+        out['warnings'] = list(out.get('warnings') or []) + [{
+            'field': 'settings.write_interval', 'code': 'ignored',
+            'message': f'Write Interval is used only with write control timeStep, clockTime or cpuTime: not written. '
+                       f'With write control {control} the write interval is {where}.'}]
+    return out
+
+
+set_.__wrapped__ = _set_before_1117m

@@ -683,3 +683,48 @@ def save(properties: dict, injections: list = None) -> dict:  # noqa: F811 - see
 
 
 save.__wrapped__ = _save_without_size_distribution_check
+
+
+# ---- R11.19 D-POS (2026-12-17): a point injection's positions file must be readable at save ----------
+# The save imports the points of positionsCsvFile into the injection (DPM_model.importPointInjectionPositions),
+# so the project carries them to any PC. A file that cannot be read at save (missing, or no (x y z) entries)
+# is refused here with the path, before anything is written: the project would otherwise hold only a path
+# and Generate would have no points (ManualInjection.C:43-53 reads the positions file MUST_READ).
+# Appended so no cited line moves.
+_save_without_positions_file_check = save
+
+
+def unreadable_positions_files(properties, injections) -> list:
+    """FieldError for each injection (per cloud and global) whose positionsCsvFile cannot be read."""
+    from foamflow.base.model.DPM_model import readPositionsFile
+    errors = []
+    lists = [(f'properties.clouds[{ci}].injections', c.get('injections'))
+             for ci, c in enumerate((properties or {}).get('clouds') or []) if isinstance(c, dict)]
+    lists.append(('injections', injections))
+    for base, items in lists:
+        if not isinstance(items, list):
+            continue
+        for i, inj in enumerate(items):
+            injector = inj.get('injector') if isinstance(inj, dict) else None
+            point = injector.get('pointInjection') if isinstance(injector, dict) else None
+            path = point.get('positionsCsvFile') if isinstance(point, dict) else None
+            path = path.strip() if isinstance(path, str) else ''    # a wrong type is the schema's refusal
+            if not path or readPositionsFile(path):
+                continue
+            errors.append(FieldError(
+                f'{base}[{i}].injector.pointInjection.positionsCsvFile', 'not_found',
+                f"injection {inj.get('name', i)!s}: the positions file '{path}' cannot be read (missing, or no "
+                "(x y z) entries); its points are imported into the project at save. Give a file that exists "
+                "(absolute, or relative to the project folder; an OpenFOAM vectorField or x,y,z CSV), or list the "
+                "points in pointInjection.positions and leave positionsCsvFile empty.", reason='file_not_found'))
+    return errors
+
+
+def save(properties: dict, injections: list = None) -> dict:  # noqa: F811 - see above
+    errors = unreadable_positions_files(properties, injections)
+    if errors:
+        raise ValidationFailed(' '.join(e['message'] for e in errors), errors=errors)
+    return _save_without_positions_file_check(properties, injections)
+
+
+save.__wrapped__ = _save_without_positions_file_check

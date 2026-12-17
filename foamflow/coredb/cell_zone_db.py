@@ -61,6 +61,29 @@ class CellZoneDB:
         return f'{r}{cls.getCellZoneName(czid)}' if czid else ''
 
     @classmethod
+    def resolveCellZone(cls, value) -> tuple[str | None, str]:
+        """FF-1114f: ``(czid, '')`` for a czid, a zone name or a ``region:name`` text (names match
+        case-insensitively); ``(None, why)`` otherwise, where ``why`` lists the offered zones.
+
+        A bare name that several regions hold (``All`` of a multi-region case) is refused with the
+        ``region:name`` texts that tell them apart."""
+        text = '' if value is None else str(value).strip()
+        db = coredb.CoreDB()
+        zones = [(str(czid), rname, czname or '') for rname in db.getRegions()
+                 for czid, czname in db.getCellZones(rname)]
+        offered = [f'{czid} ({r + ":" if r else ""}{n})' for czid, r, n in zones]
+        if any(czid == text for czid, _r, _n in zones):
+            return text, ''
+        low = text.lower()
+        named = [czid for czid, r, n in zones if n.lower() == low or (r and f'{r}:{n}'.lower() == low)]
+        if len(named) == 1:
+            return named[0], ''
+        if len(named) > 1:
+            return None, (f'cell zone {text!r} is in several regions; name it as region:name or give its czid '
+                          f'(offered: {", ".join(offered)})')
+        return None, f'no cell zone {text!r}; give a czid or a zone name (offered: {", ".join(offered) or "none"})'
+
+    @classmethod
     def getCellZoneType(cls, czid):
         return ZoneType(coredb.CoreDB().getValue(cls.getXPath(czid) + '/zoneType'))
 

@@ -170,7 +170,7 @@ class ThermophysicalTransport(DictionaryFile):
                 laminar_block['Prt'] = TurbulenceModelsDB.getEnergyPrandtlNumber()  # FA-RL6-7: no Sct (unityLewisEddyDiffusivity.C:87-93)
         else:
             if sim_type == "laminar":
-                laminar_block['model'] = 'Fourier'
+                laminar_block['model'] = 'Fourier' if __import__('foamflow.openfoam.validation.species_transport_rules', fromlist=['x']).laminar_writes_fourier(self._rname, self._db) else 'unityLewisFourier'  # FF-1119d: Fourier only when chosen; else the v13 default (laminarThermophysicalTransportModel.C:105-116), whose file the adapters do not write
             else:
                 laminar_block['model'] = 'eddyDiffusivity'
                 laminar_block['Prt'] = TurbulenceModelsDB.getEnergyPrandtlNumber()  # FA-A09-1 (eddyDiffusivity.C:65)

@@ -18,7 +18,7 @@ from foamflow.view.setup.themed_style import themedStyle
 from foamflow.view.theming import status_colors
 from foamflow.base.dynamic_mesh.distributor import DistributorType
 from foamflow.base.dynamic_mesh.mesh_sequence import (
-    MeshSequenceEvent, MeshSequenceLabelFormat, MeshSequenceSourceKind,
+    MeshSequenceEvent, MeshSequenceLabelFormat, MeshSequenceSourceKind, MESH_LOCATION_TIP, mesh_location_text,
 )
 from foamflow.base.dynamic_mesh.refiner import RefinerTopoChanger
 from foamflow.base.dynamic_mesh.topo_changer import TopoChangerType
@@ -216,8 +216,11 @@ class TopologyToolsPanel(QGroupBox):
         self._meshSequenceLabelFormat.setObjectName('meshSequenceLabelFormat')
         self._meshSequenceLabelFormat.addItem("Time", MeshSequenceLabelFormat.TIME)
         self._meshSequenceLabelFormat.addItem("Crank Angle", MeshSequenceLabelFormat.CRANK_ANGLE)
-        self._meshSequenceTargetRoot = QLineEdit(self)
-        self._meshSequenceTargetRoot.setObjectName('meshSequenceTargetRoot')
+        # owner 2026-12-17: no typed root; v13 reads constant/meshes/<time>[/<region>]/polyMesh only
+        self._meshSequenceLocation = QLabel(mesh_location_text(''), self)
+        self._meshSequenceLocation.setObjectName('meshSequenceLocation')
+        self._meshSequenceLocation.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._meshSequenceLocation.setToolTip(MESH_LOCATION_TIP)
         self._meshTimesTarget = QLineEdit(self)
         self._meshTimesTarget.setObjectName('meshTimesTarget')
         self._meshSequenceTimes = QPlainTextEdit(self)
@@ -238,7 +241,7 @@ class TopologyToolsPanel(QGroupBox):
 
         form.addRow("Mesh Sequence", self._meshSequenceEnabled)
         form.addRow("Sequence Options", sequenceOptions)
-        form.addRow("Sequence Target Root", self._meshSequenceTargetRoot)
+        form.addRow("Mesh Location", self._meshSequenceLocation)
         form.addRow("meshTimes Target", self._meshTimesTarget)
         form.addRow("Sequence Times", self._meshSequenceTimes)
 
@@ -363,7 +366,8 @@ class TopologyToolsPanel(QGroupBox):
         self._meshSequenceEnabled.setChecked(sequence.enabled)
         _set_combo_data(self._meshSequenceSource, sequence.sourceKind)
         _set_combo_data(self._meshSequenceLabelFormat, sequence.labelFormat)
-        self._meshSequenceTargetRoot.setText(sequence.targetRoot)
+        self._meshSequenceLocation.setText(
+            mesh_location_text(sequence.effective_region(getattr(dynamicMesh, 'region', '') or '')))
         self._meshTimesTarget.setText(sequence.meshTimesTarget)
         self._meshSequenceTimes.setPlainText(
             "\n".join(event.effectiveTimeName for event in sequence.events))
@@ -490,7 +494,6 @@ class TopologyToolsPanel(QGroupBox):
         sequence.enabled = self._meshSequenceEnabled.isChecked()
         sequence.sourceKind = self._meshSequenceSource.currentData() or MeshSequenceSourceKind.IMPORTED
         sequence.labelFormat = self._meshSequenceLabelFormat.currentData() or MeshSequenceLabelFormat.TIME
-        sequence.targetRoot = self._meshSequenceTargetRoot.text().strip()
         sequence.meshTimesTarget = self._meshTimesTarget.text().strip()
         sequence.repeat = topo.repeat
         sequence.timeDelta = topo.timeDelta
@@ -572,7 +575,7 @@ class TopologyToolsPanel(QGroupBox):
 
         sequenceEnabled = self._meshSequenceEnabled.isChecked()
         for widget in (
-            self._sequenceOptions, self._meshSequenceTargetRoot,
+            self._sequenceOptions, self._meshSequenceLocation,
             self._meshTimesTarget, self._meshSequenceTimes,
         ):
             widget.setEnabled(sequenceEnabled)
@@ -760,7 +763,7 @@ _VALUE_WIDGETS = {
     'refiner_velocity_fields': '_refinerVelocityFields', 'refiner_regions': '_refinerRegions',
     'refiner_correct_fluxes': '_refinerCorrectFluxes', 'mesh_sequence_enabled': '_meshSequenceEnabled',
     'mesh_sequence_source': '_meshSequenceSource', 'mesh_sequence_label_format': '_meshSequenceLabelFormat',
-    'mesh_sequence_target_root': '_meshSequenceTargetRoot', 'mesh_times_target': '_meshTimesTarget',
+    'mesh_times_target': '_meshTimesTarget',
     'mesh_sequence_times': '_meshSequenceTimes', 'zones': '_zonesText', 'zones_target': '_zonesTarget',
     'distributor_enabled': '_distributorEnabled', 'distributor_type': '_distributorType',
     'redistribution_interval': '_redistributionInterval', 'max_imbalance': '_maxImbalance',
@@ -877,7 +880,7 @@ def _groupTopologyRows(self):
             self._refinerMaxCells, self._refinerMaxRefinement, self._refinerDumpLevel,
             self._refinerVelocityFields, self._refinerRegions, self._refinerCorrectFluxes)),
         ('Mesh sequence', 'meshSequenceGroup', (
-            self._meshSequenceEnabled, self._sequenceOptions, self._meshSequenceTargetRoot,
+            self._meshSequenceEnabled, self._sequenceOptions, self._meshSequenceLocation,
             self._meshTimesTarget, self._meshSequenceTimes)),
         ('Generated zones', 'generatedZonesGroup', (self._zonesText, self._zonesTarget)),
         ('Load balancing', 'loadBalancingGroup', (

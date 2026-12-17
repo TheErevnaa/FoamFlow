@@ -978,3 +978,76 @@ def runtimeNotStartedText(program: str, args=()) -> str:  # noqa: F811
     except Exception:   # noqa: BLE001 - the advice never hides the refusal
         repair = ''
     return text.replace('; check Preferences > OpenFOAM', '. ') + repair if repair else text
+
+
+# ---------------------------------------------------------------------------
+# D-ORPH (R11.19 r1119-a; module tail, cited lines unmoved).  Generate & Run answered RUN_COMPLETED (exit 0, no time
+# step) seconds after the launch while the mpirun it started ran on to End (aeratedStirredTankMRF, sloshingTank3D).
+# The sidecars of the case's previous run were still there: the wrapper writes .foamflow_solver.pid / .exit_code and
+# nothing removes them when a run ends normally; reap_orphan_solver removed them only after its `wsl.exe kill` came
+# back, and on a loaded WSL that call timed out (test PC log: "Orphan-solver reap failed ... timed out after 5
+# seconds").  makeSolverProcessAsync then read the OLD inner PID before the new wrapper had started, and the first
+# liveness check found the PID file rewritten (or the old exit file) and ended the run; the outcome read the old
+# exit code 0.  Now the sidecars are always removed before a launch, and a PID file older than the launch is never
+# taken for the new solver's.
+_reapOrphanSolverOwn = reap_orphan_solver
+
+
+def reap_orphan_solver(case_path: Path):  # noqa: F811
+    try:
+        _reapOrphanSolverOwn(case_path)
+    finally:
+        cleanup_solver_pid_files(case_path)
+        for name in (SOLVER_PID_FILE, SOLVER_EXIT_FILE):
+            if (Path(case_path) / name).exists():
+                logger.warning('D-ORPH: the stale solver sidecar %s could not be removed before the launch',
+                               Path(case_path) / name)
+
+
+reap_orphan_solver.__wrapped__ = _reapOrphanSolverOwn
+reap_orphan_solver.__doc__ = (_reapOrphanSolverOwn.__doc__ or '') + (
+    '\n    D-ORPH: the sidecar files are removed whatever the kill did (a timed-out wsl.exe included).\n')
+
+#: slack for the PID file's modification time against the launcher's start time (drvfs times, clock rounding)
+SIDECAR_CLOCK_SLACK = 2.0
+#: the launcher's state is consulted only after this wait (the former fixed 5 s sidecar wait)
+SIDECAR_MIN_WAIT = 5.0
+_readInnerSolverPidOwn = read_inner_solver_pid
+
+
+def read_inner_solver_pid(case_path: Path, timeout: float = 5.0, not_before: float = None,  # noqa: F811
+                          alive=None):
+    """The inner solver PID from ``<case>/.foamflow_solver.pid`` (see the first definition), or None.
+
+    D-ORPH: with ``not_before`` (the launcher's start time, epoch seconds) a PID file written before the launch is
+    a previous run's and is not taken. With ``alive`` (a callable) the wait ends early, after SIDECAR_MIN_WAIT
+    seconds (the former fixed wait), once the launcher process has ended and no fresh PID file appeared."""
+    if not_before is None and alive is None:
+        return _readInnerSolverPidOwn(case_path, timeout)
+    import time as _time
+    pid_path = Path(case_path) / SOLVER_PID_FILE
+    begun = _time.time()
+    deadline = begun + timeout
+    while True:
+        try:
+            if pid_path.is_file() and (not_before is None
+                                       or pid_path.stat().st_mtime >= not_before - SIDECAR_CLOCK_SLACK):
+                text = pid_path.read_text(encoding='utf-8', errors='ignore').strip()
+                if text:
+                    return int(text)
+        except (ValueError, OSError):
+            pass
+        if _time.time() >= deadline:
+            return None
+        if alive is not None and _time.time() - begun >= SIDECAR_MIN_WAIT:
+            try:
+                if not alive():
+                    alive = None
+                    deadline = min(deadline, _time.time() + 0.5)   # one last look for a file written at the end
+            except Exception:   # noqa: BLE001 - an unknown answer keeps waiting
+                pass
+        _time.sleep(0.1)
+
+
+read_inner_solver_pid.__wrapped__ = _readInnerSolverPidOwn
+

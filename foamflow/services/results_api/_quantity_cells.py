@@ -32,7 +32,6 @@ writes no file.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import math
 import uuid as _uuid
@@ -386,9 +385,28 @@ PREVIEW = 'Computed in FoamFlow from the saved cell selection (whole cells); no 
 
 
 async def defaultRead(caseRoot, timeValue, region=None):
-    """The reader output at ``timeValue`` (the shared time cache)."""
-    from foamflow.base.render.time_cache import readTime
-    return await readTime(Path(caseRoot), timeValue, region or None)
+    """The volume at ``timeValue``: a ``VolumeRef`` held by ``volume_ops`` (the
+    shared time cache reads it; FF-1115z, R11.14 A2.4 P5).  An injected ``read``
+    may return a reader block instead: it is held for the one measurement."""
+    from foamflow.volume_ops._case_volume import volumeAt
+    return await volumeAt(Path(caseRoot), timeValue, region or None)
+
+
+async def measureOn(volume, defn, *, field: Optional[FieldChoice] = None, op: str = 'volumeAverage', caseRoot=None,
+                    time: Optional[float] = None, previousSignature: Optional[str] = None,
+                    fieldResolver=None) -> Measurement:
+    """``measure`` run where ``volume`` (a ``VolumeRef`` or a reader block) is
+    held: the ``selection.quantity`` request."""
+    from foamflow.volume_ops import request
+    from foamflow.volume_ops._case_volume import volumeOf
+    from foamflow.volume_ops.number_ops import selectionParams
+    params = selectionParams(defn, resolver=fieldResolver, caseRoot=caseRoot, previousSignature=previousSignature,
+                             time=time, op=op,
+                             field=None if field is None else [field.array, field.component, field.text,
+                                                               field.unitName])
+    async with volumeOf(volume, str(caseRoot or ''), '' if time is None else str(time)) as ref:
+        res = await request('selection.quantity', params, ref)
+    return Measurement(**res.value['measurement'])
 
 
 def _writtenTimes(caseRoot) -> list:
@@ -441,7 +459,6 @@ async def computeSelection(options: dict, *, overTime: bool = False, times=None,
         columns.unit, columns.factor = fieldDisplay(fieldChoice.unitName or fieldChoice.array, defn.region)
         integralUnit, _f = fieldDisplay(fieldChoice.unitName or fieldChoice.array, defn.region, integral=True)
         columns.integralUnit = integralUnit or (f'{columns.unit}·{VOLUME_UNIT}' if columns.unit else VOLUME_UNIT)
-    loop = asyncio.get_running_loop()
     measurements, previous = [], None
     for t in names:
         tv = _float(t)
@@ -452,9 +469,8 @@ async def computeSelection(options: dict, *, overTime: bool = False, times=None,
             measurements.append(Measurement(time=tv, status='unavailable', reason=f'time {t} could not be read: {e}',
                                             fieldStatus='unavailable' if fieldChoice is not None else ''))
             continue
-        m = await loop.run_in_executor(None, lambda b=block, tt=tv, prev=previous: measure(
-            defn, b, field=fieldChoice, op=op, caseRoot=root, time=tt, previousSignature=prev,
-            fieldResolver=fieldResolver))
+        m = await measureOn(block, defn, field=fieldChoice, op=op, caseRoot=root, time=tv,
+                            previousSignature=previous, fieldResolver=fieldResolver)
         if m.signature:
             previous = m.signature
         measurements.append(m)

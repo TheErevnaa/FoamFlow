@@ -1,319 +1,211 @@
-"""Live plane cut engine for the interactive section tool (Phase 1, package s2).
+"""The section tool's door to the section cut (R11.14 A2.4 P4).
 
-``PlaneScaffold.getDataSet`` rebuilds a full-mesh ``vtkAppendFilter`` and a new
-``vtkPlane``/``vtkCutter`` on every call.  ``LiveSectionCut`` builds that
-pipeline once and, per call, only moves the plane and updates.
+The cut engine (``LiveSectionCut``, ``prepared_cut``, ``merge_mesh``,
+``snapshot_mesh``) moved to ``foamflow.volume_ops._section``: it runs where the
+volume is held, behind the ``section.*`` requests of
+``foamflow.volume_ops.locate_ops``.  It is re-exported here for its old
+importers.
 
-Thread safety: instances are used from FoamFlow's single VTK worker thread
-(``foamflow_core/vtk_threads.py``) or the GUI thread, never both at once, so
-there are no locks.  GH S11 (FRZ-13): on a large mesh the section tool builds
-the cut with ``prepared_cut`` in the worker (merge + reduced image, on a
-``snapshot_mesh`` taken on the GUI thread), then previews on the reduced image
-(``preview_reduced``, GUI thread) and runs the exact cut (``cut``) in the
-worker only: the exact and the reduced cutters are separate objects.
+The window holds:
 
-Cutter choice (measured, see the s2 report): ``vtkCutter`` is used.  On a 100k
-cell hex grid ``vtkPlaneCutter`` returned a different data layout (and, on
-repeated moves, its cost was not lower), so the simpler ``vtkCutter`` with a
-persistent ``vtkPlane`` is the drop-in that matches today's output.  Set
-``LiveSectionCut.CUTTER = 'plane_cutter'`` to use ``vtkPlaneCutter`` instead
-(its output is converted to ``vtkPolyData``).
+- ``SectionHandle``: one prepared cut of one graphic's volume, named by a
+  handle; every cut is a ``section.cut`` request on the graphic's
+  ``VolumeRef``.  In local mode (until A2.3's data server runs the requests)
+  the sync methods (``cut``, ``preview``, ``preview_reduced``) run the request
+  here and now, as the engine ran before; the async ones run it on the VTK
+  worker.  In server mode only the async ones exist (a sync call raises).
+- ``LatestCut``: "latest wins" for one graphic.  At most one cut is in flight;
+  a newer plane replaces the one waiting, so a cut that has not started is
+  never run.  The frame always shows the newest finished cut.  A2.3's server
+  answers frames in order and cannot read its pipe while a filter runs, so the
+  coalescing happens before a frame is sent; it works the same in local mode.
 """
 from __future__ import annotations
 
-import time
+import logging
+from typing import Callable, Optional
 
-from vtkmodules.vtkCommonDataModel import (
-    vtkCompositeDataSet, vtkDataSet, vtkImageData, vtkPlane,
-    vtkPolyData, vtkUnstructuredGrid,
-)
-from vtkmodules.vtkFiltersCore import vtkAppendFilter, vtkCutter, vtkPlaneCutter
-from vtkmodules.vtkFiltersCore import vtkAppendPolyData
-from vtkmodules.vtkFiltersCore import vtkClipPolyData
-from vtkmodules.vtkFiltersCore import vtkResampleToImage
+from foamflow.volume_ops._section import (  # noqa: F401  (re-exported)
+    LiveSectionCut, _REDUCED_LONGEST_SIDE, _leaves, _to_polydata, cell_count, merge_mesh,
+    prepared_cut, snapshot_mesh)
 
-_REDUCED_LONGEST_SIDE = 64      # cells on the longest bounding-box side
+logger = logging.getLogger(__name__)
 
 
-def _leaves(obj):
-    """Yield (name, dataset) for every non-empty leaf of a composite dataset."""
-    if obj is None:
-        return
-    if not obj.IsA('vtkCompositeDataSet'):
-        yield None, obj
-        return
-    it = obj.NewIterator()
-    it.SkipEmptyNodesOn()
-    it.InitTraversal()
-    while not it.IsDoneWithTraversal():
-        name = None
-        if it.HasCurrentMetaData():
-            name = it.GetCurrentMetaData().Get(vtkCompositeDataSet.NAME())
-        ds = it.GetCurrentDataObject()
-        if ds is not None and ds.GetNumberOfCells() > 0:
-            yield name, ds
-        it.GoToNextItem()
+def _bounds(bmin, bmax):
+    if bmin is None or bmax is None:
+        return None, None
+    return [float(v) for v in bmin], [float(v) for v in bmax]
 
 
-def merge_mesh(mesh) -> vtkDataSet:
-    """One dataset out of ``mesh``.  A plain dataset is returned as is.
+class SectionHandle:
+    """A prepared section cut held where the volume is (see the module notes)."""
 
-    A multiblock is merged once with ``vtkAppendFilter``; when any leaf is
-    named ``internalMesh`` only those leaves are used (patches are excluded,
-    as ``collectInternalMesh`` does).
-    """
-    if mesh is None:
-        raise ValueError('mesh is None')
-    if not mesh.IsA('vtkCompositeDataSet'):
-        return mesh
-    items = list(_leaves(mesh))
-    internal = [d for n, d in items if n == 'internalMesh']
-    chosen = internal or [d for _, d in items]
-    if not chosen:
-        raise ValueError('mesh has no non-empty block')
-    if len(chosen) == 1 and chosen[0].IsA('vtkUnstructuredGrid'):
-        return chosen[0]
-    app = vtkAppendFilter()
-    for d in chosen:
-        c = d.NewInstance()
-        c.ShallowCopy(d)
-        app.AddInputData(c)
-    app.Update()
-    out = vtkUnstructuredGrid()
-    out.ShallowCopy(app.GetOutput())
-    return out
-
-
-def snapshot_mesh(mesh):
-    """A shallow copy of ``mesh`` for the VTK worker (GUI thread, cheap).
-
-    A dataset is shallow-copied; a composite becomes a flat multiblock of
-    shallow copies of its non-empty leaves, names kept, so ``merge_mesh``
-    picks the same leaves.  The worker then never reads an object the GUI
-    thread may touch (cached bounds, cell links)."""
-    if mesh is None:
-        raise ValueError('mesh is None')
-    if not mesh.IsA('vtkCompositeDataSet'):
-        copy = mesh.NewInstance()
-        copy.ShallowCopy(mesh)
-        return copy
-    from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet
-    flat = vtkMultiBlockDataSet()
-    for name, ds in _leaves(mesh):
-        copy = ds.NewInstance()
-        copy.ShallowCopy(ds)
-        i = flat.GetNumberOfBlocks()
-        flat.SetBlock(i, copy)
-        if name is not None:
-            flat.GetMetaData(i).Set(vtkCompositeDataSet.NAME(), name)
-    return flat
-
-
-def cell_count(mesh) -> int:
-    try:
-        return int(mesh.GetNumberOfCells()) if mesh is not None else 0
-    except (AttributeError, TypeError):
-        return 0
-
-
-def prepared_cut(snapshot, bounds_min=None, bounds_max=None, cutter=None):
-    """A ``LiveSectionCut`` with its merged mesh and reduced image built.
-
-    Runs in the VTK worker on a ``snapshot_mesh`` copy."""
-    cut = LiveSectionCut(snapshot, cutter)
-    cut.set_bounds_clip(bounds_min, bounds_max)
-    cut.build_reduced()
-    return cut
-
-
-def _to_polydata(obj) -> vtkPolyData:
-    """Flatten a filter output (polydata or composite) into a vtkPolyData."""
-    if obj is not None and obj.IsA('vtkPolyData'):
-        return obj
-    parts = [d for _, d in _leaves(obj) if d.IsA('vtkPolyData')]
-    if not parts:
-        return vtkPolyData()
-    if len(parts) == 1:
-        return parts[0]
-    app = vtkAppendPolyData()
-    for p in parts:
-        app.AddInputData(p)
-    app.Update()
-    return app.GetOutput()
-
-
-def _copy_out(pd) -> vtkPolyData:
-    out = vtkPolyData()
-    out.ShallowCopy(pd)
-    return out
-
-
-class _Cutter:
-    """Persistent plane + cutter (+ optional six bound clips) on one dataset."""
-
-    def __init__(self, data, kind: str):
-        self.kind = kind
-        self.plane = vtkPlane()
-        self.plane.SetNormal(0.0, 0.0, 1.0)
-        if kind == 'plane_cutter':
-            self.cutter = vtkPlaneCutter()
-            self.cutter.SetPlane(self.plane)
-            self.cutter.SetInputData(data)
-            self.cutter.BuildTreeOn()
-            self.cutter.BuildHierarchyOn()
-            self.cutter.MergePointsOn()
-            self.cutter.InterpolateAttributesOn()
-        else:
-            self.cutter = vtkCutter()
-            self.cutter.SetCutFunction(self.plane)
-            self.cutter.SetInputData(data)
-        self.cutter.SetOutputPointsPrecision(1)   # vtkAlgorithm.DOUBLE_PRECISION
-        self.clips: list[vtkClipPolyData] = []
-        self.tail = self.cutter
-
-    def set_bounds(self, bmin, bmax):
-        self.clips = []
-        last = self.cutter
-        if bmin is not None and bmax is not None:
-            for axis in range(3):
-                for value, sign in ((bmin[axis], 1.0), (bmax[axis], -1.0)):
-                    o, n = [0.0] * 3, [0.0] * 3
-                    o[axis], n[axis] = float(value), sign
-                    half = vtkPlane()
-                    half.SetOrigin(*o)
-                    half.SetNormal(*n)
-                    clip = vtkClipPolyData()
-                    clip.SetOutputPointsPrecision(1)
-                    if last is self.cutter and self.kind == 'plane_cutter':
-                        # vtkPlaneCutter output may be composite; flatten first
-                        clip.SetInputData(_to_polydata(self._cutter_out()))
-                    else:
-                        clip.SetInputConnection(last.GetOutputPort())
-                    clip.SetClipFunction(half)
-                    self.clips.append(clip)
-                    last = clip
-        self.tail = last
-
-    def _cutter_out(self):
-        return self.cutter.GetOutputDataObject(0)
-
-    def run(self, origin, normal) -> vtkPolyData:
-        self.plane.SetOrigin(float(origin[0]), float(origin[1]), float(origin[2]))
-        self.plane.SetNormal(float(normal[0]), float(normal[1]), float(normal[2]))
-        self.cutter.Modified()
-        self.cutter.Update()
-        if self.kind == 'plane_cutter' and self.clips:
-            # input of the first clip is a flattened copy; rebuild per call
-            first = self.clips[0]
-            first.SetInputData(_to_polydata(self._cutter_out()))
-        if self.tail is not self.cutter:
-            self.tail.Update()
-            return _copy_out(self.tail.GetOutput())
-        return _copy_out(_to_polydata(self._cutter_out()))
-
-
-class LiveSectionCut:
-    """Persistent plane cut of one mesh, with a coarse fallback while dragging."""
-
-    CUTTER = 'cutter'   # 'cutter' (vtkCutter) | 'plane_cutter' (vtkPlaneCutter)
-
-    def __init__(self, mesh, cutter: str | None = None):
-        self._kind = cutter or self.CUTTER
+    def __init__(self, ref, handle: str, bounds_min=None, bounds_max=None):
+        self.ref = ref
+        self.handle = str(handle)
+        self._bmin, self._bmax = _bounds(bounds_min, bounds_max)
         self.last_ms: float = 0.0
         self.over_budget: bool = False
-        self._bmin = None
-        self._bmax = None
-        self._data = None
-        self._exact: _Cutter | None = None
-        self._reduced_data = None
-        self._reduced: _Cutter | None = None
-        self.set_mesh(mesh)
+        self.reduced_ready: bool = False
+        self.released = False
 
-    # -- mesh ------------------------------------------------------------
-    def set_mesh(self, mesh) -> None:
-        self._data = merge_mesh(mesh)
-        self._exact = _Cutter(self._data, self._kind)
-        self._exact.set_bounds(self._bmin, self._bmax)
-        self._reduced_data = None
-        self._reduced = None
+    # -- plumbing ----------------------------------------------------------
+    @staticmethod
+    def canBlock(ref=None) -> bool:
+        """Sync requests: ``ref`` may be waited for on this thread (no ref: no data server running)."""
+        from foamflow.volume_ops import client
+        return client.canBlock(ref) if ref is not None else not client.serverActive()
 
-    @property
-    def merged_mesh(self):
-        return self._data
+    def _params(self, **extra) -> dict:
+        params = {'handle': self.handle, 'boundsMin': self._bmin, 'boundsMax': self._bmax}
+        params.update(extra)
+        return params
 
-    @property
-    def exact_filter(self):
-        """The persistent cutter filter (identity is stable across cut())."""
-        return self._exact.cutter
+    def _blocking(self, kind: str, **extra):
+        if not self.canBlock(self.ref):
+            raise RuntimeError(f'{kind}: a sync section request needs local mode; use the async form')
+        from foamflow import volume_ops
+        return volume_ops.requestBlocking(kind, self._params(**extra), self.ref)
 
+    async def _request(self, kind: str, **extra):
+        from foamflow import volume_ops
+        return await volume_ops.request(kind, self._params(**extra), self.ref)
+
+    def _send(self, kind: str, **extra) -> None:
+        """A request whose answer nobody waits for (drag state, release)."""
+        if self.canBlock(self.ref):
+            try:
+                self._blocking(kind, **extra)
+            except LookupError:         # the volume went first: nothing to tell it
+                pass
+            return
+        import asyncio
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        from foamflow.core_utils import tasks
+        tasks.spawn(self._request(kind, **extra), owner=tasks.PROJECT, name=kind, report=False)
+
+    def _took(self, result):
+        self.last_ms = float(result.info.get('ms', 0.0))
+        return result.value
+
+    # -- setup -------------------------------------------------------------
     def set_bounds_clip(self, bounds_min, bounds_max) -> None:
-        if bounds_min is None or bounds_max is None:
-            self._bmin = self._bmax = None
-        else:
-            self._bmin = tuple(float(v) for v in bounds_min)
-            self._bmax = tuple(float(v) for v in bounds_max)
-        self._exact.set_bounds(self._bmin, self._bmax)
-        if self._reduced is not None:
-            self._reduced.set_bounds(self._bmin, self._bmax)
+        self._bmin, self._bmax = _bounds(bounds_min, bounds_max)
 
-    # -- cuts ------------------------------------------------------------
-    def cut(self, origin, normal) -> vtkPolyData:
-        t0 = time.perf_counter()
-        out = self._exact.run(origin, normal)
-        self.last_ms = (time.perf_counter() - t0) * 1000.0
-        return out
+    def prepare(self, reduced: bool = True) -> 'SectionHandle':
+        result = self._blocking('section.prepare', reduced=reduced)
+        self.reduced_ready = bool(result.value.get('reducedReady'))
+        return self
 
-    def _build_reduced(self):
-        data = self._data
-        b = data.GetBounds()
-        spans = [max(b[2 * i + 1] - b[2 * i], 0.0) for i in range(3)]
-        longest = max(spans) or 1.0
-        h = longest / _REDUCED_LONGEST_SIDE
-        dims = [max(2, int(round(s / h)) + 1) for s in spans]
-        r = vtkResampleToImage()
-        r.SetInputDataObject(data)
-        r.SetSamplingDimensions(*dims)
-        r.SetUseInputBounds(True)
-        r.Update()
-        img = vtkImageData()
-        img.ShallowCopy(r.GetOutput())
-        self._reduced_data = img
-        self._reduced = _Cutter(img, 'cutter')
-        self._reduced.set_bounds(self._bmin, self._bmax)
+    async def prepareAsync(self, reduced: bool = True) -> 'SectionHandle':
+        result = await self._request('section.prepare', reduced=reduced)
+        self.reduced_ready = bool(result.value.get('reducedReady'))
+        return self
 
-    def build_reduced(self) -> None:
-        """Build the coarse image used while dragging (worker or GUI thread)."""
-        if self._reduced is None:
-            self._build_reduced()
-
-    @property
-    def reduced_ready(self) -> bool:
-        return self._reduced is not None
-
-    def preview_reduced(self, origin, normal) -> vtkPolyData:
-        """Cut of the reduced image only (it must be built)."""
-        t0 = time.perf_counter()
-        out = self._reduced.run(origin, normal)
-        self.last_ms = (time.perf_counter() - t0) * 1000.0
-        return out
+    # -- cuts (sync: local mode) -------------------------------------------
+    def cut(self, origin, normal):
+        return self._took(self._blocking('section.cut', origin=list(origin), normal=list(normal),
+                                         mode='exact'))
 
     def preview(self, origin, normal, budget_ms: float = 50.0):
-        """Return ``(polydata, exact)``; see the module notes on the latch."""
-        if not self.over_budget:
-            out = self.cut(origin, normal)
-            if self.last_ms > budget_ms:
-                self.over_budget = True
-            return out, True
-        t0 = time.perf_counter()
-        if self._reduced is None:
-            self._build_reduced()
-        out = self._reduced.run(origin, normal)
-        self.last_ms = (time.perf_counter() - t0) * 1000.0
-        return out, False
+        result = self._blocking('section.cut', origin=list(origin), normal=list(normal),
+                                mode='preview', budgetMs=float(budget_ms))
+        exact = bool(result.info.get('exact', True))
+        self.over_budget = self.over_budget or not exact
+        return self._took(result), exact
 
-    # -- drag ------------------------------------------------------------
+    def preview_reduced(self, origin, normal):
+        return self._took(self._blocking('section.cut', origin=list(origin), normal=list(normal),
+                                         mode='reduced'))
+
+    # -- cuts (async: both modes) ------------------------------------------
+    async def cutAsync(self, origin, normal, mode: str = 'exact'):
+        result = await self._request('section.cut', origin=list(origin), normal=list(normal), mode=mode)
+        return self._took(result)
+
+    # -- drag and release --------------------------------------------------
     def begin_drag(self) -> None:
         self.over_budget = False
+        self._send('section.drag', state='begin')
 
     def end_drag(self) -> None:
         self.over_budget = False
+        self._send('section.drag', state='end')
+
+    @property
+    def exact_filter(self):
+        """No filter lives in the window any more (nothing to abort here)."""
+        return None
+
+    def release(self) -> None:
+        if self.released:
+            return
+        self.released = True
+        self._send('section.release')
+
+
+class LatestCut:
+    """Latest wins for one graphic's cuts (see the module notes)."""
+
+    def __init__(self, alive: Callable[[], bool] = lambda: True, name: str = 'section cut'):
+        self.name = name
+        self.generation = 0
+        self._alive = alive
+        self._dropBelow = 0         # results of generations up to this one are dropped
+        self._pending: Optional[tuple] = None
+        self._task = None
+        self.sent = 0               # cuts requested (tests, diagnostics)
+        self.applied = 0
+        self.dropped = 0            # waiting cuts replaced before they started, or stale results
+
+    @property
+    def pending(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    def submit(self, handle: SectionHandle, origin, normal, apply, mode: str = 'exact'):
+        """Queue a cut of ``handle``; ``apply(polydata)`` runs on the window
+        when it arrives, unless the owner closed or ``supersede`` dropped it."""
+        self.generation += 1
+        if self._pending is not None:
+            self.dropped += 1       # never started: the newer plane replaces it
+        self._pending = (self.generation, handle, tuple(origin), tuple(normal), mode, apply)
+        if not self.pending:
+            from foamflow.core_utils import tasks
+            from foamflow.view.results.graphics import offthread_jobs
+            self._task = tasks.spawn(self._run(), owner=tasks.PROJECT, name=f'{self.name} job',
+                                     report=False)
+            offthread_jobs.track(self._task)
+        return self._task
+
+    async def _run(self) -> None:
+        while self._pending is not None:
+            generation, handle, origin, normal, mode, apply = self._pending
+            self._pending = None
+            self.sent += 1
+            try:
+                pd = await handle.cutAsync(origin, normal, mode)
+            except LookupError:     # VolumeReleased: a newer read replaced the volume
+                self.dropped += 1
+                continue
+            except Exception:       # noqa: BLE001 - one failed cut must not stop the drag
+                logger.exception('%s failed', self.name)
+                self.dropped += 1
+                continue
+            if generation <= self._dropBelow or not self._alive():
+                self.dropped += 1
+                continue
+            apply(pd)
+            self.applied += 1
+
+    def supersede(self) -> int:
+        """Drop the waiting cut and the result of the one in flight."""
+        self.generation += 1
+        self._dropBelow = self.generation
+        if self._pending is not None:
+            self._pending = None
+            self.dropped += 1
+        return self.generation

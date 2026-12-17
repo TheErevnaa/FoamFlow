@@ -74,23 +74,23 @@ def seedPoints(tracer) -> np.ndarray:
 
 
 def caseLoader(graphic):
-    """(written time values, async load(t) -> internal mesh at t)."""
-    from foamflow.base.graphic.graphic import regionView
-    from foamflow.base.field import COORDINATE
-    from foamflow.base.render.time_cache import readTime
-    from foamflow.openfoam.solver_field import getSolverFieldName
+    """(written time values, async load(t) -> the volume at t).
+
+    R11.14 A2.4 P3: each written time is held by volume_ops
+    (``flow_ops.holdTime``: the read, the coordinate vector and the region view
+    as the graphic's own read) and comes back as its ``VolumeRef``; the trace
+    samples it with the ``stream.unsteady`` request and releases it when it
+    passes it.  No volume read or merge in the window."""
     from foamflow.services.results import result_files
     from foamflow.services.results.results_service import ResultsService
-    from foamflow_core.openfoam.polymesh import addCoordinateVector, collectInternalMesh
+    from foamflow.volume_ops import flow_ops
 
     caseRoot = result_files.case_root()
     times = ResultsService.instance().context(caseRoot).time_values()
+    region = getattr(graphic, 'region', '') or ''
 
     async def load(t):
-        mBlock = await readTime(caseRoot, t)
-        poly = regionView(await addCoordinateVector(mBlock, getSolverFieldName(COORDINATE)),
-                          getattr(graphic, 'region', ''))
-        return await collectInternalMesh(poly)
+        return await flow_ops.holdTime(caseRoot, t, region=region, coordinates=True)
     load.caseRoot = caseRoot        # GH R3S: part of the traced lines' cache key
     return times, load
 
@@ -342,11 +342,17 @@ async def _showLines(control, props, tracer) -> None:
         control._setUpPulse()
 
     job = control._streamJob
-    if offthread.isLarge(control._currentInternalMesh()) or job.busy:
+    mesh = control._currentInternalMesh()
+    # R11.14 A2 switch (FF-1116f): the held times are in the data server; the
+    # trace waits for them on the VTK worker, never on the window loop
+    from foamflow.volume_ops import flow_ops
+    remote = mesh if flow_ops.isRemote(mesh) else None
+    if offthread.isLarge(mesh) or remote is not None or job.busy:
         await job.run(compute, apply,
-                      abortables=tuple(f for f in (deco, arrowMask, arrowGlyph) if f is not None))
+                      abortables=tuple(f for f in (deco, arrowMask, arrowGlyph) if f is not None),
+                      ref=remote)
     else:
-        job.runSync(compute, apply)
+        job.runSync(compute, apply, ref=remote)
 
 
 def install(cls) -> None:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from vtkmodules.vtkCommonCore import vtkLookupTable
 from vtkmodules.vtkCommonMath import vtkMatrix4x4
@@ -523,3 +523,48 @@ def _followingCopy(src: vtkActor, live) -> vtkActor:
 
     tag.append(src.AddObserver('ModifiedEvent', follow))
     return copy
+
+
+# ==== R11.14 win tail block: late display-item changes draw themselves ==============================
+# Appended so no register-cited line above moves.  A server-mode zone shell (ZoneSource) arrives after
+# ``build``; the item calls ``onShellChanged`` and the scene asks its view for a frame.
+def _setRenderHook(self, hook: Optional[Callable[[], None]]):
+    """How a late change asks for a frame: the view's render on demand.  None:
+    the render window renders at once."""
+    self._renderHook = hook
+
+
+def _requestRender(self):
+    """A display item changed after it was built: draw it.  A closed view is skipped."""
+    hook = getattr(self, '_renderHook', None)
+    try:
+        if hook is not None:
+            hook()
+            return
+        window = self._renderer.GetRenderWindow()
+        if window is not None:
+            window.Render()
+    except Exception:   # noqa: BLE001 - a closed view has nothing to draw
+        logger.debug('scene: late render skipped', exc_info=True)
+
+
+def _itemChanged(self, item):
+    if any(i is item for i in self._items.values()):
+        self._renderer.ResetCameraClippingRange()
+        self.requestRender()
+
+
+_addItemBase = SceneManager.addItem
+
+
+def _addItemWithHook(self, key: str, item: DisplayItemBase):
+    if hasattr(item, 'onShellChanged') and item.onShellChanged is None:
+        item.onShellChanged = self._itemChanged
+    _addItemBase(self, key, item)
+
+
+SceneManager.setRenderHook = _setRenderHook
+SceneManager.requestRender = _requestRender
+SceneManager._itemChanged = _itemChanged
+SceneManager.addItem = _addItemWithHook
+# ==== end of the R11.14 win tail block ===============================================================

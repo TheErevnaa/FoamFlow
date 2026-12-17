@@ -809,3 +809,35 @@ def _wordList(value) -> list[str]:
         if ',' in inner and any(not piece.strip() for piece in inner.split(',')):
             raise ValueError
     return _tokens(value)
+
+
+# --- FF-1117l (R11.15, owner yes 2026-12-16): field-writing typed function objects write at write times ------------
+# v13 etc/caseDicts/functions/fields/* (Lambda2, PecletNo, ddt, div, grad, enstrophy, ..., yPlus) all write
+# `writeControl writeTime`; a typed function object without a chosen cadence fell back to timeControl's bare default
+# timeStep/1 (timeControl.C:109-116) and wrote its volume field at every time step. The field is still computed every
+# step (executeControl timeStep), so a monitor reading it samples each step. A cadence the user chose (options
+# 'cadence', applied after the writer by cadence.applyCadence) replaces both entries. Text-output types are not here.
+FIELD_WRITING_TYPED_KEYS = frozenset((
+    # etc/caseDicts/functions/fields/* with writeControl writeTime
+    'Lambda2', 'PecletNo', 'ddt', 'div', 'grad', 'magSqr', 'reconstruct', 'surfaceInterpolate', 'enstrophy',
+    'flowType', 'streamFunction', 'tr', 'log', 'randomise', 'cylindrical', 'specieFlux', 'specieAdvectiveFlux',
+    'specieDiffusiveFlux', 'shearStress', 'totalEnthalpy', 'turbulenceIntensity', 'writeCellCentres',
+    'writeCellVolumes', 'moleFractions', 'scale',
+    # the same fieldExpression / fieldsExpression family (fieldExpression.C:80-102 store, write at write())
+    'blendingFactor', 'pressure', 'add', 'subtract', 'multiply', 'divide',
+    # fvMeshFunctionObjects whose write() writes volume fields only
+    'fieldCoordinateSystemTransform', 'nearWallFields', 'processorField', 'comfort', 'XiReactionRate', 'Qdot',
+    'phaseMap', 'wallBoilingProperty',
+    # D-WOBJ: etc/caseDicts/functions/control/writeObjects:18 writeControl writeTime (tutorials/XiFluid/engine2Valve2D/system/
+    # functions:20 #includeFunc writeObjects(Su, Xi)); writeObjects.C:132-177 write() writes the named objects
+    'writeObjects',
+))
+_foGenericBefore1117l = foGeneric
+
+
+def foGeneric(functionObjectKey: str, options: dict, rname: str = '') -> dict:  # noqa: F811
+    data = _foGenericBefore1117l(functionObjectKey, options, rname)
+    if functionObjectKey in FIELD_WRITING_TYPED_KEYS and not (options or {}).get('cadence'):
+        data.update({'executeControl': 'timeStep', 'writeControl': 'writeTime'})
+    return data
+

@@ -200,6 +200,11 @@ class LiveCase(Case):
             self._setStatus(SolverStatus.ENDED)
         else:
             self._setStatus(SolverStatus.NONE)
+        if self._process is None:
+            # FF-1114q: project open with no solver running: a binary writeFormat left by a run that
+            # ended while FoamFlow was closed (or crashed) is set back to ascii
+            from foamflow.openfoam import solver_write_format
+            solver_write_format.reset_after_solver(self._path, 'project open')
 
     def _startMonitor(self):
         if self._monitor is None:

@@ -49,7 +49,7 @@ Under the settings folder (`~/.FoamFlow`):
 
 ```json
 {"format": 1, "api": "v1", "endpoint": "http://127.0.0.1:<port>", "host": "127.0.0.1",
- "port": 0, "token": "<pairing token>", "pid": 0, "version": "1.1.0", "build": 1,
+ "port": 0, "token": "<pairing token>", "pid": 0, "version": "1.1.1", "build": 1,
  "commit": "<sha>", "started_utc": "2026-11-17T10:00:00Z", "started_epoch": 0.0}
 ```
 

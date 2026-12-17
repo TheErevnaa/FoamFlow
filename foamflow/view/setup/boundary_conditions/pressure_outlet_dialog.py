@@ -142,7 +142,7 @@ class PressureOutletDialog(ResizableDialog):
         self._lInf.setPlaceholderText(self.tr('off'))
         self._lInf.setToolTip(self.tr(
             'Relaxation length (lInf) [m]. Blank keeps the plain waveTransmissive condition.'))
-        _ff.addRow(self.tr('Far-field pressure (fieldInf)'), self._fieldInf)
+        _buildWaveGammaRow(self, _ff); _ff.addRow(self.tr('Far-field pressure (fieldInf)'), self._fieldInf)
         _ff.addRow(self.tr('Relaxation length (lInf) [m]'), self._lInf)
         self._ui.dialogContents.layout().addWidget(self._farFieldGroup)
 
@@ -349,7 +349,7 @@ class PressureOutletDialog(ResizableDialog):
             return
         try:
             self._backflowVelocityValueText()
-            self._farFieldTexts()
+            self._farFieldTexts(); _checkWaveGamma(self, self._texts())  # FF-1119l
             self._outletFormCoeffValues()
         except ValueError as e:
             await AsyncMessageBox().warning(self, self.tr('Warning'), str(e))
@@ -464,7 +464,7 @@ class PressureOutletDialog(ResizableDialog):
                 _edit.setText(db.getValue(xpath + '/' + _tag) or '')
         if self._tangentialVelocity.text() == 'internalField':
             self._tangentialVelocity.setText('$internalField')
-        self._phaseTemperatureWidget.load()
+        _loadWaveGamma(self, db, xpath); self._phaseTemperatureWidget.load()
         for _tag, _combo in (('backflowVelocity', self._backflowVelocityCombo),
                              ('backflowNut', self._backflowNutCombo),
                              ('backflowTurbulence', self._backflowTurbulenceCombo),
@@ -492,7 +492,7 @@ class PressureOutletDialog(ResizableDialog):
         self._backflowTurbulenceCombo.currentIndexChanged.connect(self._syncVolumeFractionEnabled)
         self._backflowVelocityCombo.currentIndexChanged.connect(self._syncVolumeFractionEnabled)
         self._ui.backflowTemperatureSpecification.currentIndexChanged.connect(self._updateBackflowTemperatureInputs)
-        self._ui.ok.clicked.connect(self._accept)
+        self._ui.ok.clicked.connect(self._accept); self._waveGammaAuto.toggled.connect(self._syncWaveGamma)
 
     def _volumeFractionsInUse(self) -> bool:
         """The backflow fractions reach alpha: the switch is on, or the Volume
@@ -565,7 +565,7 @@ class PressureOutletDialog(ResizableDialog):
                   'backflow_velocity_value': self._backflowVelocityValue.text(),
                   'field_inf': self._fieldInf.text(), 'l_inf': self._lInf.text(),
                   'tangential_velocity': self._tangentialVelocity.text()}
-        values.update({f'outlet_form_{leaf}': e.text() for leaf, e in self._formCoeffEdits.items()})
+        values.update({f'outlet_form_{leaf}': e.text() for leaf, e in self._formCoeffEdits.items()}); values.update(self._waveGammaValues())  # FF-1119l
         return values
 
     def _turbulenceInUse(self) -> bool:
@@ -743,7 +743,7 @@ async def _acceptByOperation(self):
         return
     try:
         self._backflowVelocityValueText()
-        self._farFieldTexts()
+        self._farFieldTexts(); _checkWaveGamma(self)  # FF-1119l
         self._outletFormCoeffValues()
     except ValueError as e:
         await AsyncMessageBox().warning(self, self.tr('Warning'), _one.say(e))
@@ -1142,3 +1142,64 @@ def _gw6LayoutFollow(self):
 
 
 PressureOutletDialog._gw6Layout = _gw6LayoutFollow
+
+
+# FF-1119l (owner 2026-12-16): gamma (Cp/Cv) of waveTransmissive. Automatic (the default) writes
+# Cp/Cv of the gas and shows it read-only; clear, the typed value is written. Kept at the module tail
+# so the line numbers the register and the derived addresses cite above do not move.
+def _buildWaveGammaRow(self, form):
+    from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QWidget
+    self._waveGammaRow = QWidget()
+    lay = QHBoxLayout(self._waveGammaRow)
+    lay.setContentsMargins(0, 0, 0, 0)
+    self._waveGamma = QLineEdit()
+    self._waveGamma.setObjectName('waveGamma')
+    self._waveGamma.setToolTip(self.tr(
+        'Ratio of specific heats gamma (Cp/Cv) of the non-reflecting condition, used for the wave '
+        'speed sqrt(gamma/psi). Must be greater than 1.'))
+    self._waveGammaAuto = QCheckBox(self.tr('Automatic'))
+    self._waveGammaAuto.setObjectName('waveGammaAutomatic')
+    self._waveGammaAuto.setChecked(True)
+    self._waveGammaAuto.setToolTip(self.tr(
+        'Ticked: gamma is Cp/Cv of the gas. Clear: the typed value is written.'))
+    lay.addWidget(self._waveGamma, 1)
+    lay.addWidget(self._waveGammaAuto)
+    self._typedWaveGamma = ''
+    form.addRow(self.tr('Ratio of specific heats gamma'), self._waveGammaRow)
+
+
+def _loadWaveGamma(self, db, xpath):
+    from foamflow.openfoam.v13 import wave_gamma as _wg
+    auto, self._typedWaveGamma = _wg.stored(db, xpath)
+    self._waveGamma.setText(self._typedWaveGamma)
+    self._waveGammaAuto.setChecked(auto)
+    self._syncWaveGamma()
+
+
+def _syncWaveGamma(self, *_):
+    """Automatic shows Cp/Cv read-only and keeps the typed text for when it is cleared."""
+    from foamflow.openfoam.v13 import wave_gamma as _wg
+    if self._waveGammaAuto.isChecked():
+        if not self._waveGamma.isReadOnly():
+            self._typedWaveGamma = self._waveGamma.text()
+        self._waveGamma.setReadOnly(True)
+        self._waveGamma.setText(_wg.derived_text(self._xpath, inlet=False))
+    else:
+        if self._waveGamma.isReadOnly():
+            self._waveGamma.setText(self._typedWaveGamma)
+        self._waveGamma.setReadOnly(False)
+
+
+def _waveGammaValues(self) -> dict:
+    auto = self._waveGammaAuto.isChecked()
+    return {'wave_gamma_automatic': auto, 'wave_gamma': self._typedWaveGamma if auto else self._waveGamma.text()}
+
+
+def _checkWaveGamma(self, texts=None):
+    """Raises ValueError with the refusal text for a typed gamma <= 1 or not a number."""
+    g = self._waveGammaValues()
+    _po.wave_gamma_text(g['wave_gamma_automatic'], g['wave_gamma'], texts)
+
+
+PressureOutletDialog._syncWaveGamma = _syncWaveGamma
+PressureOutletDialog._waveGammaValues = _waveGammaValues

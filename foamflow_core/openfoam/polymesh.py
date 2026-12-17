@@ -157,37 +157,32 @@ def findBlock(mBlock: vtkMultiBlockDataSet, name: str, type_: int):
     return None
 
 
-async def collectInternalMesh(mBlock: vtkMultiBlockDataSet) -> vtkUnstructuredGrid:
+def internalMeshLeaves(mBlock) -> list:
+    """The ``internalMesh`` datasets of ``mBlock`` in traversal order."""
     dataSetList: list[vtkDataSet] = []
-
-    # Collect Fields to make union Field list
-    cellPerRegion: list[dict[str, tuple[int, int]]] = []
-    pointPerRegion: list[dict[str, tuple[int, int]]] = []
-
     iterator: vtkCompositeDataIterator = mBlock.NewIterator()
     while not iterator.IsDoneWithTraversal():
-        if not iterator.HasCurrentMetaData():
-            iterator.GoToNextItem()
-            continue
-
-        name = iterator.GetCurrentMetaData().Get(vtkCompositeDataSet.NAME())
-        if name != 'internalMesh':
-            iterator.GoToNextItem()
-            continue
-
-        dataSet: vtkDataSet = iterator.GetCurrentDataObject()
-        if dataSet is not None:
-            cellPerRegion.append(_collectArrayFields(dataSet.GetCellData()))
-            pointPerRegion.append(_collectArrayFields(dataSet.GetPointData()))
-            dataSetList.append(dataSet)
-
+        if (iterator.HasCurrentMetaData()
+                and iterator.GetCurrentMetaData().Get(vtkCompositeDataSet.NAME()) == 'internalMesh'):
+            dataSet: vtkDataSet = iterator.GetCurrentDataObject()
+            if dataSet is not None:
+                dataSetList.append(dataSet)
         iterator.GoToNextItem()
+    return dataSetList
 
-    cellFields = _mergeFieldTypes(cellPerRegion)    # FieldName -> (NumberOfComponents, DataType)
-    pointFields = _mergeFieldTypes(pointPerRegion)
+
+def mergeInternalLeaves(dataSetList: list) -> vtkUnstructuredGrid:
+    """The merged internal mesh of ``dataSetList`` (blocking; run it off the window).
+
+    R11.14 A2.4 P1: the one merge rule, shared by ``collectInternalMesh``, the
+    internal-mesh cache and ``foamflow.volume_ops``.  Fields a piece lacks are
+    padded with NaN in the merged type (GFX-FU-013); points are NOT merged (the
+    outer-surface rule, ``volume_ops.rules.outerSurface``, removes the faces
+    the pieces share)."""
+    cellFields = _mergeFieldTypes([_collectArrayFields(ds.GetCellData()) for ds in dataSetList])
+    pointFields = _mergeFieldTypes([_collectArrayFields(ds.GetPointData()) for ds in dataSetList])
 
     appendFilter = vtkAppendFilter()
-
     for dataSet in dataSetList:
         # Pad / promote on a shallow copy so the caller's region arrays keep
         # their own type (GFX-FU-013).
@@ -203,15 +198,17 @@ async def collectInternalMesh(mBlock: vtkMultiBlockDataSet) -> vtkUnstructuredGr
             _addArrayIfNotExists(pointData, name, numComponents, copy.GetNumberOfPoints(), dataType)
 
         appendFilter.AddInputData(copy)
-
-    await vtk_run_in_thread(appendFilter.Update)
+    appendFilter.Update()
 
     collectedMesh: vtkUnstructuredGrid = appendFilter.GetOutput()
-
     collectedMesh.GetCellData().SetActiveVectors('U')
     collectedMesh.GetPointData().SetActiveVectors('U')
-
     return collectedMesh
+
+
+async def collectInternalMesh(mBlock: vtkMultiBlockDataSet) -> vtkUnstructuredGrid:
+    """``mergeInternalLeaves`` of ``mBlock``'s internal meshes, on the VTK worker."""
+    return await vtk_run_in_thread(mergeInternalLeaves, internalMeshLeaves(mBlock))
 
 
 async def collectBoundaryMesh(mBlock: vtkMultiBlockDataSet, boundaries: list[tuple[str, str]]) -> vtkPolyData:

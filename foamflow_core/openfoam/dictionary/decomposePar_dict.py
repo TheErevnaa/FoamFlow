@@ -38,6 +38,7 @@ NESTED_METHODS = ('scotch', 'simple', 'hierarchical', 'random', 'none')
 CONSTRAINT_TYPES = ('preserveBaffles', 'refinementHistory', 'preservePatches', 'preserveFaceZones')
 GEOMETRIC_METHODS = (MethodType.SIMPLE, MethodType.HIERARCHICAL)
 DEFAULT_ORDER = 'xyz'
+DISTRIBUTOR_ZOLTAN = 'zoltan'  # FF-1117k
 
 
 def parseDivisions(value) -> tuple[int, int, int] | None:
@@ -68,7 +69,7 @@ class DecomposeParDict(DictionaryFile):
                  singleProcessorFaceSets: list[str] = None,
                  method: MethodType = MethodType.SCOTCH,
                  divisions=None, order: str = DEFAULT_ORDER, seed=None, constraints: dict = None,
-                 levels: list = None, structured: dict = None):
+                 levels: list = None, structured: dict = None, distributor: str = None):
         super().__init__(casePath, self.systemLocation(rname), 'decomposeParDict')
 
         self._numCores = int(numCores)
@@ -119,6 +120,12 @@ class DecomposeParDict(DictionaryFile):
             del nested['numberOfSubdomains']  # set by structured.C:64 from the top level
             self._structured = {'patches': patches, **nested}
 
+        # FF-1117k: the run-time distributor of a loadBalancer case (decompositionMethod.C:190-221 reads
+        # "distributor", else "method"). Only zoltan is offered: stock v13 builds lib/openmpi-system/libzoltanDecomp.so
+        # (Zoltan-3.90 linked in); metis/parMetis are dummy builds (lib/dummy, FF-H1357).
+        if distributor not in (None, '', DISTRIBUTOR_ZOLTAN):
+            raise ValueError(f'Distributor "{distributor}" is not offered (only {DISTRIBUTOR_ZOLTAN}).')
+        self._distributor = distributor or None
         self._singleProcessorFaceSets = singleProcessorFaceSets if singleProcessorFaceSets is not None else []
         self._seed = None if seed in (None, '') else int(seed)  # random.C:61-63 reads seed with a clock default
         self._constraints = dict(constraints or {})
@@ -168,6 +175,15 @@ class DecomposeParDict(DictionaryFile):
             self._data['simpleCoeffs'] = {'n': list(self._divisions)}
         elif self._method is MethodType.HIERARCHICAL:
             self._data['hierarchicalCoeffs'] = {'n': list(self._divisions), 'order': self._order}
+
+        if self._distributor == DISTRIBUTOR_ZOLTAN:
+            # as tutorials incompressibleDenseParticleFluid/cyclone and multicomponentFluid/aachenBomb
+            # system/decomposeParDict: loadBalancer multiConstraint gives nWeights > 1
+            # (loadBalancer_fvMeshDistributor.C:188-196), which scotch refuses (decompositionMethod.C:85-91,
+            # scotch.C:540) and zoltan accepts only with lb_method rcb (zoltan.C:331-337).
+            self._data['distributor'] = DISTRIBUTOR_ZOLTAN
+            self._data['libs'] = ['"libzoltanDecomp.so"']
+            self._data['zoltanCoeffs'] = {'lb_method': 'rcb'}
 
         if self._levels is not None:
             self._data['multiLevelCoeffs'] = {f'level{i}': dict(level) for i, level in enumerate(self._levels)}

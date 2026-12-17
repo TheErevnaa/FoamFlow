@@ -28,6 +28,7 @@ from foamflow.view.theming import status_colors
 from foamflow.view.widgets.collapsible_group import CollapsibleGroup
 from foamflow.base.dynamic_mesh.mesh_sequence import (
     MeshSequence, MeshSequenceEvent, MeshSequenceSourceKind, MeshSequenceBaseMeshPolicy,
+    MESH_LOCATION_TIP, mesh_location_text,
 )
 
 from .valve_dialog_ui import Ui_ValveDialog
@@ -342,8 +343,12 @@ class MultiValveEnginePage(QWidget):
         self._meshSeqSourceKind.setObjectName('meshSeqSourceKind')
         self._meshSeqSourceKind.addItem('Imported', MeshSequenceSourceKind.IMPORTED)
         self._meshSeqSourceKind.addItem('Generated', MeshSequenceSourceKind.GENERATED)
-        self._meshSeqTargetRoot = QLineEdit('', meshSeqGroup)
-        self._meshSeqTargetRoot.setObjectName('meshSeqTargetRoot')
+        # owner 2026-12-17: no typed root; v13 reads constant/meshes/<time>[/<region>]/polyMesh only
+        self._meshSeqLocation = QLabel(mesh_location_text(''), meshSeqGroup)
+        self._meshSeqLocation.setObjectName('meshSeqLocation')
+        self._meshSeqLocation.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._meshSeqLocation.setToolTip(MESH_LOCATION_TIP)
+        self._meshSeqRegion = self._meshSeqFallbackRegion = ''
         self._meshSeqTimesTarget = QLineEdit('', meshSeqGroup)
         self._meshSeqTimesTarget.setObjectName('meshSeqTimesTarget')
         self._meshSeqBasePolicy = QComboBox(meshSeqGroup)
@@ -355,7 +360,7 @@ class MultiValveEnginePage(QWidget):
         self._meshSeqSelectedBase.setObjectName('meshSeqSelectedBase')
         msForm.addRow(self._meshSeqEnabled)
         msForm.addRow('Source Kind', self._meshSeqSourceKind)
-        msForm.addRow('Target Mesh Root', self._meshSeqTargetRoot)
+        msForm.addRow('Mesh Location', self._meshSeqLocation)
         msForm.addRow('meshTimes Target', self._meshSeqTimesTarget)
         msForm.addRow('Base Mesh Policy', self._meshSeqBasePolicy)
         msForm.addRow('Selected Base Time', self._meshSeqSelectedBase)
@@ -639,7 +644,8 @@ class MultiValveEnginePage(QWidget):
         self._meshSeqEnabled.setChecked(meshSequence.enabled)
         self._meshSeqSourceKind.setCurrentIndex(
             max(0, self._meshSeqSourceKind.findData(meshSequence.sourceKind)))
-        self._meshSeqTargetRoot.setText(meshSequence.targetRoot)
+        self._meshSeqRegion = meshSequence.region
+        self._refreshMeshLocation()
         self._meshSeqTimesTarget.setText(meshSequence.meshTimesTarget)
         self._meshSeqBasePolicy.setCurrentIndex(
             max(0, self._meshSeqBasePolicy.findData(meshSequence.baseMeshPolicy)))
@@ -689,7 +695,6 @@ class MultiValveEnginePage(QWidget):
         return MeshSequence(
             enabled=self._meshSeqEnabled.isChecked(),
             sourceKind=self._meshSeqSourceKind.currentData() or MeshSequenceSourceKind.IMPORTED,
-            targetRoot=self._meshSeqTargetRoot.text().strip(),
             meshTimesTarget=self._meshSeqTimesTarget.text().strip(),
             baseMeshPolicy=self._meshSeqBasePolicy.currentData() or MeshSequenceBaseMeshPolicy.NONE,
             selectedBaseTime=self._meshSeqSelectedBase.text().strip(),
@@ -776,7 +781,7 @@ def _pageValues(self):
         ('piston_cosine', '_pistonCosine'), ('piston_moving_zones', '_pistonMovingZones'),
         ('piston_frozen_zones', '_pistonFrozenZones'), ('topo_times_include', '_topoTimesInclude'),
         ('topo_repeat', '_topoRepeat'), ('topo_time_delta', '_topoTimeDelta'),
-        ('mesh_sequence_target_root', '_meshSeqTargetRoot'), ('mesh_sequence_times_target', '_meshSeqTimesTarget'),
+        ('mesh_sequence_times_target', '_meshSeqTimesTarget'),
         ('mesh_sequence_selected_base', '_meshSeqSelectedBase'))}
     out.update({
         'piston_law': data(self._pistonLaw, MotionLawType.TABLE.value),
@@ -878,3 +883,19 @@ _axisIssue = engine_rules.axis_issue
 _numberIssue = engine_rules.number_issue
 _uniqueValveName = engine_rules.unique_valve_name
 TABLE_INTERPOLATION_SCHEMES = engine_rules.TABLE_INTERPOLATION_SCHEMES
+
+
+# owner 2026-12-17 (lane r1119-f): the meshToMesh "Target Mesh Root" box is gone; the page shows, read-only,
+# where v13 reads the meshes: constant/meshes/<time>[/<region>]/polyMesh (mesh_sequence.mesh_location_text).
+def _setMeshRegion(self, region: str = ''):
+    """The region the Dynamic Mesh page edits ('' = single region / the root motion)."""
+    self._meshSeqFallbackRegion = region or ''
+    self._refreshMeshLocation()
+
+
+def _refreshMeshLocation(self):
+    self._meshSeqLocation.setText(mesh_location_text(self._meshSeqRegion or self._meshSeqFallbackRegion))
+
+
+MultiValveEnginePage.setMeshRegion = _setMeshRegion
+MultiValveEnginePage._refreshMeshLocation = _refreshMeshLocation

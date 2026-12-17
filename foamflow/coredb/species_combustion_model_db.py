@@ -1303,3 +1303,59 @@ def _setCTauChem(db, xp, params):
             db.removeElement(leaf)
     elif text not in ('', '1'):
         db.addElementFromString(xp, f'<cTauChem xmlns="https://foamflow.org">{text}</cTauChem>')
+
+
+# FF-0987 (2026-12-13; module tail): an attached data file inside the project folder is stored relative to it.
+# A full path tied the project to the PC that attached it: test_156_aachenBomb, re-saved by a replay on a remote PC,
+# stored C:/FoamFlowRemote/rp/.../chemkin_converted/reactions.converted, and every other PC refused to write the case
+# (MissingAttachmentError). A file outside the project keeps its full path.
+from pathlib import Path  # noqa: E402 -- FF-0987 tail
+
+
+def _projectRootForAttachments():
+    try:
+        from foamflow.openfoam.constant.external_attachments import project_root
+        return project_root()
+    except Exception:  # noqa: BLE001 -- no open case: paths are kept as given
+        return None
+
+
+def attachmentSourceAsStored(src: str) -> str:
+    """`src` relative to the project folder (with '/') when the file lies inside it, else unchanged."""
+    import os
+    root = _projectRootForAttachments()
+    if root is None or not src or not os.path.isabs(src):
+        return src
+    try:
+        rel = Path(os.path.abspath(src)).relative_to(Path(os.path.abspath(root)))
+    except ValueError:
+        return src
+    return rel.as_posix()
+
+
+def attachmentSourceAsRead(src: str) -> str:
+    """The full path of a stored source: a relative one is read against the project folder."""
+    import os
+    if not src or os.path.isabs(src):
+        return src
+    root = _projectRootForAttachments()
+    return str(Path(root) / src) if root is not None else src
+
+
+_getExternalDataFilesStored = SpeciesCombustionModelDB.getExternalDataFiles.__func__
+_setExternalDataFileGiven = SpeciesCombustionModelDB.setExternalDataFile.__func__
+
+
+def _getExternalDataFilesResolved(cls, db=None) -> dict:
+    files = _getExternalDataFilesStored(cls, db)
+    for info in files.values():
+        info['src'] = attachmentSourceAsRead(info['src'])
+    return files
+
+
+def _setExternalDataFileRelative(cls, role: str, src: str, target: str = '', db=None):
+    return _setExternalDataFileGiven(cls, role, attachmentSourceAsStored(src), target, db)
+
+
+SpeciesCombustionModelDB.getExternalDataFiles = classmethod(_getExternalDataFilesResolved)
+SpeciesCombustionModelDB.setExternalDataFile = classmethod(_setExternalDataFileRelative)

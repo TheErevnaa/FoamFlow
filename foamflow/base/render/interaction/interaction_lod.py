@@ -688,3 +688,145 @@ __all__ = ['FRAME_BUDGET_SECONDS', 'FRAMES_AVERAGED', 'INTERACTIVE_FACES',
            'InteractionDetail', 'Job', 'MAX_DIVISIONS', 'MIN_PART_CELLS',
            'TARGET_TRIANGLES', 'VARIANTS_KEPT', 'divisions_for', 'reduce',
            'shared_view']
+
+
+# ==== R11.14 A2.5 (FF-1115i): stand-ins by triangles, built early, in pieces ==
+# Appended so no register-cited line above moves (FF-H712).
+#
+# Measured on a test PC (RTX 3050, probe of R11.14 A2.5): with ``interactive_faces``
+# a 1.3 M-face boundary (the 100 M-cell box) got stand-ins although it rotates
+# at 60 frames/s in full, and every scene built them at its first drag, one
+# clustering job per part: the job holds the GIL for its whole run, so the
+# first drag froze 0.23-0.35 s.  Three opt-in changes (the canvas turns them on;
+# a detail made with the defaults behaves as before):
+#
+# * ``by_triangles``: a drag wants stand-ins when the scene's triangles pass
+#   draw_staging.lodWanted (10 M drawn with edges, 20 M without) or its frames
+#   are slow; ``interactive_faces`` is not used.
+# * ``build_when_drawn``: the stand-ins are built after a frame of a scene that
+#   wants them, not at the first drag.
+# * a part above draw_staging.BLOCK_TRIANGLES is reduced in pieces, one worker
+#   job each, on one shared bin grid (the pieces meet), so no job holds the
+#   window long.
+from foamflow.base.render import draw_staging as _ds  # noqa: E402
+
+
+def _sceneTriangles(detail) -> tuple:
+    triangles, edges = 0, False
+    for actor, _mapper, data, _cells in detail.parts():
+        triangles += _ds.triangleCount(data)
+        edges = edges or _ds.edgesShown(actor)
+    return triangles, edges
+
+
+_wantedByFaces = InteractionDetail.wanted
+
+
+def _wantedA25(self) -> bool:
+    if not getattr(self, 'by_triangles', False):
+        return _wantedByFaces(self)
+    if self.sceneCells() <= self.target_triangles:
+        return False
+    if self.forced:
+        return True
+    triangles, edges = _sceneTriangles(self)
+    if _ds.lodWanted(triangles, edges):
+        return True
+    return self.slow()
+
+
+_wantedA25.__wrapped__ = _wantedByFaces
+_wantedA25.__name__ = 'wanted'
+_wantedA25.__qualname__ = 'InteractionDetail.wanted'
+InteractionDetail.wanted = _wantedA25
+InteractionDetail.by_triangles = False
+InteractionDetail.build_when_drawn = False
+
+
+def _pieceJobs(job: Job, block: int):
+    """Worker callables that each reduce one piece of ``job``'s part, or None
+    when the part is one piece."""
+    ranges = _ds.blockRanges(job.view, block)
+    if len(ranges) <= 1:
+        return None
+    divisions = divisions_for(job.bounds, job.target, job.max_divisions)
+    return [(lambda a=a, b=b: _ds.reduceBlock(_ds.extractBlock(job.view, a, b),
+                                              divisions, job.bounds))
+            for a, b in ranges]
+
+
+def _joined(parts):
+    parts = [part for part in parts if part is not None and part.GetNumberOfCells()]
+    if len(parts) == 1:
+        return parts[0]
+    from vtkmodules.vtkFiltersCore import vtkAppendPolyData
+    append = vtkAppendPolyData()
+    for part in parts:
+        append.AddInputData(part)
+    append.Update()
+    out = append.GetOutput()
+    detached = out.NewInstance()
+    detached.ShallowCopy(out)
+    return detached
+
+
+async def _buildA25(self) -> int:
+    runner = self._runner
+    if runner is None:
+        from foamflow_core.vtk_threads import vtk_run_in_thread
+        runner = vtk_run_in_thread
+    installed = 0
+    for job in self.jobs():
+        try:
+            pieces = _pieceJobs(job, _ds.BLOCK_TRIANGLES)
+            if pieces is None:
+                reduced = await runner(job.run)
+            else:
+                outputs = []
+                for piece in pieces:
+                    outputs.append(await runner(piece))
+                reduced = _joined(outputs)
+        except Exception:
+            logger.warning('interaction detail build failed for a part', exc_info=True)
+            continue
+        if self.install(job, reduced):
+            installed += 1
+    return installed
+
+
+_buildA25.__wrapped__ = InteractionDetail.build
+_buildA25.__name__ = 'build'
+_buildA25.__qualname__ = 'InteractionDetail.build'
+InteractionDetail.build = _buildA25
+
+_attachLocal = InteractionDetail.attach
+
+
+def _attachA25(self, interactor, render_window=None, *, time_frames=True, auto_build=True) -> None:
+    _attachLocal(self, interactor, render_window, time_frames=time_frames, auto_build=auto_build)
+    window = render_window or interactor.GetRenderWindow()
+    if not (auto_build and window is not None):
+        return
+    from vtkmodules.vtkCommonCore import vtkCommand
+
+    def drawn(*_):
+        if not self.build_when_drawn or self._active:
+            return
+        if self._building is not None and not self._building.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return      # no running loop (a test window, a tool): build on demand
+        # after the frame, never inside it
+        loop.call_soon(lambda: self.wanted() and self.requestBuild())
+
+    self._observers.append((window, window.AddObserver(vtkCommand.EndEvent, drawn, -1.0)))
+
+
+_attachA25.__wrapped__ = _attachLocal
+_attachA25.__name__ = 'attach'
+_attachA25.__qualname__ = 'InteractionDetail.attach'
+InteractionDetail.attach = _attachA25
+# ==== end of the R11.14 A2.5 block ==========================================
+

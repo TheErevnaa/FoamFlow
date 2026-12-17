@@ -49,6 +49,11 @@ class ResultsCanvas(VisualReportView):
         # patches come back at release.  Other actors (graphics, previews) are left alone.
         self.interactionDetail = InteractionDetail(
             self._view.renderer(), min_part_cells=2_000, exclude=lambda actor: not isMeshPart(actor))
+        # R11.14 A2.5 (FF-1115i): stand-ins only where full detail rotates slowly
+        # (10 M triangles with edges, 20 M without, or slow frames), built after the
+        # first frame rather than at the first drag.
+        self.interactionDetail.by_triangles = True
+        self.interactionDetail.build_when_drawn = True
         self.interactionDetail.attach(self._view.interactor())
         self._applyMeshSnapshot(provider.snapshot())
 

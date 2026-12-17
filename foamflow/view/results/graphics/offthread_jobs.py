@@ -27,6 +27,13 @@ for a capture that cannot await: it is registered with
 waits (without re-entering the event loop) until the VTK worker is idle,
 then applies every job's finished result, and computes a job that has not
 reached the worker yet right here; the job's own task then drops its result.
+
+A compute over a volume the data server holds (``ref=`` with
+``volume_ops.client.isRemote(ref)``) never runs on the GUI thread: its
+request waits for the event loop, which the GUI thread is.  ``runSync`` then
+goes through the worker (``submit``), ``settle`` leaves such a job to the
+worker, and the blocking settle does not wait for the worker while one is in
+flight (the worker may be waiting for the loop the GUI thread is blocking).
 """
 from __future__ import annotations
 
@@ -141,6 +148,17 @@ async def working():
             marker.set_result(None)
 
 
+def isRemoteRef(ref) -> bool:
+    """``ref`` names a volume the data server holds (its compute must not run here)."""
+    if ref is None:
+        return False
+    try:
+        from foamflow.volume_ops import client
+        return bool(client.isRemote(ref))
+    except Exception:  # noqa: BLE001 - no volume_ops: nothing is remote
+        return False
+
+
 def settle() -> None:
     """Blocking ``waitSettled`` for a capture that cannot await (GUI thread).
 
@@ -152,6 +170,13 @@ def settle() -> None:
     if not jobs:
         return
     if vtk_threads.isWorkerThread():
+        return
+    if any(job.remote for job in jobs):
+        # a remote compute in the worker waits for the event loop (this thread): blocking here
+        # would deadlock; the async waitSettled is the way to wait for it
+        for job in jobs:
+            if not job.remote:
+                job.settle()
         return
     vtk_threads.waitWorkerIdleBlocking()
     for job in jobs:
@@ -191,8 +216,9 @@ def _setAbort(filters: Iterable, value: int) -> None:
 class _Box:
     """The worker/GUI hand-over of one submitted request."""
 
-    def __init__(self, generation, compute, apply, abortables):
+    def __init__(self, generation, compute, apply, abortables, remote=False):
         self.generation = generation
+        self.remote = remote
         self.compute = compute
         self.apply = apply
         self.abortables = abortables
@@ -247,21 +273,34 @@ class LatestJob:
             self.dropped += 1   # its result (if any) is never applied
         return self.generation
 
-    def runSync(self, compute, apply):
-        """The synchronous path: compute and apply on the calling thread."""
+    @property
+    def remote(self) -> bool:
+        """The request in flight computes over a volume the data server holds."""
+        box = self._box
+        return bool(box is not None and box.remote and self.pending)
+
+    def runSync(self, compute, apply, *, ref=None):
+        """The synchronous path: compute and apply on the calling thread.
+
+        With a ``ref`` the data server holds (``isRemoteRef``) the compute cannot run on the
+        GUI thread: it goes through the worker (``submit``) and None is returned; ``apply``
+        runs when the answer is in."""
+        if isRemoteRef(ref) and not vtk_threads.isWorkerThread():
+            self.submit(compute, apply, ref=ref)
+            return None
         self.supersede()
         result = compute()
         apply(result)
         self.applied += 1
         return result
 
-    def submit(self, compute, apply, *, abortables=()) -> asyncio.Task:
+    def submit(self, compute, apply, *, abortables=(), ref=None) -> asyncio.Task:
         """Start ``compute`` in the VTK worker; ``apply(result)`` runs on the
         GUI thread if the request is still the latest and the owner alive."""
         generation = self.supersede()
         abortables = tuple(abortables)
         self._abortables = abortables
-        box = _Box(generation, compute, apply, abortables)
+        box = _Box(generation, compute, apply, abortables, remote=isRemoteRef(ref))
         self._box = box
 
         def work():
@@ -295,6 +334,8 @@ class LatestJob:
             return
         with box.lock:
             state = box.state
+            if state == 'queued' and box.remote:
+                return                 # a remote compute runs only in the worker
             if state == 'queued':
                 box.state = 'claimed'
         if state == 'running':
@@ -314,13 +355,14 @@ class LatestJob:
         box.apply(result)
         self.applied += 1
 
-    async def run(self, compute, apply, *, abortables=()):
+    async def run(self, compute, apply, *, abortables=(), ref=None):
         """``submit`` and wait until this owner has no job in flight.
 
         A superseded request returns (None) instead of raising, once the
         newer one is settled, so the caller always continues on a settled
         state."""
-        task = self.submit(compute, apply, abortables=abortables)
+        extra = {'ref': ref} if ref is not None else {}
+        task = self.submit(compute, apply, abortables=abortables, **extra)
         try:
             await task
         except asyncio.CancelledError:

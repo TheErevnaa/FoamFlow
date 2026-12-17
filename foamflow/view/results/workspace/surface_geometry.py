@@ -164,18 +164,10 @@ def cellSetNames(caseRoot=None) -> list[str]:
 
 def _surfaceOf(data):
     """A polydata with polygons for ``data`` (boundary patches may come as a
-    multiblock or an unstructured grid)."""
-    from vtkmodules.vtkCommonDataModel import vtkPolyData
-    from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter, vtkCompositeDataGeometryFilter
-    if isinstance(data, vtkPolyData):
-        return data
-    if data.IsA('vtkCompositeDataSet'):
-        f = vtkCompositeDataGeometryFilter()
-    else:
-        f = vtkDataSetSurfaceFilter()
-    f.SetInputData(data)
-    f.Update()
-    return f.GetOutput()
+    multiblock or an unstructured grid).  R11.14 A2.4 P4: the filter is
+    ``volume_ops._pick``'s; only patch surfaces come here."""
+    from foamflow.volume_ops import _pick
+    return _pick.surfaceOf(data)
 
 
 def faceCentresNormalsAreas(data):
@@ -268,17 +260,51 @@ def internalMesh(snapshot=None):
     return next(iter(snapshot.regions.values()))
 
 
+_held = None            # volume_refs.HeldVolumes of the snapped-to mesh (one at a time)
+_answers: dict = {}     # (ref key, point) -> centre that came back in server mode
+
+
 def nearestCellCentre(point, mesh) -> Vec:
-    """The cell centre (of ``mesh``, a VTK data set) nearest to ``point``."""
-    if mesh is None or mesh.GetNumberOfCells() == 0:
+    """The cell centre (of ``mesh``, a VTK data set or a ``VolumeRef``) nearest to
+    ``point``.
+
+    R11.14 A2.4 P4 (FF-1115w): the ``locate.nearest`` request where the mesh is
+    held (FRZ-01: centres and their locator built once per mesh).  Local mode
+    answers now.  Server mode sends the request and asks the user to apply again;
+    the answer is then ready."""
+    global _held
+    from foamflow import volume_ops
+    from foamflow.view.results.volume_refs import HeldVolumes, blockingOr, localMode
+    if isinstance(mesh, volume_ops.VolumeRef):
+        ref = mesh
+    else:
+        if mesh is None or mesh.GetNumberOfCells() == 0:
+            raise GeometryError('Load the mesh first to snap to a cell centre.')
+        if _held is None:
+            _held = HeldVolumes()
+        ref = _held.refFor(mesh, mesh, key='snap')
+    if ref is None or not ref.GetNumberOfCells():
         raise GeometryError('Load the mesh first to snap to a cell centre.')
-    # FRZ-01: the cell centres and their locator are built once per mesh, not per snap.
-    from foamflow.mesh import cell_locator_cache
-    out, locator = cell_locator_cache.cellCentreLocator(mesh)
-    index = locator.FindClosestPoint(list(point))
-    if index < 0:
-        raise GeometryError('No cell found near that point.')
-    return tuple(out.GetPoint(index))
+    point = [float(v) for v in point]
+    key = (ref.key if hasattr(ref, 'key') else id(ref), tuple(point))
+    if key in _answers:
+        centre = _answers.pop(key)
+        if centre is None:
+            raise GeometryError('No cell found near that point.')
+        return centre
+
+    def found(result):
+        centre = result.value.get('centre')
+        centre = tuple(float(v) for v in centre) if centre is not None else None
+        if not localMode(ref):
+            _answers[key] = centre
+        elif centre is None:
+            raise GeometryError('No cell found near that point.')
+        return centre
+    centre = blockingOr('locate.nearest', {'point': point}, ref, found, name='nearest cell centre')
+    if centre is None:
+        raise GeometryError('Finding the nearest cell centre; apply again in a moment.')
+    return centre
 
 
 def nearestFaceCentre(point, datasets: Iterable) -> Vec:
@@ -301,11 +327,8 @@ def _cellArray(data, fieldName: str, component=None):
     surface = _surfaceOf(data)
     array = surface.GetCellData().GetArray(fieldName)
     if array is None:
-        from vtkmodules.vtkFiltersCore import vtkPointDataToCellData
-        f = vtkPointDataToCellData()
-        f.SetInputData(surface)
-        f.Update()
-        surface = f.GetOutput()
+        from foamflow.volume_ops import _pick
+        surface = _pick.pointToCellData(surface)
         array = surface.GetCellData().GetArray(fieldName)
     if array is None:
         raise GeometryError(f'The field {fieldName} is not on that patch at this time.')
@@ -348,3 +371,35 @@ def fieldRange(data, fieldName: str, component=None) -> tuple[float, float]:
             lo, hi = array.GetRange(-1)   # magnitude
         return float(lo), float(hi)
     raise GeometryError(f'The field {fieldName} is not loaded at this time.')
+
+
+# ==== R11.14 win tail block: "Snap to cell centre" answers on the first Apply ======================
+# Appended so no register-cited line above moves.  Server mode: the editor's Apply awaits the
+# ``locate.nearest`` answer first (``prepareNearestCellCentre``), so ``nearestCellCentre`` finds it ready
+# and never asks the user to apply again.  Local mode: nothing to prepare (it answers at once).
+async def prepareNearestCellCentre(point, mesh) -> None:
+    """Server mode: ask ``locate.nearest`` for ``point`` now and keep the answer for the
+    next ``nearestCellCentre(point, mesh)``.  Local mode: no-op."""
+    global _held
+    from foamflow import volume_ops
+    from foamflow.view.results.volume_refs import HeldVolumes, localMode
+    if localMode():                 # no data server running
+        return
+    if isinstance(mesh, volume_ops.VolumeRef):
+        ref = mesh
+    else:
+        if mesh is None or not hasattr(mesh, 'GetNumberOfCells') or mesh.GetNumberOfCells() == 0:
+            return
+        if _held is None:
+            _held = HeldVolumes()
+        ref = _held.refFor(mesh, mesh, key='snap')
+    if ref is None or not ref.GetNumberOfCells() or localMode(ref):    # a window-held mesh answers at once
+        return
+    point = [float(v) for v in point]
+    key = (ref.key if hasattr(ref, 'key') else id(ref), tuple(point))
+    if key in _answers:
+        return
+    result = await volume_ops.request('locate.nearest', {'point': point}, ref)
+    centre = result.value.get('centre')
+    _answers[key] = tuple(float(v) for v in centre) if centre is not None else None
+# ==== end of the R11.14 win tail block ==============================================================

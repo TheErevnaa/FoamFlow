@@ -43,11 +43,11 @@ class RunConditionsPage(ContentPage):
         self._ui.timeSteppingMethod.addItem(self.tr('Fixed'), TimeSteppingMethod.FIXED)
         self._ui.timeSteppingMethod.addItem(self.tr('Adaptive'), TimeSteppingMethod.ADAPTIVE)
 
-        # Binary is intentionally not offered: control_dict.py forces writeFormat
-        # ascii so the GUI's PyFoam re-read of result fields never hits an
-        # unparseable binary file. Exposing a Binary choice the backend ignores
-        # is misleading. (Stored 'binary' from old projects is tolerated in _load.)
-        self._ui.dataWriteFormat.addItem(self.tr('ASCII'), DataWriteFormat.ASCII); self._ui.dataWriteFormat.setVisible(False); self._ui.label_8.setVisible(False)  # FA-RG-14: one choice, nothing to decide
+        # FF-1114p (R11.14 A2.2): Binary and ASCII offered; default Binary (owner-approved exception 2026-12-15
+        # to "defaults from v13"). Generation still writes ASCII (control_dict.py); the stored format goes into
+        # controlDict just before the solver starts and back to ascii when it exits (solver_write_format.py).
+        self._ui.dataWriteFormat.addItem(self.tr('Binary'), DataWriteFormat.BINARY)
+        self._ui.dataWriteFormat.addItem(self.tr('ASCII'), DataWriteFormat.ASCII)
 
         self._xpath = RunCalculationDB.RUN_CALCULATION_XPATH + '/runConditions'
 
@@ -430,9 +430,8 @@ class RunConditionsPage(ContentPage):
         self._ui.maximumNumberODataFiles.setText(db.getValue(self._xpath + '/maximumNumberOfDataFiles'))
         writeFormatIndex = self._ui.dataWriteFormat.findData(
             DataWriteFormat(db.getValue(self._xpath + '/dataWriteFormat')))
-        if writeFormatIndex < 0:
-            # Old project stored 'binary', which is no longer offered; show ASCII.
-            writeFormatIndex = self._ui.dataWriteFormat.findData(DataWriteFormat.ASCII)
+        if writeFormatIndex < 0:   # cannot happen (the schema allows binary|ascii); show the default
+            writeFormatIndex = self._ui.dataWriteFormat.findData(DataWriteFormat.BINARY)
         self._ui.dataWriteFormat.setCurrentIndex(writeFormatIndex)
         self._ui.dataWritePrecision.setText(db.getValue(self._xpath + '/dataWritePrecision'))
         self._ui.timePrecision.setText(db.getValue(self._xpath + '/timePrecision'))

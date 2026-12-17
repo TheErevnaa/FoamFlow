@@ -197,3 +197,51 @@ TABLES = [
 
 __all__ = ['TREATMENTS', 'RELATIVE', 'NOT_ENTERING', 'pressure_steps', 'offered_treatments', 'phases', 'values_of',
            'flow_rate_refusal', 'steps', 'TABLES']
+
+
+# ------------------------------------------------------- FF-1119l (R11.18 g1, owner YES 2026-12-16; module tail)
+# The waveTransmissive gamma of the inlet treatment, Automatic (Cp/Cv of the gas) or typed (> 1), in group
+# inlet_pressure: fields wave_gamma_automatic / wave_gamma, leaves waveGammaAutomatic / waveGamma beside
+# pressureTreatment (v13/wave_gamma.py). Appended at the tail so the lines cited above stay where they are.
+import dataclasses as _dc  # noqa: E402
+
+_pressure_steps_before_gamma = pressure_steps
+
+
+def pressure_steps(db, bxpath: str, relative: str, value, gamma_automatic=True, gamma='') -> list:  # noqa: F811
+    """The treatment (empty: fieldDefault), then the gamma leaves (ValueError on a typed value <= 1)."""
+    from foamflow.openfoam.v13 import wave_gamma
+    gamma_steps = wave_gamma.steps(db, bxpath + relative, gamma_automatic is not False, gamma,
+                                   'wave_gamma_automatic', 'wave_gamma')
+    return _pressure_steps_before_gamma(db, bxpath, relative, value) + gamma_steps
+
+
+def _p_read_gamma(db, ctx):
+    from foamflow.openfoam.v13 import wave_gamma
+    automatic, typed = wave_gamma.stored(db, ctx['xpath'] + RELATIVE[ctx['type']])
+    return {**_p_read(db, ctx), 'wave_gamma_automatic': automatic, 'wave_gamma': typed}
+
+
+def _p_check(values, env=None):
+    from foamflow.openfoam.v13 import wave_gamma
+    try:
+        wave_gamma.typed_text(values.get('wave_gamma'), values.get('wave_gamma_automatic', True) is not False)
+    except ValueError as e:
+        msg = str(e)
+        return 'wave_gamma', ('not_a_number' if 'a number is needed' in msg else 'out_of_range'), msg
+    return None
+
+
+def _p_write_gamma(db, ctx, values, labels, env):
+    return pressure_steps(db, ctx['xpath'], RELATIVE[ctx['type']], values.get('pressure_treatment'),
+                          values.get('wave_gamma_automatic', True), values.get('wave_gamma') or '')
+
+
+_GAMMA_FIELDS = (
+    Field('wave_gamma_automatic', '', 'bool', 'gamma Automatic', leaf=False,
+          description='true (default): the waveTransmissive gamma is Cp/Cv of the region gas; '
+                      'false: wave_gamma is written'),
+    Field('wave_gamma', '', 'text', 'Ratio of specific heats gamma (Cp/Cv)', leaf=False,
+          description='a number > 1, written when wave_gamma_automatic is false (FF-1119l)'))
+TABLES = [_dc.replace(t, read=_p_read_gamma, check=_p_check, write=_p_write_gamma,
+                      fields=tuple(t.fields) + _GAMMA_FIELDS) if t.key == 'inlet_pressure' else t for t in TABLES]

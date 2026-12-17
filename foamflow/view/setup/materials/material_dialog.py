@@ -569,8 +569,8 @@ class MaterialDialog(ResizableDialog):
         if self._phase == Phase.GAS:
             self._ui.sutherlandCoefficient.setText(_optional(self._xpath + '/transport/sutherland/coefficient'))
             self._ui.sutherlandTemperature.setText(_optional(self._xpath + '/transport/sutherland/temperature'))
-            self._ui.sutherlandPrandtlNumber.setVisible(False)  # FA-RG2-5: OpenFOAM 13 sutherlandTransport
-            self._ui.label_sutherlandPr.setVisible(False)       # reads only As and Ts, never Pr
+            self._ui.sutherlandPrandtlNumber.setText(_optional(  # FF-0989: shown again (FA-RG2-5 hid it); blank =
+                self._xpath + '/transport/sutherland/prandtlNumber'))  # not set; smoluchowskiJumpT is its one reader
 
         self._ui.molecularWeight.setText(_optional(self._xpath + '/molecularWeight'))
         self._chemicalFormulaEdit.setText(_optional(self._xpath + '/chemicalFormula'))
@@ -2171,3 +2171,21 @@ def _load_df11(self):
 
 functools.update_wrapper(_load_df11, _load_before_df11)
 MaterialDialog._load = _load_df11
+
+
+# FF-0989 (R11.14 lane B): the Sutherland Prandtl number is a setting of materials.material.set again. FA-RG2-5
+# (4080e1f0) hid the field because OpenFOAM 13 sutherlandTransport reads only As and Ts; its one v13 reader is the
+# smoluchowskiJumpT wall condition (shockFluid, smoluchowskiJumpTFvPatchScalarField.C:157-166, lookup with no
+# default). Blank means not set (nothing is written); the set refuses a blank one when such a wall needs it.
+# Appended so no cited line moves (FF-H712).
+_settings_before_ff0989 = MaterialDialog.settings
+
+
+def _settingsWithSutherlandPr(self) -> dict:
+    s = _settings_before_ff0989(self)
+    if 'sutherland_coefficient' in s:            # the keys materials.material.get gives a gas material
+        s['sutherland_prandtl_number'] = self._ui.sutherlandPrandtlNumber.text()
+    return s
+
+
+MaterialDialog.settings = _settingsWithSutherlandPr

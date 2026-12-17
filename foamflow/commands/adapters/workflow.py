@@ -141,6 +141,9 @@ def _batch_cases(value):
 RESULT_DATA = {'workflow.snapshot': lambda v: None if v is None else v.to_dict(),
                'workflow.detect_manual_edits': lambda v: None if v is None else v.to_dict(),
                'batch.load_case': _case_data, 'case.load_live': _case_data}
+# R11.20 F9: the rows came back as StatusRow object repr text
+RESULT_DATA['workflow.status_rows'] = lambda v: [] if v is None else [
+    {'item': r.item, 'status': getattr(r.status, 'value', r.status), 'details': r.details} for r in v]
 # FF-0273: op id -> {parameter: how its JSON value becomes what the facade takes}
 PARAM_DATA = {'batch.load_case': {'case': _batch_case},
               'run.batch': {'cases': _batch_cases}}           # APP_FAULTS G-S4: items arrived as dicts

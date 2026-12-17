@@ -8,13 +8,19 @@ until the next mesh is published (MeshDatasetProvider.replace/clear calls
 ``clear``).  The async accessors build it in the VTK worker thread.
 
 No rendering imports: services/results_api/_geometry.py uses this module too.
+
+R11.14 A2.4 P4: the locator builds are ``foamflow.volume_ops._pick``'s (the same
+ones the ``locate.point`` / ``locate.nearest`` requests use where the volume is
+held).  This cache serves datasets that are in this process: patch surfaces,
+the results API, scripts.  The window's point-in-mesh tests ask the request
+(``foamflow.mesh.volume_locate``).
 """
 from __future__ import annotations
 
 import logging
 import threading
 
-from vtkmodules.vtkCommonDataModel import vtkPointLocator, vtkStaticCellLocator
+from foamflow.volume_ops import _pick
 
 logger = logging.getLogger(__name__)
 
@@ -55,9 +61,7 @@ def buildLocator(dataSet):
     """The cell locator of ``dataSet``, built on the calling thread the first time."""
     locator = cachedLocator(dataSet)
     if locator is None:
-        locator = vtkStaticCellLocator()
-        locator.SetDataSet(dataSet)
-        locator.BuildLocator()
+        locator = _pick.buildCellLocator(dataSet)
         _store(_cellLocators, dataSet, locator)
     return locator
 
@@ -66,21 +70,16 @@ def outsideBounds(point, dataSet) -> bool:
     """True when ``point`` is clearly outside the bounding box of ``dataSet``.
 
     A small margin keeps points on the boundary for the exact locator test."""
-    bounds = dataSet.GetBounds()
-    if bounds[1] < bounds[0]:
-        return True
-    span = max(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4], 0.0)
-    margin = span * 1e-6
-    for axis in range(3):
-        value = float(point[axis])
-        if value < bounds[2 * axis] - margin or value > bounds[2 * axis + 1] + margin:
-            return True
-    return False
+    return _pick.outsideBounds(point, dataSet.GetBounds())
 
 
 def pointInDataSet(point, dataSet) -> bool:
     """Synchronous point-in-mesh test: bounding-box pre-check, then the cached locator
     (built here, once, if no async caller built it yet)."""
+    if _isRef(dataSet):     # r1114-enf: the cells are held by volume_ops (the data server)
+        from foamflow import volume_ops
+        return bool(volume_ops.client.requestBlocking('locate.point', {'point': list(point)},
+                                                      dataSet).value.get('inside'))
     if dataSet is None or dataSet.GetNumberOfCells() == 0:
         return False
     if outsideBounds(point, dataSet):
@@ -105,6 +104,10 @@ async def locatorAsync(dataSet):
 
 async def pointInDataSetAsync(point, dataSet) -> bool:
     """Like ``pointInDataSet``; a locator that is not built yet is built off the GUI thread."""
+    if _isRef(dataSet):     # r1114-enf: the cells are held by volume_ops (the data server)
+        from foamflow import volume_ops
+        result = await volume_ops.request('locate.point', {'point': [float(v) for v in point]}, dataSet)
+        return bool(result.value.get('inside'))
     if dataSet is None or dataSet.GetNumberOfCells() == 0:
         return False
     if outsideBounds(point, dataSet):
@@ -117,15 +120,7 @@ def cellCentreLocator(dataSet):
     """(cell centres polydata, point locator over them) of ``dataSet``, built once."""
     value = _cached(_centreLocators, dataSet)
     if value is None:
-        from vtkmodules.vtkFiltersCore import vtkCellCenters
-        centres = vtkCellCenters()
-        centres.SetInputData(dataSet)
-        centres.Update()
-        out = centres.GetOutput()
-        locator = vtkPointLocator()
-        locator.SetDataSet(out)
-        locator.BuildLocator()
-        value = (out, locator)
+        value = _pick.buildCentreLocator(dataSet)
         _store(_centreLocators, dataSet, value)
     return value
 
@@ -140,3 +135,9 @@ def clear() -> None:
 def size() -> int:
     with _lock:
         return len(_cellLocators) + len(_centreLocators)
+
+
+def _isRef(dataSet) -> bool:
+    """r1114-enf: ``dataSet`` is a ``VolumeRef`` (ENFORCE: the Setup cells stay in the data server)."""
+    from foamflow.volume_ops.ref import VolumeRef
+    return isinstance(dataSet, VolumeRef)

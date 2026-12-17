@@ -19,7 +19,9 @@ XPATH = '/runCalculation/runConditions'
 NS = 'https://foamflow.org'
 
 TIME_STEPPING_METHODS = ('fixed', 'adaptive')
-DATA_WRITE_FORMATS = ('ascii',)     # binary is not offered: the case is always written ascii (FA-RG-14)
+# FF-1114p (R11.14 A2.2): both v13 formats are offered again; the solver writes its results in the stored
+# format (generation and the setup tools keep ascii). Default binary: owner-approved exception 2026-12-15.
+DATA_WRITE_FORMATS = ('binary', 'ascii')
 USER_TIME_TYPES = ('real', 'engine')
 START_FROM = ('startTime', 'firstTime', 'latestTime')
 STOP_AT = ('endTime', 'nextWrite')
@@ -79,8 +81,6 @@ def read(db) -> dict:
            if leaf and key not in LTS_KEYS + ('yref',) and kind != 'bool'}
     out.update({key: _leaf(db, key) for key in LTS_KEYS + ('yref',)})
     out['retain_only_most_recent_files'] = db.getValue(f'{XPATH}/retainOnlyTheMostRecentFiles') == 'true'
-    if out['data_write_format'] not in DATA_WRITE_FORMATS:
-        out['data_write_format'] = 'ascii'          # an old project's binary is shown (and saved) as ascii
     out['user_time_type'] = RunCalculationDB.getUserTimeType(db)
     out['engine_omega'] = str(RunCalculationDB.getEngineOmega(db)).split('[')[0].strip()
     out['start_time'] = RunCalculationDB.getStartTime(db)

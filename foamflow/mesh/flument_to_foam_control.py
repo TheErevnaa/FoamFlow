@@ -50,9 +50,6 @@ _ZONE_DECLARATION = re.compile(rb'\(\s*(?:45|39)\s*\(\s*(\d+)\s+(\S+)\s+([^)\s]+
 _CELL_SECTION = re.compile(
     rb'\(\s*(?:12|2012|3012)\s*\(\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)')
 
-_ZONE_ENTRY = re.compile(
-    r'([^\s{}()]+)\s*\{[^{}]*?cellLabels\s+(?:List<label>\s*)?(\d+)\s*\(([^)]*)\)', re.S)
-
 
 class FluentImportError(RuntimeError):
     pass
@@ -95,22 +92,16 @@ def readFluentCellZoneTypes(path) -> dict:
 
 
 def readCellZoneLabels(path) -> dict:
-    """Read an ascii constant/polyMesh/cellZones: {zone name: [cell labels]}."""
-    text = Path(path).read_text(encoding='latin-1')
-    if re.search(r'format\s+binary\s*;', text[:2000]):
-        raise FluentImportError('The converted cellZones file is binary; set writeFormat to ascii.')
+    """Read the converted constant/polyMesh/cellZones: {zone name: [cell labels]}.
 
-    zones = {}
-    for match in _ZONE_ENTRY.finditer(text):
-        labels = [int(v) for v in match.group(3).split()]
-        if len(labels) != int(match.group(2)):
-            raise FluentImportError(f'Cell zone "{match.group(1)}" has a malformed cell list.')
-        zones[match.group(1)] = labels
-
-    if not zones and 'cellLabels' in text:
-        raise FluentImportError('The cellZones file could not be read.')
-
-    return zones
+    ASCII or binary (FF-1114s): fluentMeshToFoam follows the case controlDict ``writeFormat``; a binary zone
+    list is ``M(raw 32-bit labels)`` (v13 UListIO.C:96-162), read by ``polymesh_io.read_zone_file``."""
+    from foamflow.services.dynamic_mesh.remesh.polymesh_io import read_zone_file
+    try:
+        zones = read_zone_file(path, 'cellLabels')
+    except ValueError as ex:
+        raise FluentImportError(f'The cellZones file could not be read: {ex}') from ex
+    return {name: labels.tolist() for name, labels in zones.items()}
 
 
 def writeCellZoneLabels(path, zones: dict):

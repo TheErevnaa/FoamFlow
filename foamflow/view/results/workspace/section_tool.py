@@ -6,7 +6,9 @@
 end-of-file seam in ``results_workspace_page``).  It wires the merged parts:
 
 * ``section_gizmo.SectionGizmo``      the draggable plane in the viewport;
-* ``section_cut.LiveSectionCut``      the per-move cut of the graphic's mesh;
+* ``section_cut.SectionHandle``       the per-move cut of the graphic's volume, run where the
+                                     volume is held (``section.*`` requests, R11.14 A2.4 P4;
+                                     the engine is ``volume_ops._section.LiveSectionCut``);
 * ``section_save``                    ``save_plane`` / ``DragSuppression`` / copy;
 * ``section_panel.SectionPanel``      the numeric panel.
 
@@ -286,9 +288,10 @@ class SectionToolController(QObject):
         self._plane: Optional[SectionPlane] = None
         self._bounds = (0.0, 1.0, 0.0, 1.0, 0.0, 1.0)
         self._step = 0.1
-        self._cuts = {}                # graphic uuid -> (mesh, LiveSectionCut)
-        self._prep = {}                # GH S11: graphic uuid -> (mesh, task) building a large cut
-        self._exactJobs = {}           # GH S11: graphic uuid -> LatestJob (exact cut, worker)
+        self._cuts = {}                # graphic uuid -> (VolumeRef, section_cut.SectionHandle)
+        self._prep = {}                # GH S11: graphic uuid -> (VolumeRef, task) preparing a large cut
+        self._exactJobs = {}           # GH S11: graphic uuid -> section_cut.LatestCut (latest wins)
+        self._ownRefs = None           # A2.4 P4: volume_refs.HeldVolumes (meshes held here)
         self._suppression = None
         self._nameMemo = None          # (restore, cached) while a gesture is open
         self._burst = False            # a gesture (drag / slider / typing) is open
@@ -452,7 +455,7 @@ class SectionToolController(QObject):
         self._bounds, nCells = self._modelBounds(rendering, origin)
         self._step = cell_step(self._bounds, nCells)
         self._lastSaved = _saveKey(origin, self._plane.normal)
-        self._cuts.clear()
+        self._clearCuts()
         self._suppression = DragSuppression(uuid)
         self._rescale = True           # R6 SURF-04: an auto-range legend follows the plane
         self._rangeNotes = []
@@ -544,8 +547,8 @@ class SectionToolController(QObject):
             panel.hide()
             panel.setParent(None)
             panel.deleteLater()
-        self._cuts.clear()
         self._dropOffThread()
+        self._clearCuts()
         self._uuid = None
         self._plane = None
         self._burst = self._dragging = self._dirty = False
@@ -771,20 +774,55 @@ class SectionToolController(QObject):
             self._display(self._plane.origin(), self._plane.normal, exact=False)
 
     def _cutFor(self, control):
-        """The persistent cutter of ``control``'s graphic (rebuilt if its mesh changed)."""
-        graphic = control._graphic
-        mesh = getattr(graphic, 'internalMesh', None) or control._internalMesh
-        key = graphic.uuid
+        """The section handle of ``control``'s graphic (a new one when its volume changed).
+
+        R11.14 A2.4 P4: the cut runs where the volume is held (``section.*``
+        requests of ``foamflow.volume_ops``), not on a mesh in the window."""
+        from foamflow.view.results.workspace.section_cut import SectionHandle
+        ref = self._sectionRef(control)
+        key = control._graphic.uuid
         held = self._cuts.get(key)
-        if held is None or held[0] is not mesh:
-            from foamflow.view.results.workspace.section_cut import LiveSectionCut
-            cut = LiveSectionCut(mesh)
+        if held is None or held[0] is not ref:
+            cut = SectionHandle(ref, self._handleName(key))
             self._applyBoundsClip(cut)
-            if self._burst:
-                cut.begin_drag()
-            self._cuts[key] = (mesh, cut)
+            self._installCut(key, ref, cut)
             return cut
         return held[1]
+
+    # -- A2.4 P4: the volume the section is cut from ------------------------- #
+    def _handleName(self, key) -> str:
+        return f'section:{id(self):x}:{key}'
+
+    def _sectionRef(self, control):
+        """The ``VolumeRef`` of ``control``'s graphic.  A mesh that was never
+        handed to volume_ops (scripts, tests) is held here, once per mesh."""
+        from foamflow.view.results.volume_refs import HeldVolumes
+        if self._ownRefs is None:
+            self._ownRefs = HeldVolumes()
+        ref = self._ownRefs.refFor(control._graphic, self._meshOf(control), key=control._graphic.uuid)
+        if ref is None:
+            raise ValueError('the graphic has no volume to cut')
+        return ref
+
+    def _installCut(self, key, ref, cut) -> None:
+        if self._burst:
+            cut.begin_drag()
+        old = self._cuts.get(key)
+        if old is not None and old[1] is not cut:
+            old[1].release()
+        self._cuts[key] = (ref, cut)
+
+    def _clearCuts(self) -> None:
+        """Release the prepared cuts (and the meshes held here) where they are held."""
+        cuts, self._cuts = self._cuts, {}
+        for _ref, cut in cuts.values():
+            try:
+                cut.release()
+            except Exception:                               # noqa: BLE001
+                logger.debug('section tool: cut release failed', exc_info=True)
+        own, self._ownRefs = self._ownRefs, None
+        if own is not None:
+            own.release()
 
     def _boundsClip(self):
         """``(bounds_min, bounds_max)`` of a bounded plane scaffold, else (None, None)."""
@@ -812,89 +850,85 @@ class SectionToolController(QObject):
 
     def _readyCut(self, control, *, now: bool = False):
         """The prepared cut of ``control``'s large mesh, or None while it is
-        built in the VTK worker (the build is started here if needed).  With
-        ``now`` (a sweep frame is captured right after) it is built here."""
-        mesh = self._meshOf(control)
+        prepared where the volume is (the request is sent here if needed).  With
+        ``now`` (a sweep frame is captured right after) it is prepared here
+        (local mode; server mode keeps the request and shows the last frame)."""
+        from foamflow.view.results.graphics import offthread_jobs
+        from foamflow.view.results.workspace.section_cut import SectionHandle
+        ref = self._sectionRef(control)
         key = control._graphic.uuid
         held = self._cuts.get(key)
-        if held is not None and held[0] is mesh:
+        if held is not None and held[0] is ref:
             return held[1]
+        canBlock = SectionHandle.canBlock(ref)
         prep = self._prep.get(key)
-        if prep is not None and prep[0] is mesh and not prep[1].done():
-            if not now:
+        if prep is not None and prep[0] is ref and not prep[1].done():
+            if not (now and canBlock):
                 return None
             prep[1].cancel()
-        from foamflow.view.results.graphics import offthread_jobs
-        from foamflow.view.results.workspace import section_cut
-        snapshot = section_cut.snapshot_mesh(mesh)
         bmin, bmax = self._boundsClip()
+        cut = SectionHandle(ref, self._handleName(key), bmin, bmax)
         holder = {}
-        if now:
+        if canBlock and (now or not _loopRunning()):    # sweep frame, or no event loop (scripts, tests)
             self._prep.pop(key, None)
-            cut = section_cut.prepared_cut(snapshot, bmin, bmax)
-            if self._burst:
-                cut.begin_drag()
-            self._cuts[key] = (mesh, cut)
+            cut.prepare()
+            self._installCut(key, ref, cut)
             return cut
 
         async def build():
-            from foamflow_core.vtk_threads import vtk_run_in_thread
-            cut = await vtk_run_in_thread(section_cut.prepared_cut, snapshot, bmin, bmax)
+            await cut.prepareAsync()
             if (self._disposed or not self.isActive()
                     or self._prep.get(key, (None, None))[1] is not holder.get('task')):
+                cut.release()
                 return              # tool closed or mesh changed meanwhile: dropped
             self._prep.pop(key, None)
-            if self._burst:
-                cut.begin_drag()
-            self._cuts[key] = (mesh, cut)
+            self._installCut(key, ref, cut)
             if self._dirty and self._plane is not None:
                 self._display(self._plane.origin(), self._plane.normal, exact=False)
 
-        if not _loopRunning():      # no event loop (scripts, tests): build here
-            cut = section_cut.prepared_cut(snapshot, bmin, bmax)
-            if self._burst:
-                cut.begin_drag()
-            self._cuts[key] = (mesh, cut)
-            return cut
         task = tasks.spawn(build(), owner=self, name='section cut prepare')
         holder['task'] = task
-        self._prep[key] = (mesh, task)
+        self._prep[key] = (ref, task)
         offthread_jobs.track(task)
         return None
 
-    def _scheduleExact(self, control, cut, origin, normal, *, rescale: bool):
-        """The exact cut of a large mesh in the VTK worker; put in place (and
-        the colours re-ranged when ``rescale``) when it is still the latest."""
-        from foamflow.view.results.graphics import offthread_jobs
+    def _scheduleExact(self, control, cut, origin, normal, *, rescale: bool, mode: str = 'exact'):
+        """A cut of a large mesh where the volume is held; put in place (and the
+        colours re-ranged when ``rescale``) when it arrives.  Latest wins
+        (``section_cut.LatestCut``): one cut per graphic in flight, a newer plane
+        replaces the one waiting.  ``mode`` 'reduced': a drag preview (server mode)."""
+        from foamflow.view.results.workspace.section_cut import LatestCut
         key = control._graphic.uuid
         job = self._exactJobs.get(key)
         if job is None:
-            job = offthread_jobs.LatestJob(lambda: self.isActive() and not self._disposed,
-                                           'section cut')
+            job = LatestCut(lambda: self.isActive() and not self._disposed, 'section cut')
             self._exactJobs[key] = job
         origin, normal = tuple(origin), tuple(normal)
+        exact = mode == 'exact'
 
         def apply(pd):
             if getattr(control, '_closed', False) or self._cuts.get(key, (None, None))[1] is not cut:
                 return
             updateControlInPlace(control, pd, self._nameMemo[1] if self._nameMemo else None)
-            if rescale:
+            if rescale and exact:
                 notes = []
                 rescaleToData(control, pd, notes)
                 self._rangeNotes = list(getattr(self, '_rangeNotes', None) or []) + notes
             if self._panel is not None:
-                notes = getattr(self, '_rangeNotes', None)
-                self._panel.setStatus(self._savedText() if self._lastSaved == _saveKey(origin, normal)
-                                      else (notes[0] if rescale and notes else self.tr('Exact section shown')))
+                if not exact:
+                    self._panel.setStatus(self.tr('Reduced preview while moving'))
+                else:
+                    notes = getattr(self, '_rangeNotes', None)
+                    self._panel.setStatus(self._savedText() if self._lastSaved == _saveKey(origin, normal)
+                                          else (notes[0] if rescale and notes else self.tr('Exact section shown')))
             rendering = self._rendering()
             if rendering is not None:
                 rendering.refresh()
 
-        if not _loopRunning():      # no event loop (scripts, tests): cut here
-            apply(cut.cut(origin, normal))
+        if not _loopRunning() and cut.canBlock():      # no event loop (scripts, tests): cut here
+            apply(cut.cut(origin, normal) if exact else cut.preview_reduced(origin, normal))
             return None
-        return job.submit(lambda: cut.cut(origin, normal), apply,
-                          abortables=(cut.exact_filter,))
+        return job.submit(cut, origin, normal, apply, mode)
 
     def _dropOffThread(self) -> None:
         for job in self._exactJobs.values():
@@ -922,15 +956,18 @@ class SectionToolController(QObject):
         t0 = time.perf_counter()
         cutMs = 0.0
         preparing = False
+        from foamflow.view.results.workspace.section_cut import SectionHandle
+        local = SectionHandle.canBlock()    # A2.4 P4: server mode has no sync cut, any size
         for control in self._controls():
             try:
-                if self._isLarge(control):
+                if self._isLarge(control) or not local:
                     cut = self._readyCut(control, now=self._sweep is not None)
                     if cut is None:
                         preparing = True
                         continue
-                    if exact and self._sweep is None:
-                        self._scheduleExact(control, cut, origin, normal, rescale=rescale)
+                    if not local or (exact and self._sweep is None):
+                        self._scheduleExact(control, cut, origin, normal, rescale=rescale,
+                                            mode='exact' if exact else 'reduced')
                         continue
                     if exact:
                         pd, isExact = cut.cut(origin, normal), True
@@ -1460,3 +1497,109 @@ def _attachSectionTools():
 
 
 _attachSectionTools()
+
+
+# ==== R11.14 win tail block: a sweep shows every frame in server mode ===============================
+# Appended so no register-cited line above moves.  Local mode keeps its synchronous tick (each frame is
+# cut and drawn before the next).  Server mode has no sync cut and the drag path is latest-wins, so a
+# timer tick would show (and record) only the frames that happen to arrive.  Here each tick cuts its
+# plane for every control, waits for the answers, draws and records that frame, then lets the next tick
+# go: every plane of the sweep is shown, in order.
+def _sweepMode(self, control) -> str:
+    return 'reduced' if self._isLarge(control) else 'exact'
+
+
+async def _readyCutAsync(self, control):
+    """The prepared cut of ``control``, waiting for its prepare when it is still running."""
+    for _ in range(3):
+        cut = self._readyCut(control)
+        if cut is not None:
+            return cut
+        prep = self._prep.get(control._graphic.uuid)
+        if prep is None:
+            return None
+        try:
+            await asyncio.shield(prep[1])
+        except asyncio.CancelledError:
+            if prep[1].cancelled():
+                continue
+            raise
+    return self._readyCut(control)
+
+
+async def _sweepFrame(self, sweep, i, origin, normal):
+    try:
+        for control in self._controls():
+            if self._sweep is not sweep:
+                return
+            try:
+                cut = await _readyCutAsync(self, control)
+                if cut is None:
+                    continue
+                pd = await cut.cutAsync(origin, normal, _sweepMode(self, control))
+            except LookupError:     # the volume was replaced meanwhile
+                continue
+            except Exception:       # noqa: BLE001 - one control's frame must not stop the sweep
+                logger.exception('section sweep: frame %d failed', i + 1)
+                continue
+            if self._sweep is not sweep or getattr(control, '_closed', False):
+                return
+            updateControlInPlace(control, pd, self._nameMemo[1] if self._nameMemo else None)
+        if self._sweep is not sweep:
+            return
+        rendering = self._rendering()
+        if rendering is not None:
+            rendering.refresh()
+        recorder = sweep['recorder']
+        if recorder is not None and rendering is not None:
+            try:
+                recorder.addFrame(rendering._widget.GetRenderWindow())
+            except Exception as exc:                        # noqa: BLE001
+                logger.warning('section sweep export failed: %s', exc)
+                sweep['note'] = self.tr('Export failed: %s') % exc
+                self._closeRecorder(abort=True)
+        sweep['i'] = i + 1
+        if self._panel is not None and not sweep.get('done'):
+            text = self.tr('Sweep: %d / %d') % (i + 1, len(sweep['offsets']))
+            if sweep.get('note'):
+                text += '; ' + sweep['note']
+            self._panel.setStatus(text)
+    finally:
+        sweep['busy'] = False
+
+
+_sweepTickLocal = SectionToolController._sweepTick
+
+
+def _sweepTickAnyMode(self) -> None:
+    from foamflow.view.results.workspace.section_cut import SectionHandle
+    if SectionHandle.canBlock() or not _loopRunning():
+        return _sweepTickLocal(self)
+    sweep = self._sweep
+    if sweep is None or not self.isActive():
+        self._sweepTimer.stop()
+        return None
+    if sweep.get('busy'):           # the last frame is still being cut: it is shown first
+        return None
+    i = sweep['i']
+    if i >= len(sweep['offsets']):
+        self._finishSweep()
+        return None
+    start = sweep['start']
+    plane = SectionPlane(start.normal, start.ref, sweep['offsets'][i])
+    self._plane = plane
+    origin, normal = plane.origin(), plane.normal
+    if self._gizmo is not None:
+        self._gizmo.setPlane(origin, normal)
+    self._syncPanel()
+    sweep['busy'] = True
+    tasks.spawn(_sweepFrame(self, sweep, i, tuple(origin), tuple(normal)), owner=self,
+                name='section sweep frame', report=False)
+    return None
+
+
+_sweepTickAnyMode.__name__ = '_sweepTick'
+_sweepTickAnyMode.__qualname__ = 'SectionToolController._sweepTick'
+_sweepTickAnyMode.__wrapped__ = _sweepTickLocal
+SectionToolController._sweepTick = _sweepTickAnyMode
+# ==== end of the R11.14 win tail block ==============================================================

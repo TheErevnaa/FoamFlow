@@ -763,3 +763,49 @@ def _listEntryActsInRegion(key: str, entry: dict, index: int, rname: str) -> boo
     from foamflow.openfoam.generation_report import GenerationReport
     GenerationReport.current().error(f'{REGION_LISTS[key][1]}: {bad[1]}. The constraint was not written.')
     return False
+
+
+# ---- FF-1118s (R11.16 w6): no automatic limitT where the region's module solves no energy ----------------------------
+# The automatic limitT was written whenever the Energy switch was on. A module that solves no energy equation never
+# constrains he, so v13 constructs the constraint, never applies it and warns that it was never used: isothermalFilm's
+# thermophysicalPredictor only corrects the thermo (applications/modules/isothermalFilm/isothermalFilm.C:488-491) and
+# fvConstraints().constrain is called on alpha, U and UEqn only (continuityPredictor.C:48, correctAlpha.C:122-124,
+# momentumPredictor.C:118); limitTemperature acts on he (src/fvConstraints/limitTemperature/limitTemperature.C:81-95).
+# The v13 isothermalFilm tutorial ships no fvConstraints (tutorials/isothermalFilm/rivuletPanel/system). The module
+# decides, from region_solver_rule.MODULE_FACTS (solves_energy), as for fvSchemes / fvSolution
+# (v13/solved_equations.py). Only the automatic entry (the one build() writes, key limitT) is dropped.
+_buildWithAutoLimitTForEveryModule = FvConstraints.build
+
+
+def _regionSolvesNoEnergy(rname) -> bool:
+    try:
+        from foamflow.coredb.region_solver_rule import MODULE_FACTS
+        from foamflow.openfoam.v13.region_module import region_module
+        facts = MODULE_FACTS.get(region_module(rname))
+        return facts is not None and not facts.solves_energy
+    except Exception as exc:  # noqa: BLE001 - an unknown module keeps today's output
+        __import__('foamflow.openfoam.generation_report', fromlist=['x']).writer_fault('fv_constraints._regionSolvesNoEnergy', exc)
+        return False
+
+
+def _buildWithoutAutoLimitTWhereNoEnergy(self):
+    built = self._data is not None
+    _buildWithAutoLimitTForEveryModule(self)
+    if built or not isinstance(self._data, dict) or 'limitT' not in self._data:
+        return self
+    if not _regionSolvesNoEnergy(self._rname):
+        return self
+    self._data.pop('limitT')
+    if not self._data:
+        self._data = None
+        try:                                    # as build(): a stale file from an earlier generation goes
+            path = self.fullPath()
+            if path.exists():
+                path.unlink()
+        except OSError:
+            pass
+    return self
+
+
+_buildWithoutAutoLimitTWhereNoEnergy.__wrapped__ = _buildWithAutoLimitTForEveryModule
+FvConstraints.build = _buildWithoutAutoLimitTWhereNoEnergy

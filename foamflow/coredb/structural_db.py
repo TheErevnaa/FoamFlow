@@ -449,3 +449,54 @@ _setRegionNumerics.__wrapped__ = _setRegionNumericsBase
 StructuralDB.regionNumerics = classmethod(lambda cls, rname, db=None: _regionNumerics(rname, db))
 StructuralDB.setRegionNumerics = classmethod(lambda cls, db, rname, **values: _setRegionNumerics(db, rname, **values))
 StructuralDB.regionLinearSolverDXPath = classmethod(lambda cls, rname: _regionXPath(rname) + '/numerics/linearSolverD')
+
+
+# ---- FF-1114c (R11.14 lane C, 2026-12-15): a structural region's run stop, PIMPLE residualControl D --------------
+# foamMultiRun ends the run once every region's PIMPLE residualControl is met (pimpleMultiRegionControl.C:248-262,
+# convergenceControl::endIfConverged); a solidDisplacement region states its D criterion in its own
+# system/<region>/fvSolution (singleRegionConvergenceControl.C:41-75: one value per field). v13 has no default (no
+# entry = no run stop on D), so the leaf is optional and empty means none. Not the corrector tolerance `D` of the same
+# PIMPLE dict (correctorTolerance, solidDisplacement.C:59). Appended so no cited line moves.
+RESIDUAL_CONTROL_D = 'residualControlD'
+_regionNumericsBeforeResidualD = _regionNumerics
+
+
+def _regionNumerics(rname, db=None) -> dict:  # noqa: F811 - plus residualControlD
+    """... and residualControlD (the region's run-stop D residual; '' = none)."""
+    db = _sdb(db)
+    out = _regionNumericsBeforeResidualD(rname, db)
+    out[RESIDUAL_CONTROL_D] = str(_value(db, _regionXPath(rname) + '/numerics/' + RESIDUAL_CONTROL_D, '') or '').strip()
+    return out
+
+
+_regionNumerics.__wrapped__ = _regionNumericsBeforeResidualD
+_setRegionNumericsBeforeResidualD = _setRegionNumerics
+
+
+def _setRegionNumerics(db, rname, **values):  # noqa: F811 - plus residualControlD
+    """... residualControlD: a number text; '' or None removes it (no run stop on D)."""
+    has = RESIDUAL_CONTROL_D in values
+    text = values.pop(RESIDUAL_CONTROL_D, None)
+    _setRegionNumericsBeforeResidualD(db, rname, **values)
+    if not has:
+        return
+    if not _hasRegionElement(rname, db):
+        raise LookupError(_regionXPath(rname))
+    text = '' if text is None else str(text).strip()
+    if text:
+        float(text)  # ValueError for anything else
+    base = _regionXPath(rname) + '/numerics'
+    xpath = base + '/' + RESIDUAL_CONTROL_D
+    if not text:
+        if db.exists(xpath):
+            db.removeElement(xpath)
+    elif db.exists(xpath):
+        db.setValue(xpath, text)
+    else:
+        db.addElementFromString(base, f'<{RESIDUAL_CONTROL_D} xmlns="https://foamflow.org">{text}'
+                                      f'</{RESIDUAL_CONTROL_D}>')
+
+
+_setRegionNumerics.__wrapped__ = _setRegionNumericsBeforeResidualD
+StructuralDB.regionNumerics = classmethod(lambda cls, rname, db=None: _regionNumerics(rname, db))
+StructuralDB.setRegionNumerics = classmethod(lambda cls, db, rname, **values: _setRegionNumerics(db, rname, **values))

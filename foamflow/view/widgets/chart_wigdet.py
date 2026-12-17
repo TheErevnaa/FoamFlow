@@ -329,8 +329,11 @@ class ChartWidget(QWidget):
         if self._data is None:
             return
 
-        minX = float(self._data.first_valid_index())
-        maxX = float(self._data.last_valid_index())
+        first, last = self._data.first_valid_index(), self._data.last_valid_index()
+        if first is None or last is None:      # FF-1114d: no finite value yet
+            return
+        minX = float(first)
+        maxX = float(last)
 
         if maxX <= minX:
             maxX = minX + 1
@@ -346,7 +349,12 @@ class ChartWidget(QWidget):
         if self._data is None:
             self._data = data
         else:
-            self._data = pd.concat([self._data[self._data.index < data.first_valid_index()], data])
+            start = data.first_valid_index()
+            if start is None:                  # FF-1114d: an all-NaN chunk still replaces from its first time
+                if data.empty:
+                    return
+                start = data.index[0]
+            self._data = pd.concat([self._data[self._data.index < start], data])
 
         self._drawLines()
 
@@ -448,8 +456,13 @@ class ChartWidget(QWidget):
 
         data = _finite(self._data)
 
-        minTime = float(data.first_valid_index())
-        maxTime = float(data.last_valid_index())
+        # FF-1114d: rows with no finite value at all (all NaN after _finite, e.g. the first update of a VoF
+        # local-time-stepping case) have no valid index; there is nothing to place on the axis yet.
+        first, last = data.first_valid_index(), data.last_valid_index()
+        if first is None or last is None:
+            return
+        minTime = float(first)
+        maxTime = float(last)
 
         dataWidth = maxTime - minTime
 

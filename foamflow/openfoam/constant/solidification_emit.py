@@ -153,21 +153,25 @@ _NUM = r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?'
 
 
 def read_scalar_internal_field(path: Path):
-    """``internalField`` of an ASCII scalar field: a float (uniform) or a list of floats."""
+    """``internalField`` of a scalar field: a float (uniform) or a list of floats.
+
+    FF-1114v: the file is ASCII or v13 binary as its own header says (a restart starts from a solver
+    result time, written binary when the run's data format is binary); the nonuniform list is read
+    through ``particle_io.readFoamList`` (binary-safe, label 32 / scalar 64 when no ``arch`` entry)."""
+    from foamflow.base.render.particle_io import ParticleFormatError, parseHeader, readFoamBytes, readFoamList
     path = Path(path)
-    text = path.read_text(encoding='utf-8', errors='replace')
-    if re.search(r'format\s+binary', text):
-        raise ValueError(f'{path.parent.name}/{path.name} is binary; write ASCII')
-    m = re.search(r'internalField\s+uniform\s+(' + _NUM + r')\s*;', text)
+    raw = readFoamBytes(path)
+    _hdr, end = parseHeader(raw)
+    body = raw[end:]
+    m = re.search(rb'internalField\s+uniform\s+(' + _NUM.encode() + rb')\s*;', body)
     if m:
         return float(m.group(1))
-    m = re.search(r'internalField\s+nonuniform\s+List<scalar>\s*(\d+)\s*\(([^)]*)\)', text)
-    if m:
-        vals = [float(x) for x in re.findall(_NUM, m.group(2))]
-        if len(vals) != int(m.group(1)):
-            raise ValueError(f'{path.name}: list length {len(vals)} differs from its count {m.group(1)}')
-        return vals
-    raise ValueError(f'{path.name}: no readable scalar internalField')
+    if not re.search(rb'internalField\s+nonuniform\s+List<scalar>', body):
+        raise ValueError(f'{path.name}: no readable scalar internalField')
+    try:
+        return readFoamList(path, 1, 'f', raw=raw).tolist()
+    except (ParticleFormatError, ValueError, IndexError) as ex:
+        raise ValueError(f'{path.parent.name}/{path.name}: {ex}') from None
 
 
 def fraction_internal_field(entry, res, T) -> str:

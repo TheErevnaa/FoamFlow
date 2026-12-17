@@ -99,3 +99,16 @@ def times() -> list:
     not the ResultsContext list (WorkflowAPIFacade.get_times)."""
     from foamflow.openfoam.file_system import FileSystem
     return FileSystem.times()
+
+
+def case_path(text, root=None) -> Path:
+    """FF-1119o: a plot's stored file path as a path on disk.
+
+    A saved plot may hold case-relative paths (``postProcessing/<fo>/0/x.dat``);
+    they are read against the case root (``root``, else case_root()); an
+    absolute path is returned unchanged.  The one helper results().plots and the
+    Plots editor both use, so a plot the API draws is the plot the editor draws."""
+    p = Path(text)
+    if p.is_absolute():
+        return p
+    return Path(case_root() if root is None else root) / p

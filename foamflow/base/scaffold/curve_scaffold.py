@@ -9,79 +9,25 @@ probed onto the mesh, so every field is available along the curve.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from uuid import UUID
 
-from vtkmodules.vtkCommonCore import vtkPoints
-from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkMultiBlockDataSet, vtkPolyData, vtkPolyLine
-from vtkmodules.vtkFiltersCore import vtkProbeFilter
-from vtkmodules.vtkFiltersGeneral import vtkSplineFilter
-from vtkmodules.vtkFiltersCore import vtkFeatureEdges
-from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
+from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData
 
 from foamflow.base.scaffold.scaffold import Scaffold
-from foamflow.base.scaffold.surface_kinds import ensureContainer, findNamedDataSet, parsePoints
+from foamflow.base.scaffold.surface_kinds import ensureContainer, parsePoints
 from foamflow.coredb import coredb
 from foamflow.coredb.libdb import E, nsmap
-from foamflow_core.openfoam.polymesh import collectInternalMesh
-from foamflow_core.vtk_threads import vtk_run_in_thread
+from foamflow.volume_ops import scaffold_ops
 
 CURVE_METHODS = ('spline', 'poly', 'arc', 'edge')
 CONTAINER = 'curveScaffolds'
 MIN_POINTS = {'spline': 3, 'poly': 2, 'arc': 3}
 
 
-def arcPoints(p1, p2, p3, samples: int) -> list[tuple[float, float, float]]:
-    """Points along the circular arc p1 -> p2 -> p3 (p2 lies on the arc).
-
-    Raises ValueError when the three points are collinear or coincident.
-    """
-    import numpy as np
-    a, b, c = (np.array(p, dtype=float) for p in (p1, p2, p3))
-    ab, ac = b - a, c - a
-    n = np.cross(ab, ac)
-    n2 = float(np.dot(n, n))
-    if n2 <= 1e-24 * max(1.0, float(np.dot(ab, ab)) * float(np.dot(ac, ac))):
-        raise ValueError('The three arc points must not be collinear or coincident.')
-    centre = a + (np.cross(n, ab) * float(np.dot(ac, ac)) + np.cross(ac, n) * float(np.dot(ab, ab))) / (2.0 * n2)
-    r = np.linalg.norm(a - centre)
-    u = (a - centre) / r
-    w = n / math.sqrt(n2)
-    v = np.cross(w, u)
-
-    def angle(p):
-        d = p - centre
-        return math.atan2(float(np.dot(d, v)), float(np.dot(d, u)))
-
-    ab_ang, cb_ang = angle(b), angle(c)
-    two_pi = 2.0 * math.pi
-    ab_ang %= two_pi
-    cb_ang %= two_pi
-    # Sweep counter-clockwise from a (angle 0); if b is not reached before c, go clockwise.
-    total = cb_ang if ab_ang <= cb_ang else cb_ang - two_pi
-    out = []
-    for i in range(max(2, samples) + 1):
-        t = total * i / max(2, samples)
-        p = centre + r * (math.cos(t) * u + math.sin(t) * v)
-        out.append((float(p[0]), float(p[1]), float(p[2])))
-    return out
-
-
-def _polyline(points) -> vtkPolyData:
-    pts = vtkPoints()
-    for p in points:
-        pts.InsertNextPoint(*p)
-    line = vtkPolyLine()
-    line.GetPointIds().SetNumberOfIds(len(points))
-    for i in range(len(points)):
-        line.GetPointIds().SetId(i, i)
-    cells = vtkCellArray()
-    cells.InsertNextCell(line)
-    poly = vtkPolyData()
-    poly.SetPoints(pts)
-    poly.SetLines(cells)
-    return poly
+# R11.14 A2.4 P2: the geometry helpers live in volume_ops.scaffold_ops.
+arcPoints = scaffold_ops.arcPoints
+_polyline = scaffold_ops.polyline
 
 
 @dataclass
@@ -163,48 +109,30 @@ class CurveScaffold(Scaffold):
             errors.append('The points must not all coincide.')
         return errors
 
+    def requestParams(self) -> dict:
+        """The plain inputs of ``scaffold.probe`` with shape 'curve' (R11.14 A2.4 P2)."""
+        params = {'shape': 'curve', 'method': self.method, 'samples': int(self.numberOfSamples)}
+        if self.method == 'edge':
+            params['patch'] = self.patch.strip()
+            params['featureAngle'] = float(self.featureAngle)
+        else:
+            params['points'] = [list(p) for p in parsePoints(self.points)]
+        return params
+
     def buildCurve(self, mBlock=None) -> vtkPolyData:
-        """The bare curve (line cells, no fields)."""
+        """The bare curve (line cells, no fields) (``scaffold_ops.curveLine``)."""
         errors = self.validationErrors()
         if errors:
             raise ValueError('\n'.join(errors))
-        samples = int(self.numberOfSamples)
-        if self.method == 'edge':
-            patch = findNamedDataSet(mBlock, self.patch.strip()) if mBlock is not None else None
-            if patch is None:
-                raise ValueError(f'Patch "{self.patch}" is not in the loaded mesh.')
-            surface = vtkDataSetSurfaceFilter()
-            surface.SetInputData(patch)
-            edges = vtkFeatureEdges()
-            edges.SetInputConnection(surface.GetOutputPort())
-            edges.BoundaryEdgesOn()
-            edges.FeatureEdgesOn()
-            edges.NonManifoldEdgesOff()
-            edges.ManifoldEdgesOff()
-            edges.SetFeatureAngle(float(self.featureAngle))
-            edges.Update()
-            return edges.GetOutput()
-        pts = parsePoints(self.points)
-        if self.method == 'poly':
-            return _polyline(pts)
-        if self.method == 'arc':
-            return _polyline(arcPoints(*pts, samples))
-        spline = vtkSplineFilter()
-        spline.SetInputData(_polyline(pts))
-        spline.SetSubdivideToSpecified()
-        spline.SetNumberOfSubdivisions(samples)
-        spline.Update()
-        return spline.GetOutput()
+        patch = None
+        if self.method == 'edge' and mBlock is not None:
+            patch = scaffold_ops.findNamed(mBlock, self.patch.strip())
+        return scaffold_ops.curveLine(self.requestParams(), patch)
 
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
-        curve = await vtk_run_in_thread(self.buildCurve, mBlock)  # P3 G-15
-        mesh = await collectInternalMesh(mBlock)
-
-        probe = vtkProbeFilter()
-        probe.SetInputData(curve)
-        probe.SetSourceData(mesh)
-        probe.PassPointArraysOn()
-        probe.PassFieldArraysOn()
-
-        await vtk_run_in_thread(probe.Update)
-        return probe.GetOutput()
+        errors = self.validationErrors()
+        if errors:
+            raise ValueError('\n'.join(errors))
+        # R11.14 A2.4 P2: the curve is built and probed where the volume is
+        # (volume_ops request scaffold.probe; P3 G-15: never on the Qt thread).
+        return await scaffold_ops.dataSet('scaffold.probe', self.requestParams(), mBlock)

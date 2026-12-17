@@ -337,13 +337,21 @@ class GraphicMesh:
     cancellable job and leave the graphic as it was on a cancel (T11)."""
     time: str
     polyMesh: vtkMultiBlockDataSet
-    internalMesh: vtkUnstructuredGrid
+    internalMesh: 'vtkUnstructuredGrid | VolumeRef'
     dataSets: dict = dataClassField(default_factory=dict)   # scaffold uuid -> dataset (None: scaffold gone)
+    # R11.14 A2.4 P1: the handle on the volume (foamflow.volume_ops).  In the
+    # enforce phase it is also ``internalMesh``; ``polyMesh`` is then boundary only.
+    volumeRef: 'VolumeRef | None' = None
 
     def applyTo(self, graphic) -> None:
         graphic.time = self.time
         graphic.polyMesh = self.polyMesh
         graphic.internalMesh = self.internalMesh
+        old = getattr(graphic, 'volumeRef', None)
+        graphic.volumeRef = self.volumeRef
+        if old is not None and old is not self.volumeRef:
+            from foamflow import volume_ops
+            volume_ops.release(old)     # the graphic's previous volume (A2.4 P1)
         for uid, item in graphic.displayItems.items():
             if uid in self.dataSets:
                 item.dataSet = self.dataSets[uid]
@@ -361,7 +369,9 @@ async def readGraphicMesh(graphic, time: str = None, scaffolds=None) -> GraphicM
     once per block and the internal mesh merged once per time and region set
     (internal_mesh_cache); each graphic gets its own shallow copies."""
     import logging
-    from foamflow.base.render.time_cache import readTime, schedulePrefetch
+    from foamflow import volume_ops
+    from foamflow.base.render.time_cache import schedulePrefetch
+    from foamflow.volume_ops import _case_volume
     from foamflow.services.results.results_context import TimeUnavailable
     from foamflow.services.results.results_service import ResultsService
 
@@ -371,7 +381,7 @@ async def readGraphicMesh(graphic, time: str = None, scaffolds=None) -> GraphicM
     context = ResultsService.instance().context(caseRoot)
     timeValue = float(time)
     try:
-        mBlock = await readTime(caseRoot, timeValue)
+        mBlock = await _case_volume.caseTimeBlock(caseRoot, timeValue)
     except TimeUnavailable:
         # W1-B: never snap silently.  The graphic's time is gone (results
         # deleted, case switched): show the latest time and say so; with no
@@ -380,10 +390,7 @@ async def readGraphicMesh(graphic, time: str = None, scaffolds=None) -> GraphicM
         if latest is None:
             logger.warning('graphic %s: t=%s unavailable and the case has no '
                            'time directories; showing the mesh only', graphic.uuid, time)
-            from foamflow.openfoam.openfoam_reader import OpenFOAMReader
-            async with OpenFOAMReader() as reader:
-                await reader.update()
-                mBlock = reader.getOutput()
+            mBlock = await _case_volume.caseMeshBlock()     # FF-1115a: the data server's reader
         else:
             retarget = context.resolve(latest).dir_name
             logger.warning('graphic %s: t=%s is not available; showing the latest '
@@ -397,13 +404,26 @@ async def readGraphicMesh(graphic, time: str = None, scaffolds=None) -> GraphicM
                                graphic.uuid, exc_info=True)
             time = retarget
             timeValue = float(latest)
-            mBlock = await readTime(caseRoot, timeValue)
+            mBlock = await _case_volume.caseTimeBlock(caseRoot, timeValue)
 
     coordsFieldName = getSolverFieldName(COORDINATE)
     polyMesh = regionView(await addCoordinateVector(mBlock, coordsFieldName), getattr(graphic, 'region', ''))
-    # GH S11 (FRZ-10): one merged internal mesh per time and region set, shared
-    # by the graphics (internal_mesh_cache); padding and append in the VTK worker.
-    internalMesh = await collectInternalMesh(polyMesh, (coordsFieldName,))
+    if _case_volume.volumeInServer():
+        # R11.14 A2 enforce: the read the data server holds is the graphic's volume (with the
+        # coordinate vector added there); the window has its boundary only, no cells.
+        internalMesh = None
+        volumeRef = await _holdVolumeInServer(caseRoot, time, timeValue, graphic, mBlock, coordsFieldName)
+    else:
+        # GH S11 (FRZ-10): one merged internal mesh per time and region set, shared
+        # by the graphics (internal_mesh_cache); padding and append in the VTK worker.
+        internalMesh = await _case_volume.localInternalMesh(polyMesh, (coordsFieldName,), collectInternalMesh)
+        # R11.14 A2.4 P1: the volume is held by volume_ops (local mode: here, on the
+        # VTK worker; server mode: in A2.3's data server) and named by a VolumeRef.
+        volumeRef = await _holdVolume(caseRoot, time, timeValue, graphic, polyMesh, internalMesh)
+    if volume_ops.client.ENFORCE:
+        internalMesh = volumeRef
+        polyMesh = boundaryOnly(polyMesh)
+        volume_ops.client.tagBlock(polyMesh, volumeRef)
 
     dataSets = {}
     for uid in (list(graphic.displayItems) if scaffolds is None else scaffolds):
@@ -421,7 +441,64 @@ async def readGraphicMesh(graphic, time: str = None, scaffolds=None) -> GraphicM
         schedulePrefetch(caseRoot, timeValue, context.time_values())
     except Exception:
         logger.debug('time prefetch not scheduled', exc_info=True)
-    return GraphicMesh(time=time, polyMesh=polyMesh, internalMesh=internalMesh, dataSets=dataSets)
+    return GraphicMesh(time=time, polyMesh=polyMesh, internalMesh=internalMesh, dataSets=dataSets,
+                       volumeRef=volumeRef)
+
+
+async def _holdVolume(caseRoot, time: str, timeValue: float, graphic, polyMesh, internalMesh) -> 'VolumeRef | None':
+    """Hand the graphic's volume to volume_ops and return its ``VolumeRef`` (A2.4 P1)."""
+    import logging
+    from foamflow import volume_ops
+    source = volume_ops.SERIAL
+    try:
+        from foamflow.services.results.results_service import ResultsService
+        resolved = ResultsService.instance().context(caseRoot).resolve(timeValue).source
+        source = resolved if isinstance(resolved, str) and resolved else source
+    except Exception:       # noqa: BLE001 - no time directory (mesh only): one folder
+        logging.getLogger(__name__).debug('source of t=%s not resolved', time, exc_info=True)
+    try:
+        from foamflow.base.render.time_cache import GLOBAL_TIME_CACHE
+        generation = GLOBAL_TIME_CACHE.generation
+    except Exception:       # noqa: BLE001 - no time cache: one generation
+        generation = 0
+    try:
+        return await volume_ops.holdAsync(str(caseRoot), time, polyMesh, internalMesh,
+                                          region=getattr(graphic, 'region', '') or '',
+                                          source=source, generation=generation)
+    except Exception:       # noqa: BLE001 - report phase: the window still has the grid
+        if volume_ops.client.ENFORCE:
+            raise
+        logging.getLogger(__name__).warning('graphic %s: volume not handed to volume_ops',
+                                            getattr(graphic, 'uuid', '?'), exc_info=True)
+        return None
+
+
+async def _holdVolumeInServer(caseRoot, time: str, timeValue: float, graphic, mBlock, coordinates):
+    """The ref of the read the data server holds for ``graphic`` (enforce phase): one more
+    holder of the read the time cache kept (``holdTime`` of that time answers with its ref, no
+    second read; the time cache asked the server for the coordinate vector ``coordinates``)."""
+    from foamflow import volume_ops
+    source = volume_ops.SERIAL
+    try:
+        from foamflow.services.results.results_service import ResultsService
+        resolved = ResultsService.instance().context(caseRoot).resolve(timeValue).source
+        source = resolved if isinstance(resolved, str) and resolved else source
+    except Exception:       # noqa: BLE001 - no time directory (mesh only): one folder
+        import logging
+        logging.getLogger(__name__).debug('source of t=%s not resolved', time, exc_info=True)
+    try:
+        from foamflow.base.render.time_cache import GLOBAL_TIME_CACHE
+        generation = GLOBAL_TIME_CACHE.generation
+    except Exception:       # noqa: BLE001
+        generation = 0
+    return await volume_ops.client.holdTime(str(caseRoot), timeValue, getattr(graphic, 'region', '') or '',
+                                            source, generation, timeName=time)
+
+
+def boundaryOnly(mBlock):
+    """A copy of ``mBlock`` with only its polydata (volume_ops.view.boundaryOnly)."""
+    from foamflow.volume_ops.view import boundaryOnly as _boundaryOnly
+    return _boundaryOnly(mBlock)
 
 
 # W3-P2: on a multiphaseEuler case the defaults field = vectorField = VELOCITY

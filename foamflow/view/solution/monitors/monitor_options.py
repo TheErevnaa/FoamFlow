@@ -6,11 +6,11 @@ It edits `MonitorBaseConfiguration.options`, which holds only what differs from 
 
   all kinds   MA-046  run times (list or (time, interval) pairs, repeat) for the `runTimes` write control
   all kinds   GAP-V06-22/23  startTime / endTime of the function object (timeControl.C:86-89)
-  force       MA-048  binData, porosity, directForceDensity / fD
+  force       MA-048  binData, porosity, directForceDensity / fD; D-FMPH phase (multiphaseEuler)
   surface     MA-041, BFS-082, MA-047  face zone / patches selection, face-count and area columns, weight fields
   volume      BFS-082, MA-047  cell-count and volume columns, scaleFactor, weight fields
 """
-from PySide6.QtWidgets import (QCheckBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QSpinBox, QWidget)  # noqa: F401
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QSpinBox, QWidget)  # noqa: F401
 
 from foamflow.commands.monitors import options as opt
 
@@ -20,7 +20,7 @@ _ROWS = {
     'run_times': '_times', 'run_frequencies': '_frequencies', 'run_repeat': '_repeat',
     'start_time': '_startTime', 'end_time': '_endTime', 'log': '_log',
     'bin_forces': '_bins', 'n_bin': '_nBin', 'bin_direction': '_binDirection', 'bin_cumulative': '_cumulative',
-    'porosity': '_porosity', 'direct_force_density': '_directForce', 'fd': '_fD',
+    'porosity': '_porosity', 'direct_force_density': '_directForce', 'fd': '_fD', 'phase': '_phase',
     'face_zone': '_faceZone', 'patches': '_patches', 'write_number_of_faces': '_writeFaces',
     'write_area': '_writeArea', 'weight_fields': '_weights',
     'write_number_of_cells': '_writeCells', 'write_volume': '_writeVolume', 'scale_factor': '_scale',
@@ -86,6 +86,46 @@ class MonitorOptionsPanel(QGroupBox):
         self._directForce.toggled.connect(self._fD.setEnabled)
         self._bins.toggled.emit(False)
         self._directForce.toggled.emit(False)
+        # D-FMPH: on a multiphaseEuler case v13 forces needs the phase whose U, rho and alpha it uses
+        # (forcesBase.C:658-680); Automatic writes the continuous phase. Off on every other case.
+        self._phase = QComboBox(self)
+        self._phase.setObjectName('forcePhase')
+        self._phase.setToolTip(self.tr('multiphaseEuler: the phase whose force is reported (phase, U.<phase>, '
+                                       'rho.<phase>; the pressure p is shared)'))
+        self._form.addRow(self.tr('Phase'), self._phase)
+        self.setPhases(self._casePhases())
+        self._directForce.toggled.connect(lambda on: self._phase.setEnabled(not on and self._phase.count() > 1))
+
+    @staticmethod
+    def _casePhases() -> list:
+        from foamflow.openfoam.function_objects.forces import multiphaseForcePhases
+        try:
+            from foamflow.coredb.coredb_reader import CoreDBReader
+            regions = CoreDBReader().getRegions()
+        except Exception:                                       # noqa: BLE001  no project open
+            return []
+        for rname in regions:
+            if phases := multiphaseForcePhases(rname):
+                return phases
+        return []
+
+    def setPhases(self, phases: list) -> None:
+        """The Phase choices: Automatic (the continuous phase) and the case's phases."""
+        keep = self._phase.currentData() or ''
+        self._phase.clear()
+        self._phase.addItem(self.tr('Automatic ({0})').format(phases[0]) if phases else self.tr('Automatic'), '')
+        for name in phases:
+            self._phase.addItem(name, name)
+        self._phase.setEnabled(bool(phases))
+        self._setPhase(keep)
+
+    def _setPhase(self, value: str) -> None:
+        value = str(value or '')
+        index = self._phase.findData(value)
+        if index < 0:                       # a stored phase the case no longer has: shown, Generate warns
+            self._phase.addItem(value, value)
+            index = self._phase.count() - 1
+        self._phase.setCurrentIndex(index)
 
     def _buildSurface(self):  # surfaceFieldValue.C:59-66,550-551,619-632,665-672
         self._faceZone = self._edit('faceZone', self.tr('Face zone'),
@@ -120,7 +160,8 @@ class MonitorOptionsPanel(QGroupBox):
         out = {}
         for key in opt.advanced_defaults(self._kind):
             w = getattr(self, _ROWS[key])
-            out[key] = w.isChecked() if isinstance(w, QCheckBox) else w.value() if isinstance(w, QSpinBox) else w.text()
+            out[key] = (w.isChecked() if isinstance(w, QCheckBox) else w.value() if isinstance(w, QSpinBox)
+                        else (w.currentData() or '') if isinstance(w, QComboBox) else w.text())
         return out
 
     def setValues(self, values: dict) -> None:
@@ -130,6 +171,8 @@ class MonitorOptionsPanel(QGroupBox):
                 w.setChecked(bool(value))
             elif isinstance(w, QSpinBox):
                 w.setValue(int(value))
+            elif isinstance(w, QComboBox):
+                self._setPhase(value)
             else:
                 w.setText(str(value))
 

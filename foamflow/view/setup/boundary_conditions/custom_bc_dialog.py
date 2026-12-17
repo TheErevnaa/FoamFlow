@@ -350,3 +350,44 @@ def _CustomBCDialog_init_gw6(self, parent, bcid, case_root):
 
 _CustomBCDialog_init_gw6.__wrapped__ = _CustomBCDialog_init_before_gw6
 CustomBCDialog.__init__ = _CustomBCDialog_init_gw6
+
+
+# ------------------------------------------------------- FF-1119j (R11.17 lane v4, owner YES 2026-12-16; module tail)
+# After a save, a multiphaseEuler override whose type reads U / phi / rho by name but names some of them not gets a
+# NOTE (boundary.phase_fields.notes_for, the rule the operation answers with): the missing keys and the v13 default
+# each falls back to. Not a refusal: the overrides are saved as typed and the dialog closes; the note opens in a
+# non-blocking message box over the page.
+_savePhaseFieldOverridesBeforeNote = CustomBCDialog._savePhaseFieldOverrides
+
+
+def _savePhaseFieldOverridesRemembering(self, data: dict):
+    _savePhaseFieldOverridesBeforeNote(self, data)
+    self._savedPhaseFieldOverrides = dict(data or {})
+
+
+_savePhaseFieldOverridesRemembering.__wrapped__ = _savePhaseFieldOverridesBeforeNote
+CustomBCDialog._savePhaseFieldOverrides = _savePhaseFieldOverridesRemembering
+_onAcceptBeforeNote = CustomBCDialog._onAccept
+
+
+def _onAcceptWithNote(self):
+    from PySide6.QtWidgets import QDialog, QMessageBox
+    from foamflow.commands.boundary import phase_fields as _phase_fields
+    self._savedPhaseFieldOverrides = None
+    _onAcceptBeforeNote(self)
+    saved = self._savedPhaseFieldOverrides
+    if saved is None or self.result() != QDialog.DialogCode.Accepted:
+        return
+    notes = _phase_fields.notes_for(self._bcid, saved)
+    if not notes:
+        return
+    logger.info('phase-field override notes for boundary %s: %s', self._bcid, notes)
+    box = QMessageBox(QMessageBox.Icon.Information, self.tr('Phase-field overrides saved'),
+                      '\n\n'.join(notes), QMessageBox.StandardButton.Ok, self.parentWidget())
+    box.setObjectName('phaseFieldOverridesNote')
+    box.open()
+    self._phaseFieldNoteBox = box
+
+
+_onAcceptWithNote.__wrapped__ = _onAcceptBeforeNote
+CustomBCDialog._onAccept = _onAcceptWithNote

@@ -118,8 +118,14 @@ def history_data(root: Path, paths, reader=None):
     if reader is None:
         from foamflow.openfoam.post_processing.post_file_reader import readOutputSeries as reader
     frames, failed, masked = [], [], []
+    labels = set()
     for p in paths:
         label = quantity_label(root, Path(p))
+        if label in labels:
+            # FF-1114y: the segments of one quantity (e.g. 521 one-line restart folders) carry its whole
+            # history once; reading it again per segment only made columns the concat below drops.
+            continue
+        labels.add(label)
         try:
             df = reader(p)
         except Exception as exc:
@@ -142,17 +148,10 @@ def history_data(root: Path, paths, reader=None):
 
 # ---------------------------------------------------------------- mesh frames
 def cell_volumes(internal):
-    from vtkmodules.util.numpy_support import vtk_to_numpy
-    from vtkmodules.vtkFiltersVerdict import vtkCellSizeFilter
-    sizes = vtkCellSizeFilter()
-    sizes.SetInputData(internal)
-    sizes.SetComputeVertexCount(False)
-    sizes.SetComputeLength(False)
-    sizes.SetComputeArea(False)
-    sizes.SetComputeVolume(True)
-    sizes.SetComputeSum(False)
-    sizes.Update()
-    return np.abs(vtk_to_numpy(sizes.GetOutput().GetCellData().GetArray('Volume')))
+    """|cell volume| per cell (``volume_ops.number_ops.cellSizes``: R11.14 A2.4
+    P5 runs it where the volume is held; ``plot.frame`` for the API)."""
+    from foamflow.volume_ops.number_ops import cellSizes
+    return cellSizes(internal)
 
 
 def histogram_frame(internal, name, bins):
@@ -195,39 +194,16 @@ def _tensor_mag(arr):
 
 
 def probe_frame(internal, pts, x, xLabel, wanted=()):
-    """``_probeFrame``: probe ``internal`` at ``pts``, one column per array."""
-    from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
-    from vtkmodules.vtkCommonCore import vtkPoints
-    from vtkmodules.vtkCommonDataModel import vtkPolyData
-    from vtkmodules.vtkFiltersCore import vtkProbeFilter
+    """``_probeFrame``: probe ``internal`` at ``pts``, one column per array
+    (``volume_ops.number_ops.probeColumns``; the API asks ``probe.line``)."""
+    from foamflow.volume_ops.number_ops import probeColumns
+    valid, columns = probeColumns(internal, pts, wanted)
+    return probe_frame_of(valid, columns, pts, x, xLabel)
 
-    vp = vtkPoints()
-    # PLT-07: the points in one copy, not a Python loop
-    vp.SetData(numpy_to_vtk(np.ascontiguousarray(np.asarray(pts, dtype=float)), deep=True))
-    poly = vtkPolyData()
-    poly.SetPoints(vp)
-    probe = vtkProbeFilter()
-    probe.SetInputData(poly)
-    probe.SetSourceData(internal)
-    probe.Update()
-    pd_ = probe.GetOutput().GetPointData()
-    mask = pd_.GetArray('vtkValidPointMask')
-    valid = vtk_to_numpy(mask).astype(bool) if mask is not None else np.ones(len(pts), bool)
-    columns = {}
-    for i in range(pd_.GetNumberOfArrays()):
-        name = pd_.GetArrayName(i)
-        if name == 'vtkValidPointMask' or (wanted and name not in wanted):
-            continue
-        arr = vtk_to_numpy(pd_.GetArray(i))
-        if arr.ndim > 1:
-            # FF-0820: a symmTensor (6) or tensor (9) gets its own component names, not 'xyz'[:n] (which cut it
-            # to three columns named _x/_y/_z), and the magnitude of the whole tensor
-            columns[f'mag({name})'] = _tensor_mag(arr)
-            for c, suffix in enumerate(_VTK_COMPONENTS.get(arr.shape[1], ())):
-                if wanted:
-                    columns[f'{name}_{suffix}'] = arr[:, c]
-        else:
-            columns[name] = arr
+
+def probe_frame_of(valid, columns: dict, pts, x, xLabel):
+    """The probe frame from the columns a ``probe.line`` request gave (R11.14 A2.4 P5)."""
+    valid = np.asarray(valid, dtype=bool)
     return note_outside(pd.DataFrame(columns, index=pd.Index(x, name=xLabel))[valid], len(pts), pts, valid)
 
 
@@ -235,27 +211,9 @@ def wall_frame(poly, patch, normalAxis, origin, start, direction, xAxis, wanted=
     """``wallFrame``: the patch cut by the plane through ``origin`` normal to
     ``normalAxis``, ordered by ``plot_paths.wallPath``, indexed by ``xAxis``."""
     from vtkmodules.util.numpy_support import vtk_to_numpy
-    from vtkmodules.vtkCommonDataModel import vtkPlane
-    from vtkmodules.vtkFiltersCore import vtkCutter, vtkStripper
-    from vtkmodules.vtkFiltersCore import vtkCellDataToPointData
+    from foamflow.volume_ops.number_ops import wallCut
 
-    c2p = vtkCellDataToPointData()
-    c2p.SetInputData(poly)
-    c2p.PassCellDataOff()
-    c2p.Update()
-    plane = vtkPlane()
-    plane.SetOrigin(*origin)
-    normal = [0.0, 0.0, 0.0]
-    normal[int(normalAxis)] = 1.0
-    plane.SetNormal(*normal)
-    cutter = vtkCutter()
-    cutter.SetInputData(c2p.GetOutput())
-    cutter.SetCutFunction(plane)
-    cutter.Update()
-    strip = vtkStripper()
-    strip.SetInputData(cutter.GetOutput())
-    strip.Update()
-    out = strip.GetOutput()
+    out = wallCut(poly, normalAxis, origin)      # R11.14 A2.4 P5: one implementation (plot.frame wall)
     if out.GetNumberOfPoints() == 0 or out.GetNumberOfLines() == 0:
         return None
     best = None
@@ -346,9 +304,9 @@ def region_block(mBlock, region: str = ''):
 
 async def region_internal_mesh(mBlock, region: str = ''):
     """Internal mesh of ``region`` only; '' merges every region of the case
-    (as the view did before G9, minus the undivided default mesh)."""
-    from foamflow_core.openfoam.polymesh import collectInternalMesh
-    return await collectInternalMesh(region_block(mBlock, region))
+    (as the view did before G9, minus the undivided default mesh).  FF-1116l: see the note at the end."""
+    from foamflow.volume_ops import client, rules, view   # volume_ops' one merge rule, on the VTK worker
+    return await client._runOnWorker(lambda: rules.mergePieces(view.internalLeaves(region_block(mBlock, region))))
 
 
 def patch_regions(mBlock, patch: str) -> list:
@@ -662,3 +620,7 @@ def build_figure(data: pd.DataFrame, spec):  # noqa: F811
     from foamflow.base.plot import plot_charts
     return plot_charts.build(data, spec, _build_xy_figure)
 
+# R11.14 A2 switch (FF-1116l): ``region_internal_mesh`` has no window caller any
+# more.  The Plots page and the API ask ``probe.line`` / ``plot.frame`` where
+# volume_ops holds the volume; ``plots.py _read_mesh`` (its one caller) stays,
+# unused, until the owner decides on its removal.

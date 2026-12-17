@@ -200,10 +200,10 @@ class MeshStrip(QFrame):
         if facade is None:
             from foamflow.services.workflow_api_facade import WorkflowAPIFacade
             facade = WorkflowAPIFacade.instance()
-        facade.mesh_state_changed.connect(lambda _s: self.refreshFromCase())
+        facade.mesh_state_changed.connect(lambda _s: self.refreshFromCaseOffThread())
         # T3-29: a check belongs to the mesh it ran on; another case starts unchecked
-        facade.case_loaded.connect(lambda _n: (cmp.publishResult(None), self.refreshFromCase()))
-        facade.case_cleared.connect(lambda: (cmp.publishResult(None), self.refreshFromCase()))
+        facade.case_loaded.connect(lambda _n: (cmp.publishResult(None), self.refreshFromCaseOffThread()))
+        facade.case_cleared.connect(lambda: (cmp.publishResult(None), self.refreshFromCaseOffThread()))
 
     def setUnits(self, text):
         self._units.setText(self.tr('Units: %s') % text)
@@ -224,3 +224,52 @@ class MeshStrip(QFrame):
         for w in (self._repair, self._chip):
             w.setEnabled(not running)
         self._repair.setToolTip(self.tr('Not while the solver runs.') if running else '')
+
+
+# R11.14 A2 a23x (FF-1116t): the facade signals arrive on the GUI thread during project open;
+# the first open of a large owner file (virus scan of a freshly written 100 MB file) kept the
+# window waiting.  With a running event loop the header is read in a worker thread and the
+# counts land on the loop (a later refresh wins); without one (tests, tools) the read stays
+# synchronous, as before.  Appended so no register-cited line moves.
+def refreshFromCaseOffThread(self, case=None):
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return self.refreshFromCase(case)
+    if case is None:
+        try:
+            from foamflow.openfoam.file_system import FileSystem
+            case = FileSystem.caseRoot()
+        except Exception:   # noqa: BLE001 - no case open
+            case = None
+    if case is None:
+        return self.refreshFromCase(case)
+    token = object()
+    self._countsToken = token
+
+    async def read():
+        info = await asyncio.to_thread(cmp.readPolyMeshSummary, case)
+        from shiboken6 import isValid
+        if getattr(self, '_countsToken', None) is not token or not isValid(self):
+            return
+        if info:
+            self.setCounts(info.get('cells'), info.get('patches'), info.get('is2D'))
+        else:
+            self.setCounts(None, None, None)
+
+    from foamflow.core_utils.tasks import spawn
+    spawn(read(), owner=self, name='mesh strip counts')
+    return None
+
+
+MeshStrip.refreshFromCaseOffThread = refreshFromCaseOffThread
+_refreshFromCaseNow = MeshStrip.refreshFromCase
+
+
+def _refreshFromCaseCancellingPending(self, case=None):
+    self._countsToken = None        # a synchronous refresh is newer than any pending read
+    return _refreshFromCaseNow(self, case)
+
+
+MeshStrip.refreshFromCase = _refreshFromCaseCancellingPending

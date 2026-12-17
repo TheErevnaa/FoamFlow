@@ -343,11 +343,19 @@ def _bcid_of(value):
                 return str(bcid)
         return None
     if isinstance(value, str) and value:
-        rname, _sep, pname = value.rpartition(':')
-        regions = [rname] if _sep else db.getRegions()
+        # FF-1114k: a patch name may hold ':' (snappyHexMesh names 'motorBike_frt-fairing:001%1'), so the
+        # text is split only after a region's name, and a whole text that is a patch name is that patch:
+        # every name boundary.list returns (``name`` and ``scoped_name``) is accepted.
+        regions = db.getRegions()
+        for r in regions:
+            if value.startswith(r + ':'):
+                pname = value[len(r) + 1:]
+                for b, n, _t in db.getBoundaryConditions(r):
+                    if n == pname:
+                        return str(b)
         for r in regions:
             for b, n, _t in db.getBoundaryConditions(r):
-                if n == pname:
+                if n == value:
                     return str(b)
     return None
 
@@ -605,20 +613,9 @@ def _points_of(ds):
 
 
 def _measure(ds) -> tuple:
-    """(area, length) of the cells of ``ds`` (vtkCellSizeFilter)."""
-    if ds.GetNumberOfCells() == 0:
-        return 0.0, 0.0
-    from vtkmodules.vtkFiltersVerdict import vtkCellSizeFilter
-    f = vtkCellSizeFilter()
-    f.SetInputData(ds)
-    f.ComputeVertexCountOff()
-    f.ComputeVolumeOff()
-    f.Update()
-    cd = f.GetOutput().GetCellData()
-    area = cd.GetArray('Area')
-    length = cd.GetArray('Length')
-    return (float(_np(area).sum()) if area is not None else 0.0,
-            float(_np(length).sum()) if length is not None else 0.0)
+    """(area, length) of the cells of ``ds`` (``volume_ops.surface_build.cellMeasures``)."""
+    from foamflow.volume_ops.surface_build import cellMeasures
+    return cellMeasures(ds)
 
 
 def _cell_normals(ds):
@@ -655,20 +652,23 @@ def _field_values(ds, ref: FieldRef):
                                 field=ref.name)
 
 
-def _iso_source_range(scaffold, mesh, *, cell: bool):
-    """(min, max) of the array the iso/isoClip filter reads, or None."""
-    import numpy as np
-    data = mesh.GetCellData() if cell else mesh.GetPointData()
-    arr = data.GetArray(_solver_name(scaffold.field))
-    if arr is None:
-        return None
-    v = np.array(_np(arr), dtype=float)
-    if v.ndim == 2:
+async def _iso_source_range(scaffold, mBlock, *, cell: bool):
+    """(min, max) of the array the iso/isoClip filter reads, or None
+    (R11.14 A2.4 P2: volume_ops request field.range)."""
+    import math
+    from foamflow.base.constants import FieldType
+    from foamflow.volume_ops import scaffold_ops
+    component = None
+    if getattr(scaffold.field, 'type', None) == FieldType.VECTOR:
         comp = scaffold.fieldComponent.name
-        v = np.linalg.norm(v[:, :3], axis=1) if comp == 'MAGNITUDE' else v[:, 'XYZ'.index(comp)]
-    if v.size == 0:
+        component = 'magnitude' if comp == 'MAGNITUDE' else 'XYZ'.index(comp)
+    value = (await scaffold_ops.run('field.range', {'field': _solver_name(scaffold.field),
+                                                    'component': component, 'points': not cell},
+                                    mBlock)).value
+    lo, hi = value.get('min'), value.get('max')
+    if lo is None or hi is None or not (math.isfinite(lo) and math.isfinite(hi)):
         return None
-    return float(v.min()), float(v.max())
+    return float(lo), float(hi)
 
 
 def _boxes_disjoint(a, b) -> bool:
@@ -684,13 +684,13 @@ def _plane_misses(origin, normal, bounds) -> bool:
 
 async def _empty_reason(scaffold, kind, mBlock, valid_points) -> str:
     """Why an empty sample is legitimately empty (spec §6: only when predicted)."""
-    from foamflow_core.openfoam.polymesh import collectInternalMesh
+    from foamflow.volume_ops import scaffold_ops
     if kind == 'boundary':
         return 'empty_patch'
-    mesh = await collectInternalMesh(mBlock)
-    if mesh.GetNumberOfCells() == 0:
+    domain = (await scaffold_ops.run('scaffold.domain', {}, mBlock)).value
+    if not domain.get('nCells'):
         return 'unexplained_empty'
-    bounds = mesh.GetBounds()
+    bounds = domain['bounds']
     if kind in PROBE_KINDS:
         return 'outside_domain' if valid_points == 0 else 'unexplained_empty'
     if kind == 'plane':
@@ -703,7 +703,7 @@ async def _empty_reason(scaffold, kind, mBlock, valid_points) -> str:
                 return 'outside_domain'
         return 'unexplained_empty'
     if kind in ('isoSurface', 'isoClip'):
-        rng = _iso_source_range(scaffold, mesh, cell=kind == 'isoClip')
+        rng = await _iso_source_range(scaffold, mBlock, cell=kind == 'isoClip')
         if rng is None:
             return 'unexplained_empty'
         if kind == 'isoSurface':
@@ -1004,8 +1004,10 @@ class ScaffoldsAPI(SubAPI):
 
     @staticmethod
     async def _read(ctx, resolution, region):
-        from foamflow.base.render.time_cache import readTime
-        return await readTime(ctx.case_root, resolution.value, region or None)
+        """``(block, ref)``: the volume at ``resolution`` held by volume_ops
+        (R11.14 A2.4 P2); release the ref when the job is done."""
+        from foamflow.volume_ops import scaffold_ops
+        return await scaffold_ops.holdTime(ctx.case_root, resolution.value, region or None)
 
     # ------------------------------------------------------------- SCF-12 A
     def sample(self, id, *, time='latest', region: str = '', fields=()):
@@ -1025,9 +1027,23 @@ class ScaffoldsAPI(SubAPI):
 
         async def produce(job):
             import numpy as np
-            mBlock = await self._read(ctx, resolution, region)
-            block = mBlock if kind == 'boundary' else _region_block(mBlock, region)
-            _ensure_vtk_controller()
+            from foamflow.volume_ops import client, scaffold_ops
+            mBlock, ref = await self._read(ctx, resolution, region)
+            heldRegion = None
+            try:
+                block = mBlock if kind == 'boundary' else _region_block(mBlock, region)
+                if block is not mBlock:     # the region's own volume, held and tagged
+                    block, heldRegion = await scaffold_ops.holdRegion(ctx.case_root, resolution.value,
+                                                                     block, region, ref.source)
+                _ensure_vtk_controller()
+                return await _sampleJob(block)
+            finally:
+                client.release(ref)
+                if heldRegion is not None:
+                    client.release(heldRegion)
+
+        async def _sampleJob(block):
+            import numpy as np
             ds = await snapshot.getDataSet(block)
             if ds is None:
                 raise PersistenceError('the sampler returned no data set', code='no_dataset')
@@ -1064,9 +1080,11 @@ class ScaffoldsAPI(SubAPI):
         resolution, region = self._resolve(time, region)
 
         async def produce(job):
+            return await _onHeld(await self._read(ctx, resolution, region), _snap)
+
+        async def _snap(mBlock):
             import numpy as np
-            from foamflow_core.openfoam.polymesh import collectInternalMesh
-            mBlock = await self._read(ctx, resolution, region)
+            from foamflow.volume_ops import scaffold_ops
             block = _region_block(mBlock, region)
             if target == 'patch_face':
                 best = None
@@ -1081,25 +1099,27 @@ class ScaffoldsAPI(SubAPI):
                 if best is None:
                     raise PersistenceError('no boundary face is in the mesh that was read', code='no_faces')
                 return SnapResult(best[1], target, best[2], best[0], best[3], resolution.dir_name)
-            mesh = await collectInternalMesh(block)
-            if mesh.GetNumberOfCells() == 0:
-                raise PersistenceError('the mesh that was read has no cells', code='no_cells')
-            from vtkmodules.vtkCommonDataModel import vtkPointLocator
-            source = mesh
-            if target == 'cell_centre':
-                from vtkmodules.vtkFiltersCore import vtkCellCenters
-                centres = vtkCellCenters()
-                centres.SetInputData(mesh)
-                centres.Update()
-                source = centres.GetOutput()
-            locator = vtkPointLocator()
-            locator.SetDataSet(source)
-            locator.BuildLocator()
-            k = locator.FindClosestPoint(list(p))
-            if k < 0:
-                raise PersistenceError('no cell found near that point', code='no_cells')
-            q = tuple(source.GetPoint(k))
-            return SnapResult(q, target, int(k), float(math.dist(q, p)), '', resolution.dir_name)
+            # R11.14 A2.4 P2: the nearest cell centre / mesh point is found where
+            # the volume is (volume_ops request scaffold.snap)
+            heldRegion = None
+            if region and block is not mBlock and _serverMode():
+                # R11.14 A2 switch (FF-1116f): the region's volume is in the data server;
+                # its sub-block here is boundary only, so ask the region ref
+                block, heldRegion = await scaffold_ops.holdRegion(ctx.case_root, resolution.value,
+                                                                  block, region)
+            try:
+                result = await scaffold_ops.run('scaffold.snap', {'point': list(p), 'target': target},
+                                                block)
+            finally:
+                if heldRegion is not None:
+                    from foamflow.volume_ops import client
+                    client.release(heldRegion)
+            found = result.value
+            if found.get('index', -1) < 0:
+                raise PersistenceError(result.reason or 'no cell found near that point', code='no_cells')
+            q = tuple(found['point'])
+            return SnapResult(q, target, int(found['index']), float(found['distance']), '',
+                              resolution.dir_name)
 
         return start_job('SCF-14', ctx, produce, times=[resolution.value])
 
@@ -1157,3 +1177,20 @@ def _list_api_kinds(self, kind: Optional[str] = None) -> tuple:
 
 
 ScaffoldsAPI.list = _list_api_kinds
+
+
+def _serverMode() -> bool:
+    """New case-time volumes are held in the data server (R11.14 A2 switch)."""
+    from foamflow.volume_ops import flow_ops
+    return flow_ops._serverActive()
+
+
+async def _onHeld(held, job):
+    """``job(block)`` on a volume ``ScaffoldsAPI._read`` held; the volume is
+    released when the job ends (R11.14 A2.4 P2)."""
+    from foamflow.volume_ops import client
+    block, ref = held
+    try:
+        return await job(block)
+    finally:
+        client.release(ref)

@@ -155,6 +155,12 @@ def head(kind: str, values: dict, stored_name) -> None:
         raise Refused('Select Surface.', 'surface', field_code='empty')
     if kind == 'volume' and not values.get('volume'):
         raise Refused('Select Volume.', 'volume', field_code='empty')
+    if kind == 'volume':  # FF-1114f: a czid or a zone name; an unknown zone is refused, never looked up
+        from foamflow.coredb.cell_zone_db import CellZoneDB
+        czid, why = CellZoneDB.resolveCellZone(values['volume'])
+        if czid is None:
+            raise Refused(why, 'volume', field_code='not_found')
+        values['volume'] = czid
 
 
 def region_of(kind: str, values: dict, region=None) -> str | None:
@@ -168,7 +174,10 @@ def region_of(kind: str, values: dict, region=None) -> str | None:
         return BoundaryDB.getBoundaryRegion(values['surface'])
     if kind == 'volume':
         from foamflow.coredb.cell_zone_db import CellZoneDB
-        return CellZoneDB.getCellZoneRegion(values['volume'])
+        czid, why = CellZoneDB.resolveCellZone(values['volume'])  # FF-1114f: never look up an unknown zone
+        if czid is None:
+            raise Refused(why, 'volume', field_code='not_found')
+        return CellZoneDB.getCellZoneRegion(czid)
     snap = values.get('snap_onto_boundary') or '0'
     if snap != '0':
         return BoundaryDB.getBoundaryRegion(snap)
@@ -192,7 +201,7 @@ def region_refusal(kind: str, field, region) -> None:
     from foamflow.coredb.region_db import RegionDB
     from foamflow.coredb.scalar_model_db import UserDefinedScalarsDB
     if RegionDB.getPhase(region) == Phase.SOLID and field != TEMPERATURE:
-        raise Refused('Only temperature field can be configured for Solid Region.', 'field', 'not_applicable')
+        solid_field_refusal(field, region)   # FF-1117r: a solidDisplacement region writes D too
     if field.category == FieldCategory.USER_SCALAR and region != UserDefinedScalarsDB.getRegion(field.codeName):
         raise Refused(f'The region where the scalar field is configured does not contain selected {_PLACE[kind]}.',
                       'field', 'not_applicable')
@@ -315,10 +324,12 @@ def row(kind: str, data) -> dict:
     elif kind == 'volume':
         from foamflow.coredb.cell_zone_db import CellZoneDB
         from foamflow.coredb.monitor_db import MonitorDB
-        region = CellZoneDB.getCellZoneRegion(data.volume)
+        known = CellZoneDB.resolveCellZone(data.volume)[0] == str(data.volume)  # FF-1114f: a gone zone
+        region = CellZoneDB.getCellZoneRegion(data.volume) if known else ''
         label = f'{base.name}' + (f' ({region})' if region else '')
+        zone = CellZoneDB.getCellZoneName(data.volume) if known else f'(missing cell zone {data.volume})'
         text = (f'{MonitorDB.volumeReportTypeToText(data.reportType)} {data.field.displayText()} '
-                f'on Volume {CellZoneDB.getCellZoneName(data.volume)}')
+                f'on Volume {zone}')
     else:
         from foamflow.openfoam.function_objects.registry import get_function_object_registry
         spec = get_function_object_registry().get(data.functionObjectKey)
@@ -615,3 +626,28 @@ def pitch_axis_refusal(values: dict) -> None:  # noqa: F811 -- fx11 end-of-file 
 
 
 pitch_axis_refusal.__wrapped__ = _pitch_axis_refusal_before_fx11
+
+
+def solid_field_refusal(field, region) -> None:
+    """FF-1117r: refuse a non-temperature field in a solid region.  A region solved by solidDisplacement
+    also offers what v13 writes there (D, solidDisplacement.C:81-91); a heat-only solid offers only T."""
+    solid = solid_region_fields(region)
+    if not solid:
+        raise Refused('Only temperature field can be configured for Solid Region.', 'field', 'not_applicable')
+    if field not in solid:
+        raise Refused('A solid region solved by solidDisplacement offers only: '
+                      + ', '.join(f.text for f in solid) + '.', 'field', 'not_applicable')
+
+
+def solid_region_fields(region) -> list:
+    """FF-1117r: the fields a run-time monitor can read in a solid region solved by solidDisplacement:
+    T (solidDisplacement.C constructs it MUST_READ AUTO_WRITE) and D (:81-91); sigma / sigmaEq exist only
+    inside postSolve at write times (solver_field.POST_SOLVE_ONLY_REASON).  [] for a heat-only solid."""
+    from foamflow.base.field import DISPLACEMENT, TEMPERATURE
+    from foamflow.openfoam import solver_field
+    if (region or '') not in [r or '' for r in solver_field.structuralRegions()]:
+        return []
+    out = [TEMPERATURE]
+    out += [f for f in solver_field.getAvailableFields(False, region)
+            if f not in out and f not in solver_field.POST_SOLVE_ONLY_FIELDS]
+    return out if DISPLACEMENT in out else out + [DISPLACEMENT]

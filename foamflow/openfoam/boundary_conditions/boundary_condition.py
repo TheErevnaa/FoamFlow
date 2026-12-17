@@ -318,20 +318,20 @@ class BoundaryCondition(DictionaryFile):
 
         path = self.fullPath(self._processorNo)
         if path.is_file():
-            # A field we cannot read (binary format, or corrupt) at a non-zero
-            # (result) time must NOT be regenerated/overwritten — that would
-            # destroy the solver's output. Only the 0/ initial field is
-            # (re)generated from GUI state.
-            if _isBinaryFoamField(path):
-                if self._time != '0':
-                    logger.warning('Field %s is binary format (unreadable by the '
-                                   'GUI parser); preserving it instead of '
-                                   'regenerating from GUI state.', path)
-                    self._preserveExisting = True
+            # A field we cannot read (corrupt) at a non-zero (result) time must NOT be
+            # regenerated/overwritten: that would destroy the solver's output. Only the 0/
+            # initial field is (re)generated from GUI state. FF-1114n (R11.14 A2.2, owner
+            # decision 2): a binary field (a result time written with writeFormat binary, or a
+            # binary 0/) is EDITED, never regenerated: its text entries (boundaryField,
+            # dimensions) take the GUI edits through an ASCII stand-in that PyFoam parses and
+            # are spliced back binary; the binary internalField is kept byte for byte.
+            self._binaryEdit = None
+            if _isBinaryFoamField(path) and not self._openBinaryField(path):
                 self._fieldsData = None
                 return self
+            binaryOpened = self._binaryEdit is not None   # _openBinaryField set _fieldsData
             try:
-                self._fieldsData = ParsedParameterFile(str(path), debug=None)
+                self._fieldsData = self._fieldsData if binaryOpened else ParsedParameterFile(str(path), debug=None)
             except Exception:
                 if self._time != '0':
                     logger.warning('Could not parse existing field %s; preserving '
@@ -412,9 +412,9 @@ class BoundaryCondition(DictionaryFile):
                             return None
 
                     _loadedValue = _entry(loaded, 'value')
-                    if _entry(loaded, 'type') == _entry(builded, 'type') == 'fixedValue' \
+                    if _entry(loaded, 'type') == _entry(builded, 'type') and _keepsSetFieldsValue(builded) \
                             and hasattr(_loadedValue, 'isUniform') \
-                            and not _loadedValue.isUniform():
+                            and (not _loadedValue.isUniform() or _initialisedPatch(self, builded)):
                         builded['value'] = None
                     _dropDeadIncludes(loaded)
                     _mergePatchEntry(self, name, loaded, builded)
@@ -500,6 +500,36 @@ class BoundaryCondition(DictionaryFile):
         for name, entry in added.items():
             bf.setdefault(name, entry)
 
+    def _openBinaryField(self, path) -> bool:
+        """Parse a binary field for editing (FF-1114n). True: ``self._fieldsData`` holds the ASCII stand-in
+        (boundaryField lists exact, internalField left out) and :meth:`write` splices the edits back binary.
+        False: the file could not be read; it is kept unchanged and the user is told the edits were not
+        applied. A binary field is never regenerated from GUI state."""
+        import tempfile
+        from pathlib import Path
+        from foamflow.openfoam import foam_binary
+        try:
+            edit = foam_binary.BinaryFieldEdit(path)
+            with tempfile.TemporaryDirectory(prefix='ff_binfield_') as tmp:
+                standin = Path(tmp) / path.name
+                standin.write_bytes(edit.standin_text.encode('latin-1'))
+                parsed = ParsedParameterFile(str(standin), debug=None)
+            if not isinstance(parsed.content.get('boundaryField'), dict):
+                raise foam_binary.FoamBinaryError('no boundaryField')
+        except Exception as exc:
+            logger.warning('Binary field %s could not be read for editing (%s); it is kept unchanged.',
+                           path, exc, exc_info=True)
+            self._preserveExisting = True
+            raiseFieldNotice(
+                f'The field "{path}" is written in binary format and could not be read by the GUI ({exc}). '
+                f'It has been LEFT UNCHANGED; boundary conditions edited in the GUI were NOT applied to it. '
+                f'Write the case in ASCII (Run Conditions: Data Write Format ASCII, then run '
+                f'foamFormatConvert) or correct the file, then generate again.')
+            return False
+        self._binaryEdit = edit
+        self._fieldsData = parsed
+        return True
+
     def fullPath(self, processorNo=None):
         # Boundary Conditions reside in Field Data Files
         # Field Data Files are reconstructed, updated, and decomposed in sequence
@@ -516,6 +546,11 @@ class BoundaryCondition(DictionaryFile):
             return
         if self._fieldsData:
             self._fieldsData.content = self._normalise_openfoam_numeric_literals(self._fieldsData.content)
+            edit = getattr(self, '_binaryEdit', None)
+            if edit is not None:
+                # FF-1114n: never PyFoam-writeFile a binary field; splice the edited text entries back
+                edit.write(str(self._fieldsData))
+                return
             self._fieldsData.writeFile()
         elif self._data:
             self._write(self._processorNo)
@@ -949,7 +984,7 @@ class BoundaryCondition(DictionaryFile):
             'value': self._initialValueByTime()
         }
 
-    def _constructWaveTransmissive(self, xpath, temperature: float):
+    def _constructWaveTransmissive(self, xpath, temperature: float, gammaBase=None):
         # Fix (2026-06-12, Test 9): waveTransmissive derives from the
         # advective BC and needs a 'value' entry to evaluate on the first
         # iteration; emitting only type+gamma produced an underspecified BC
@@ -958,8 +993,8 @@ class BoundaryCondition(DictionaryFile):
         res = {
             'type': 'waveTransmissive',
             'field': self._header.get('object'),
-            'gamma': self._calculateGamma(
-                MaterialDB.getMaterialComposition(xpath + '/species', self._region.mid), temperature)
+            'gamma': self._waveGamma(  # FF-1119l: Automatic Cp/Cv, or the typed value
+                xpath, temperature, gammaBase)
         }
         value = self._initialValueByTime()
         if value is not None and self._initialValue is not None:
@@ -1872,3 +1907,229 @@ def _applyNonConformalInterface_W4A(self):
 
 _applyNonConformalInterface_W4A.__wrapped__ = _applyNonConformalInterface_noW4A
 BoundaryCondition._applyNonConformalInterface = _applyNonConformalInterface_W4A
+
+
+# ---- FF-1118t (R11.16 w6): a domain-wide setFields default is the internal field Generate writes ----------------------
+# A value in the Initialization page's domain-wide scalar table goes to system/setFieldsDict defaultValues
+# (set_fields_dict.py, defaultScalars), and v13 setFields sets every cell of the field to it
+# (applications/utilities/preProcessing/setFields/setFields.C:206-215 -> setVolFields.C:56-58). Generate rewrote a
+# UNIFORM 0/ internal field from the page's own initial value (the time-0 refresh in build()) and keeps only a
+# nonuniform one, so the uniform result of an Initialize that applied only defaultValues was replaced on the next
+# Generate, and setFields does not run again on an initialised case (case_generator.py, D9 FA-A80-11): the solver
+# started from the page value, not the setFields value (t031 engine2Valve2D: 0/p 599997 after Generate where the
+# initialised case held 300000). The writer now gives such a field the value setFields gives it, so the 0/ internal
+# field is the same before and after Initialize and survives Generate. Sections still act on top through setFields;
+# their nonuniform result is preserved as before. Only scalar fields named in the domain-wide table are affected.
+_apply_zero_d_mass_source_field_sources_noSetFieldsDefault = BoundaryCondition._apply_zero_d_mass_source_field_sources
+
+
+def _setFieldsDefaultFor(self):
+    """The setFieldsDict defaultValues entry of this field, when it comes from the domain-wide scalar table."""
+    obj = self._header.get('object', '')
+    if not obj or '@' in obj:
+        return None
+    from foamflow.coredb.initialization_db import InitializationDB
+    if obj not in InitializationDB.getScalarFields(self._region.rname, None):
+        return None
+    from foamflow.openfoam.system.set_fields_dict import SetFieldsDict
+    data = SetFieldsDict(self._region).build()._data or {}
+    value = (data.get('defaultValues') or {}).get(obj)
+    return None if value is None or str(value).strip().startswith('(') else value
+
+
+def _apply_zero_d_mass_source_field_sources_and_setFields_default(self):
+    _apply_zero_d_mass_source_field_sources_noSetFieldsDefault(self)
+    try:
+        if self._time != '0' or not isinstance(self._data, dict):
+            return
+        current = self._data.get('internalField')
+        if not (isinstance(current, tuple) and len(current) == 2 and current[0] == 'uniform'):
+            return
+        value = _setFieldsDefaultFor(self)
+        if value is not None:
+            self._data['internalField'] = ('uniform', value)
+    except Exception as exc:  # noqa: BLE001 - the page value stays
+        writer_fault('boundary_condition._setFieldsDefaultInternalField', exc, dropped=True)
+
+
+_apply_zero_d_mass_source_field_sources_and_setFields_default.__wrapped__ = \
+    _apply_zero_d_mass_source_field_sources_noSetFieldsDefault
+BoundaryCondition._apply_zero_d_mass_source_field_sources = _apply_zero_d_mass_source_field_sources_and_setFields_default
+
+
+
+def _keepsSetFieldsValue(builded) -> bool:
+    """FF-1117g (R11.15 D-EXTRAP): the loaded nonuniform patch `value` survives a rewrite of a patch of the same type
+    when that value is not a GUI setting: a fixedValue patch (as before), or any patch whose GUI `value` is only the
+    uniform initial placeholder. setFields extrapolatePatches (setVolFields.C:71-87) writes the patch values; the
+    variableHeightFlowRate outlet lost them to `value uniform 0` and outletPhaseMeanVelocity divided by a zero patch
+    alpha at step 1 (rotatingCube, DTCHullMoving, planingHullW3, DTCHullWave)."""
+    if builded.get('type') == 'fixedValue':
+        return True
+    value = builded.get('value')
+    if value is None:
+        return True
+    if isinstance(value, (tuple, list)) and value:  # the writers' ('uniform', '0') form
+        value = value[0]
+    text = str(value).strip()
+    return text.startswith('uniform') or text.startswith('$internalField') or _isNumberText(text)
+
+
+def _isNumberText(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+# ------------------------------------------------------- FF-1119l (R11.18 g1, owner YES 2026-12-16; module tail)
+def _waveGamma(self, xpath, temperature: float, gammaBase=None):
+    """The typed waveTransmissive gamma when the boundary's Automatic box is clear (``gammaBase`` holds
+    waveGammaAutomatic / waveGamma), else Cp/Cv of the region gas (v13/wave_gamma.py)."""
+    if gammaBase:
+        from foamflow.openfoam.v13 import wave_gamma
+        automatic, typed = wave_gamma.stored(self._db, gammaBase)
+        if not automatic and typed:
+            return wave_gamma.typed_text(typed, False)
+    return self._calculateGamma(
+        MaterialDB.getMaterialComposition(xpath + '/species', self._region.mid), temperature)
+
+
+BoundaryCondition._waveGamma = _waveGamma
+
+
+# ------------------------------------------------------- D-EXTRAP (R11.19 r1119-a; module tail, cited lines unmoved)
+def _initialisedPatch(self, builded) -> bool:
+    """D-EXTRAP: a loaded UNIFORM patch value also survives when the time-0 field was initialised (its internalField
+    is nonuniform: setFields / setWaves / mapFields data) and the GUI value is not a setting (a non-fixedValue patch
+    whose value is only the placeholder, _keepsSetFieldsValue).  setFields extrapolatePatches (setVolFields.C:71-87)
+    writes `value uniform 1` on an outlet that lies wholly in the water; the GUI's `uniform 0` placeholder over it
+    left outletPhaseMeanVelocity / variableHeightFlowRate a zero patch alpha at the first step.  A fixedValue patch
+    keeps only a nonuniform value (as before): its uniform value is the GUI setting."""
+    if self._time != '0' or builded.get('type') == 'fixedValue':
+        return False
+    try:
+        internal = self._fieldsData.content.get('internalField', None)
+        isUniform = getattr(internal, 'isUniform', None)
+        return callable(isUniform) and not isUniform()
+    except Exception:
+        return False
+
+
+# ---- F8 (r1119-g): an `outflow` patch that createNonConformalCouples coupled takes zeroGradient turbulence ----------
+# Appended, so no cited line moves. createNonConformalCouples (v13) moves the overlapping faces of its two original
+# patches onto the nonConformalCyclic patches it adds; the original patches stay in polyMesh/boundary as the
+# `originalPatch` of those patches. v13 tutorials/fluid/annularThermalMixer (createNonConformalCouples nonCouple1
+# nonCouple2) gives the originals zeroGradient in 0/k and 0/epsilon (and in every other field); mixerVessel2D does the
+# same for k/epsilon/nut. A plan that types the originals `outflow` (no Interface pair in the project) got the outflow
+# turbulence rule, inletOutlet with the initial value as the backflow value, which is not what v13 writes: no flow
+# leaves the domain through a coupled original patch. The turbulence fields of such a patch are now zeroGradient,
+# which with the outflow zeroGradient U/p/T matches the tutorial; any other type keeps its own writer.
+_F8_TURBULENCE_FIELDS = ('k', 'epsilon', 'omega', 'nuTilda', 'kl', 'kt', 'v2', 'f')
+
+
+def _meshNonConformalOriginals(caseRoot, rname) -> set:
+    from foamflow.openfoam.polymesh import non_conformal_interface as nci
+    entries = nci.readBoundaryEntries(nci.boundaryFile(caseRoot, rname))
+    return {e.get('originalPatch') for e in entries.values()
+            if e.get('type') in nci.NON_CONFORMAL_PATCH_TYPES and e.get('originalPatch')}
+
+
+_applyNonConformalInterface_noF8 = BoundaryCondition._applyNonConformalInterface
+
+
+def _applyNonConformalInterface_F8(self):
+    _applyNonConformalInterface_noF8(self)
+    header = getattr(self, '_header', None) or {}
+    field = str(header.get('object', ''))
+    if field not in _F8_TURBULENCE_FIELDS or str(header.get('class', '')).startswith('point'):
+        return
+    bf = self._data.get('boundaryField') if isinstance(self._data, dict) else None
+    if not isinstance(bf, dict):
+        return
+    try:
+        from foamflow.coredb.boundary_db import BoundaryType
+        rname = self._region.rname
+        for name in _meshNonConformalOriginals(FileSystem.caseRoot(), rname):
+            entry = bf.get(name)
+            if not isinstance(entry, dict) or entry.get('type') != 'inletOutlet':
+                continue
+            xpath = BoundaryDB.getXPathByName(rname, name)
+            if self._db.exists(xpath) and self._db.getValue(xpath + '/physicalType') == BoundaryType.OUTFLOW.value:
+                bf[name] = {'type': 'zeroGradient'}
+    except Exception as exc:
+        writer_fault('boundary_condition._applyNonConformalOutflowOriginals', exc, dropped=True)
+        logger.exception('Could not write the non-conformal original patches of region %r', self._region.rname)
+
+
+_applyNonConformalInterface_F8.__wrapped__ = _applyNonConformalInterface_noF8
+BoundaryCondition._applyNonConformalInterface = _applyNonConformalInterface_F8
+
+
+# ---- F4 (r1119-g): a field never merges into another field whose name differs only in case ------------------------
+# Appended, so no cited line moves. On a case-insensitive case folder `0/Phi` (the velocity potential, volScalarField)
+# and `0/phi` (the flux, surfaceScalarField) are ONE directory entry. build() saw the entry as an existing 0/Phi,
+# parsed the flux and merged Phi's boundaryField into it: a phi with zeroGradient patches, and v13 stopped "Unknown
+# patchField type zeroGradient for patch inlet of type patch for field phi" (diag_r1119h test_44_ballValve). The
+# existing file's FoamFile `object` is now read first; when it names another field, nothing is merged and the
+# writer's hook decides: keep the other field (this one is not written; the default, a writer never destroys a field
+# it does not own) or remove it and write this field fresh (Phi, for a stale volumetric phi: see Phi.py).
+def _existingHeader(path) -> dict:
+    """`object` and `class` of the FoamFile header of an existing file ({} when unreadable)."""
+    try:
+        with open(path, 'rb') as fh:
+            head = fh.read(4096)
+    except OSError:
+        return {}
+    block = re.search(rb'FoamFile\s*\{([^}]*)\}', head)
+    if not block:
+        return {}
+    out = {}
+    for key in ('object', 'class'):
+        m = re.search(rb'\b' + key.encode() + rb'\s+"?([^";\s]+)"?\s*;', block.group(1))
+        if m:
+            out[key] = m.group(1).decode('latin-1')
+    return out
+
+
+def _existingEntryIsAnotherField(self, path) -> bool:
+    existing = _existingHeader(path).get('object')
+    mine = self._header.get('object')
+    return bool(existing and mine and existing != mine and existing.lower() == mine.lower())
+
+
+def _resolveCaseAliasConflict(self, path) -> str:
+    """'preserve': the other field is kept and this one is not written. 'replace': the hook removed the other
+    field and this one is written fresh."""
+    logger.warning('%s holds the field %r, not %r (case-insensitive folder); it is kept and %r is not written.',
+                   path, _existingHeader(path).get('object'), self._header.get('object'), self._header.get('object'))
+    return 'preserve'
+
+
+BoundaryCondition._existingHeader = staticmethod(_existingHeader)
+BoundaryCondition._existingEntryIsAnotherField = _existingEntryIsAnotherField
+BoundaryCondition._resolveCaseAliasConflict = _resolveCaseAliasConflict
+
+_build_noF4 = BoundaryCondition.build
+
+
+def _build_F4(self):
+    try:
+        path = self.fullPath(self._processorNo)
+        alias = path.is_file() and self._existingEntryIsAnotherField(path)
+    except Exception:   # noqa: BLE001 - no header to read: the build decides as before
+        alias = False
+    if not alias:
+        return _build_noF4(self)
+    self.build0()
+    if not self._data:
+        self._fieldsData = None
+        return self
+    if self._resolveCaseAliasConflict(path) == 'preserve':
+        self._preserveExisting = True
+        self._fieldsData = None
+        return self
+    return _build_noF4(self)
+
+
+_build_F4.__wrapped__ = _build_noF4
+BoundaryCondition.build = _build_F4

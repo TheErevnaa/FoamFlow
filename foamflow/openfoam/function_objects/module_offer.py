@@ -112,7 +112,7 @@ def isOffered(key: str) -> bool:
         return _module() in CHEMISTRY_MODULES
     from foamflow.openfoam.function_objects import cloud_reports
     if key in cloud_reports.CLOUD_GROUP_KEYS:
-        return bool(_clouds())
+        return bool(cloud_reports.massiveCloudNames() if key in cloud_reports.MASSIVE_ONLY_KEYS and _clouds() else _clouds())  # F5610 F5
     if key == 'MachNo':
         return _machOffered()
     module = _module() if key in MULTIPHASE_EULER_KEYS or key in CHEMISTRY_KEYS else None
@@ -162,7 +162,7 @@ def whyNotOffered(key: str) -> str:
         return 'it needs a multicomponent fluid; use the multicomponentFluid solver module (species on).'
     from foamflow.openfoam.function_objects import cloud_reports
     if key in cloud_reports.CLOUD_GROUP_KEYS:
-        return cloud_reports.cloudReportRefusal(key, {}, clouds=[])
+        return (cloud_reports.massiveOnlyNotOfferedText(key) if key in cloud_reports.MASSIVE_ONLY_KEYS and _clouds() else cloud_reports.cloudReportRefusal(key, {}, clouds=[]))  # F5610 F5
     if key == 'MachNo':
         return ('it needs a single-phase case whose every fluid region has a compressible thermo; '
                 'switch the multiphase model off or make the fluid compressible.')

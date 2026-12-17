@@ -10,8 +10,9 @@ in ``/scaffolds/derivedScaffolds`` of the case file, schema-validated), holds
 * ``sources``   -- the uuids of the surfaces it is built from (space-separated),
 * ``params``    -- the operation's inputs as a JSON object.
 
-``getDataSet`` gathers the collected internal mesh, the patches and the source
-surfaces' own data sets and hands them to ``foamflow.base.render.surface_ops``,
+``getDataSet`` sends the operations on the volume to ``volume_ops`` (request
+``scaffold.derived``, R11.14 A2.4 P2) and builds the surface-only ones from the
+source surfaces' own data sets with ``foamflow.base.render.surface_ops``,
 so a graphic, the editor preview, a report and the export all see the same
 surface.  A derived surface is a reference of each of its sources (a registered
 reference slot), so a source cannot be deleted from under it.
@@ -284,34 +285,36 @@ class DerivedScaffold(Scaffold):
                 walls.append(data)
         return walls
 
+    def requestParams(self, export: bool = False, seeds=None) -> dict:
+        """The plain inputs of ``scaffold.derived`` (R11.14 A2.4 P2): the
+        operation's resolved inputs, the vector field (streamlines), the seed
+        points (an (n, 3) array of the parent surface's points) and ``export``."""
+        op = self.operation
+        keys = _VOLUME_KEYS.get(op, ())
+        params = {'operation': op, 'params': {k: self.param(k) for k in keys}, 'export': bool(export)}
+        if op == 'streamline':
+            params['field'] = self._fieldName() or 'U'
+            params['seeds'] = seeds
+        return params
+
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
         from foamflow.base.render import surface_ops as ops
-        from foamflow_core.openfoam.polymesh import collectInternalMesh
         from foamflow_core.vtk_threads import vtk_run_in_thread
+        from foamflow.volume_ops import scaffold_ops
 
         errors = self.errors()
         if errors:
             raise ValueError(errors[0])
         op, p = self.operation, self.param
         sources = await self._sourceDataSets(mBlock) if op in SOURCE_COUNT else []
-        needsMesh = op in ('slices', 'implicit', 'wallOffset', 'wallLayer', 'streamline', 'resample')
-        mesh = await collectInternalMesh(mBlock) if needsMesh else None
+        if op in scaffold_ops.VOLUME_OPERATIONS:
+            # R11.14 A2.4 P2: the operations that cut or sample the volume run
+            # where it is (volume_ops request scaffold.derived).
+            seeds = _pointsOf(sources[0]) if op == 'streamline' else None
+            return await scaffold_ops.dataSet('scaffold.derived', self.requestParams(seeds=seeds), mBlock)
 
+        # surface-only operations work on the parent surfaces in the window
         def build():
-            if op == 'slices':
-                origin, normal = p('origin'), p('normal')
-                count = int(p('count'))
-                if p('mode') == 'auto':
-                    lo, hi = ops.boundsAlong(mesh.GetBounds(), origin, normal)
-                    offsets = [lo + (hi - lo) * (i + 0.5) / count for i in range(count)]
-                else:
-                    offsets = ops.parallelOffsets(count, p('mode'), float(p('start')),
-                                                  float(p('end')), float(p('spacing')))
-                return ops.cutParallel(mesh, origin, normal, offsets)
-            if op == 'implicit':
-                function = ops.implicitFunction(p('shape'), p('centre'), p('axis'),
-                                                float(p('radius')), float(p('angle')))
-                return ops.cutImplicit(mesh, function)
             if op == 'surfaceThreshold':
                 return ops.thresholdSurface(sources[0], self._fieldName(), self._component(),
                                             float(p('lo')), float(p('hi')))
@@ -319,37 +322,40 @@ class DerivedScaffold(Scaffold):
                 offsets = ops.parallelOffsets(int(p('count')), 'spacing', 0.0, 0.0,
                                               float(p('spacing')))
                 return ops.cutParallel(sources[0], p('origin'), p('normal'), offsets)
-            if op == 'merge':
-                return ops.mergeSurfaces(sources)
-            if op == 'wallOffset':
-                return ops.offsetFromWalls(mesh, self._walls(mBlock), float(p('distance')))
-            if op == 'wallLayer':
-                return ops.wallAdjacentCells(mesh, self._walls(mBlock), int(p('layers')))
-            if op == 'streamline':
-                return ops.streamlines(mesh, sources[0], self._fieldName() or 'U', p('direction'),
-                                       float(p('maxLength')), int(p('maxSeeds')))
-            return ops.gridSurface(self._resample(mesh))
+            return ops.mergeSurfaces(sources)
 
         return await vtk_run_in_thread(build)
-
-    def _resample(self, mesh):
-        from foamflow.base.render import surface_ops as ops
-        p = self.param
-        bounds = None
-        if p('bounded'):
-            bmin, bmax = p('bmin'), p('bmax')
-            bounds = (bmin[0], bmax[0], bmin[1], bmax[1], bmin[2], bmax[2])
-        return ops.resampleToGrid(mesh, p('dims'), bounds)
 
     async def getExportDataSet(self, mBlock):
         """What "Export" writes: the full structured grid for a voxel resample
         (vtkImageData, .vti), the surface itself for every other operation."""
         if self.operation != 'resample':
             return await self.getDataSet(mBlock)
-        from foamflow_core.openfoam.polymesh import collectInternalMesh
-        from foamflow_core.vtk_threads import vtk_run_in_thread
-        mesh = await collectInternalMesh(mBlock)
-        return await vtk_run_in_thread(self._resample, mesh)
+        errors = self.errors()
+        if errors:
+            raise ValueError(errors[0])
+        from foamflow.volume_ops import scaffold_ops
+        return await scaffold_ops.dataSet('scaffold.derived', self.requestParams(export=True), mBlock)
+
+
+# R11.14 A2.4 P2: the inputs each volume operation reads (``scaffold.derived``)
+_VOLUME_KEYS = {
+    'slices': ('origin', 'normal', 'count', 'mode', 'start', 'end', 'spacing'),
+    'implicit': ('shape', 'centre', 'axis', 'radius', 'angle'),
+    'wallOffset': ('patches', 'distance'),
+    'wallLayer': ('patches', 'layers'),
+    'streamline': ('direction', 'maxLength', 'maxSeeds'),
+    'resample': ('bounded', 'bmin', 'bmax', 'dims'),
+}
+
+
+def _pointsOf(dataSet):
+    """The points of a parent surface as an (n, 3) float array (streamline seeds)."""
+    import numpy as np
+    if dataSet is None or dataSet.GetNumberOfPoints() == 0 or dataSet.GetPoints() is None:
+        return np.zeros((0, 3))
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    return np.array(vtk_to_numpy(dataSet.GetPoints().GetData()), dtype=np.float64)
 
 
 def _isJson(text) -> bool:

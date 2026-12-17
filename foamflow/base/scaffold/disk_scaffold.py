@@ -4,15 +4,15 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData, vtkStaticCellLocator
-from vtkmodules.vtkFiltersCore import vtkPointDataToCellData, vtkResampleWithDataSet
-from vtkmodules.vtkFiltersSources import vtkDiskSource
+from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData
+# R11.14 A2.4 P2: the resample onto the disk is volume_ops request
+# scaffold.sample (scaffold_ops)
 
 from foamflow.coredb import coredb
 from foamflow.coredb.libdb import E, nsmap
 from foamflow.base.scaffold.scaffold import Scaffold
-from foamflow_core.openfoam.polymesh import collectInternalMesh
-from foamflow_core.vtk_threads import vtk_run_in_thread
+from foamflow.volume_ops import scaffold_ops
+# (no volume filter or volume read in this module)
 
 
 @dataclass
@@ -99,31 +99,15 @@ class DiskScaffold(Scaffold):
     def removeElement(self):
         coredb.CoreDB().removeElement(Scaffold.SCAFFOLDS_PATH + '/diskScaffolds' + self.xpath())
 
+    def requestParams(self) -> dict:
+        """The plain inputs of ``scaffold.sample`` (R11.14 A2.4 P2)."""
+        return {'shape': 'disk',
+                'center': [float(self.centerX), float(self.centerY), float(self.centerZ)],
+                'normal': [float(self.normalX), float(self.normalY), float(self.normalZ)],
+                'outerRadius': float(self.outerRadius), 'innerRadius': float(self.innerRadius),
+                'radialSamples': int(self.radialSamples),
+                'circumferentialSamples': int(self.circumferentialSamples)}
+
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
-        mesh = await collectInternalMesh(mBlock)
-
-        disk = vtkDiskSource()
-        disk.SetCenter(float(self.centerX), float(self.centerY), float(self.centerZ))
-        disk.SetNormal(float(self.normalX), float(self.normalY), float(self.normalZ))
-        disk.SetOuterRadius(float(self.outerRadius))
-        disk.SetInnerRadius(float(self.innerRadius))
-        disk.SetRadialResolution(self.radialSamples)
-        disk.SetCircumferentialResolution(self.circumferentialSamples)
-
-        resample = vtkResampleWithDataSet()
-        locator = vtkStaticCellLocator()
-        resample.SetCellLocatorPrototype(locator)
-        resample.ComputeToleranceOff()  #  Computed tolerance is too small so that some field values are not interpolated
-        resample.SetTolerance(1.0)  # "1.0" is the default value for "Tolerance" in vtkResampleWithDataSet
-        resample.PassPartialArraysOn()
-        resample.SetSourceData(mesh)
-        resample.SetInputConnection(disk.GetOutputPort())
-
-        p2c = vtkPointDataToCellData()
-        p2c.PassPointDataOn()
-        p2c.ProcessAllArraysOn()
-        p2c.SetInputConnection(resample.GetOutputPort())
-
-        await vtk_run_in_thread(p2c.Update)
-
-        return p2c.GetPolyDataOutput()
+        # R11.14 A2.4 P2: runs where the volume is (volume_ops request scaffold.sample).
+        return await scaffold_ops.dataSet('scaffold.sample', self.requestParams(), mBlock)

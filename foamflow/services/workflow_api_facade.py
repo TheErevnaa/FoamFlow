@@ -399,6 +399,10 @@ class WorkflowAPIFacade(QObject):
                     WorkflowStateService.set_run_state(RunState.STOPPED)
                     self.run_state_changed.emit(RunState.STOPPED.value)
                     return WorkflowResult(False, "Calculation cancelled.")
+                # FF-1114q (R11.14 A2.2): the solver writes in the stored format; set here, after
+                # decomposition, so processor*/0 and the processor meshes stay ASCII; put back on exit.
+                if mode in (RunMode.GENERATE_AND_RUN, RunMode.CONTINUE_LATEST):
+                    self._apply_solver_write_format(root)
                 metadata = WorkflowStateService.load_metadata()
                 metadata["parallel_workspace_reused"] = decomposition == "reused"
                 metadata["last_decomposition_action"] = decomposition
@@ -423,6 +427,7 @@ class WorkflowAPIFacade(QObject):
                     launchSolver, solver_cmd, case_path, self._project.uuid, parallel_env,
                     log_header=launch_header)
                 if not process:
+                    _reset_solver_write_format(root, 'launch failed')
                     WorkflowStateService.set_run_state(RunState.RUN_FAILED)
                     self.run_state_changed.emit(RunState.RUN_FAILED.value)
                     return WorkflowResult(False, "Failed to launch solver.")
@@ -444,6 +449,8 @@ class WorkflowAPIFacade(QObject):
 
             except Exception as e:
                 logger.error(f"run_solver failed: {e}")
+                if not self.is_solver_active():
+                    _reset_solver_write_format(_case_root_or_none(), 'launch failed')
                 WorkflowStateService.set_run_state(RunState.RUN_FAILED)
                 self.run_state_changed.emit(RunState.RUN_FAILED.value)
                 return WorkflowResult(False, str(e))
@@ -482,12 +489,17 @@ class WorkflowAPIFacade(QObject):
                 root, keep_times=(self.generated_start_time(),) if mode == RunMode.GENERATE_AND_RUN else None)
             if moved:
                 self.progress.emit(f"Earlier remesh run set aside in {Path(moved).name}")
+        if mode != RunMode.RUN_EXISTING_CASE:
+            # FF-1114q: the remesh chunks write in the stored format too; polymesh_io and the field
+            # transfer read binary meshes and fields (R11.14 A2.2)
+            self._apply_solver_write_format(root)
         WorkflowStateService.set_run_state(RunState.SERIAL_RUNNING)
         self.run_state_changed.emit(self.get_run_state().value)
         self.progress.emit("Launching moving-body remeshing run...")
         try:
             pid, started = await asyncio.to_thread(rc.launch, root, 1)
         except Exception as e:
+            _reset_solver_write_format(root, 'remesh launch failed')
             WorkflowStateService.set_run_state(RunState.RUN_FAILED)
             self.run_state_changed.emit(RunState.RUN_FAILED.value)
             return WorkflowResult(False, f"Failed to launch the remesh run: {e}")
@@ -528,6 +540,19 @@ class WorkflowAPIFacade(QObject):
             return bool(root and self.is_solver_active() and rc.read_status(root).get('state') == 'running')
         except Exception:
             return False
+
+    def _apply_solver_write_format(self, root: Path) -> dict:
+        """FF-1114q: write the stored /dataWriteFormat into controlDict for the solver run (recorded)."""
+        from foamflow.openfoam import solver_write_format
+        changed = solver_write_format.apply_for_solver(root)
+        if changed:
+            metadata = WorkflowStateService.load_metadata()
+            metadata["last_control_dict_changes"] = {**metadata.get("last_control_dict_changes", {}), **changed}
+            metadata["solver_write_format"] = changed.get("writeFormat")
+            WorkflowStateService.save_metadata(metadata)
+            self.progress.emit("controlDict launch keys: " + ", ".join(
+                f"{key}={value}" for key, value in changed.items()))
+        return changed
 
     def _patch_runtime_controls(self, start_from: str | None = None,
                                 start_time: str | None = None,
@@ -731,7 +756,11 @@ class WorkflowAPIFacade(QObject):
                     # same path as live (BatchCase.run).
                     if self._batch_stop_requested():
                         break
-                    await self._case_manager.batchRunOne(case)
+                    self._apply_solver_write_format(batch_root)   # FF-1114q
+                    try:
+                        await self._case_manager.batchRunOne(case)
+                    finally:
+                        _reset_solver_write_format(batch_root, 'batch case ended')
                     results.append(case.name)
 
                 if self._batch_stop_requested():
@@ -754,6 +783,8 @@ class WorkflowAPIFacade(QObject):
         state = RunState.STOPPED if stopped else (RunState.RUN_COMPLETED if exit_ok else RunState.RUN_FAILED)
         if state == RunState.RUN_FAILED:
             state = self._named_stop_state(state)          # a remesh run's named stop is not a failure (WP8.4)
+        # FF-1114q: the solver has exited (end, stop, crash, kill): the setup tools write ASCII again
+        _reset_solver_write_format(_case_root_or_none(), 'solver ended (%s)' % state.value)
         # W1-B (GFX-015): time directories were rewritten; invalidate before the state is published
         _invalidate_results('solver ended (%s)' % state.value)
         WorkflowStateService.set_run_state(state)        # also writes the state trace
@@ -1187,6 +1218,22 @@ def _is_incomplete_restart_time(root: Path, time_name: str) -> bool:
     return False
 
 
+def _case_root_or_none():
+    try:
+        from foamflow.openfoam.file_system import FileSystem
+        return FileSystem.caseRoot()
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _reset_solver_write_format(root, source: str) -> None:
+    """FF-1114q: put writeFormat ascii back after a solver run FoamFlow set binary for (never raises)."""
+    if root is None:
+        return
+    from foamflow.openfoam import solver_write_format
+    solver_write_format.reset_after_solver(root, source)
+
+
 def _control_restore_refusal(mode, root, remesh_on):
     """FA-A64-5: refuse a plain Run on a controlDict whose temporary entries could not be put back.
 
@@ -1308,3 +1355,54 @@ WorkflowAPIFacade._start_remesh_run = _startRemeshRun
 from foamflow.services import run_starter as _runStarter  # noqa: E402
 
 _runStarter.install(WorkflowAPIFacade)
+
+
+# D-JOBLOST (R11.19 r1119-a; appended so no cited line moves, FF-H712): run_solver answered WorkflowResult(False, ...)
+# from a dozen places (preflight, verification, parallel prep, cancel, launch) without a log line, so a refusal that
+# nobody read back (nc7h16: the MCP start call timed out, the job ended unread) left no reason anywhere. Every
+# refusal or failure is now logged with its reason and kept in the workflow metadata (last_run_refusal), which
+# monitoring.failure.get reports as the failure text of a run that never wrote a solver log.
+LAST_RUN_REFUSAL_KEY = 'last_run_refusal'
+_runSolverUnlogged = WorkflowAPIFacade.run_solver
+
+
+def _recordRunRefusal(mode, message: str, blocking: bool = False) -> None:
+    import time as _time
+    try:
+        metadata = WorkflowStateService.load_metadata()
+        metadata[LAST_RUN_REFUSAL_KEY] = {'mode': getattr(mode, 'value', str(mode)), 'message': str(message),
+                                          'blocking': bool(blocking), 'at': _time.strftime('%Y-%m-%d %H:%M:%S')}
+        WorkflowStateService.save_metadata(metadata)
+    except Exception:   # noqa: BLE001 - the log line above stays the record
+        logger.debug('could not keep the run refusal in the workflow metadata', exc_info=True)
+
+
+def _forgetRunRefusal() -> None:
+    try:
+        metadata = WorkflowStateService.load_metadata()
+        if metadata.pop(LAST_RUN_REFUSAL_KEY, None) is not None:
+            WorkflowStateService.save_metadata(metadata)
+    except Exception:   # noqa: BLE001
+        logger.debug('could not clear the run refusal in the workflow metadata', exc_info=True)
+
+
+async def _runSolverLogged(self, mode, force: bool = False) -> WorkflowResult:
+    try:
+        result = await _runSolverUnlogged(self, mode, force)
+    except BaseException as exc:
+        logger.warning('run_solver(%s) raised: %r', getattr(mode, 'value', mode), exc)
+        _recordRunRefusal(mode, f'{type(exc).__name__}: {exc}')
+        raise
+    if getattr(result, 'success', True):
+        _forgetRunRefusal()
+    else:
+        logger.warning('run_solver(%s) did not launch the solver: %s', getattr(mode, 'value', mode),
+                       getattr(result, 'message', ''))
+        _recordRunRefusal(mode, getattr(result, 'message', ''), getattr(result, 'blocking', False))
+    return result
+
+
+__import__("functools").update_wrapper(_runSolverLogged, _runSolverUnlogged)
+_runSolverLogged.__wrapped__ = _runSolverUnlogged
+WorkflowAPIFacade.run_solver = _runSolverLogged
+

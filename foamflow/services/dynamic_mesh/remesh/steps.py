@@ -230,8 +230,32 @@ def _retained_interfaces(mesh: PolyMeshTopology, pairs) -> PolyMeshTopology:
 
 
 def _read_text(path: str) -> str:
-    with open(path, encoding='utf-8', errors='replace') as fh:
-        return fh.read()
+    # R11.14 A2.2: a binary file (a result time or mesh a binary run wrote) is read as its exact
+    # ASCII text, so the text edits below never pass raw bytes through UTF-8
+    with open(path, 'rb') as fh:
+        raw = fh.read()
+    from foamflow.openfoam import foam_binary
+    if foam_binary.is_binary_bytes(raw[:8192]):
+        return foam_binary.ascii_text_of_bytes(raw, path)
+    return raw.decode('utf-8', errors='replace').replace('\r\n', '\n').replace('\r', '\n')
+
+
+_BINARY_FORMAT_RE = re.compile(r'format\s+binary\s*;')
+
+
+def _read_field_text(path: str) -> str:
+    """A field file of a result time as ascii text (FF-1114r). A ``format binary`` file (the solver writes one when
+    controlDict ``writeFormat`` is binary) is read as latin-1 bytes and its raw lists become ascii
+    (``transfer.binary_to_ascii``), so a regex edit and the ascii file written from it never carry raw bytes."""
+    with open(path, 'rb') as fh:
+        raw = fh.read()
+    if path.endswith('.gz') or raw[:2] == b'\x1f\x8b':
+        import gzip
+        raw = gzip.decompress(raw)
+    head = raw[:4096].decode('latin-1')
+    if _BINARY_FORMAT_RE.search(head):
+        return trf.binary_to_ascii(raw.decode('latin-1'), path)
+    return raw.decode('utf-8', errors='replace')
 
 
 def _write_text(path: str, text: str) -> None:
@@ -1922,10 +1946,14 @@ class RealRemeshSteps:
                 if n == 'uniform':
                     shutil.copytree(path, os.path.join(dst, n), dirs_exist_ok=True)
                 continue
-            text = _read_text(path)
+            try:
+                text = _read_field_text(path)      # FF-1114r: a binary result field is copied as ascii, not mangled
+            except trf.FieldFormatError:
+                shutil.copyfile(path, os.path.join(dst, n))   # a binary list the converter does not know: bytes kept
+                continue
             if 'nonConformal' in text:
                 text = self._STITCHED_NCC_VALUE.sub(self._zero_of, text)
-            _write_text(os.path.join(dst, n), text)
+            _write_text(os.path.join(dst, n[:-3] if n.endswith('.gz') else n), text)
         return scratch, scratch
 
     _UNIFORM_LINE = re.compile(r'(?m)^internalField +uniform +([^;]*);')
@@ -1944,7 +1972,10 @@ class RealRemeshSteps:
             cm = cls._UNIFORM_LINE.search(ctext)
             if cm is None or cm.group(1).strip().startswith('('):
                 continue
-            lm = cls._UNIFORM_LINE.search(_read_text(lpath))
+            try:
+                lm = cls._UNIFORM_LINE.search(_read_field_text(lpath))
+            except trf.FieldFormatError:
+                continue
             if lm is None or not lm.group(1).strip().startswith('('):
                 continue
             _write_text(cpath, ctext[:cm.start()] + lm.group(0) + ctext[cm.end():])
@@ -1985,7 +2016,10 @@ class RealRemeshSteps:
         live = os.path.join(ctx.case_dir, ctx.time_name, self.cfg.pointdisplacement_name)
         blocks = {}
         if os.path.isfile(live):
-            ltext = _read_text(live)
+            try:
+                ltext = _read_field_text(live)    # FF-1114r: binary patch value lists become ascii first
+            except trf.FieldFormatError:
+                ltext = ''
             at = ltext.find('boundaryField')
             for m in re.finditer(r'(?m)^[ \t]*([\w.]+)[ \t]*\n?[ \t]*\{([^{}]*)\}', ltext[at:] if at >= 0 else ''):
                 blocks[m.group(1)] = m.group(2).strip()

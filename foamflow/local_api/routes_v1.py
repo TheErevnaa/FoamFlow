@@ -340,11 +340,12 @@ class Guard:
             return await self.app(scope, receive, send)
         limit = self.ctx.body_limit
         length = headers.get('content-length')
-        if length is not None:
-            if not length.isdigit():
-                return await self._refuse(scope, send, 'bad_request', 'bad Content-Length')
-            if int(length) > limit:
-                return await self._refuse(scope, send, 'payload_too_large', f'the limit is {limit} bytes')
+        if length is not None and not length.isdigit():
+            return await self._refuse(scope, send, 'bad_request', 'bad Content-Length')
+        # FF-1118b: an oversized body is read to its end (and dropped) before the 413, up to
+        # BODY_DRAIN_LIMIT: refused from its Content-Length alone, the connection closed under a client
+        # still sending and the client saw a reset (WinError 10054), not the refusal.
+        too_large = length is not None and int(length) > limit
         chunks, size = [], 0
         while True:
             message = await receive()
@@ -352,11 +353,13 @@ class Guard:
                 break                     # the client left
             chunk = message.get('body', b'')
             size += len(chunk)
-            if size > limit:
-                return await self._refuse(scope, send, 'payload_too_large', f'the limit is {limit} bytes')
-            chunks.append(chunk)
-            if not message.get('more_body'):
+            too_large = too_large or size > limit
+            if not too_large:
+                chunks.append(chunk)
+            if not message.get('more_body') or (too_large and size > BODY_DRAIN_LIMIT):
                 break
+        if too_large:
+            return await self._refuse(scope, send, 'payload_too_large', f'the limit is {limit} bytes')
         body = b''.join(chunks)
         replayed = False
 
@@ -370,6 +373,11 @@ class Guard:
         return await self.app(scope, replay, send)
 
 
+#: FF-1118b: how much of an oversized request body the guard reads (and drops) so the client can read
+#: the 413; past it the connection is closed (a client sending more than this may see a reset).
+BODY_DRAIN_LIMIT = 256 << 20
+
+
 def build(ctx: ApiContext, extensions: tuple = ()) -> Callable:
     """The ASGI application uvicorn serves: the guard around the routes."""
     return Guard(create_app(ctx, extensions), ctx)
@@ -378,4 +386,4 @@ def build(ctx: ApiContext, extensions: tuple = ()) -> Callable:
 __all__ = ['ApiContext', 'ApiRefusal', 'create_app', 'build', 'require_trusted_client', 'pairing_token_ok',
            'require_pairing_token', 'session_ok',
            'bearer', 'run_command', 'host_allowed', 'origin_allowed', 'Guard', 'API_VERSION',
-           'DEFAULT_BODY_LIMIT', 'DEFAULT_CALL_TIMEOUT']
+           'DEFAULT_BODY_LIMIT', 'DEFAULT_CALL_TIMEOUT', 'BODY_DRAIN_LIMIT']

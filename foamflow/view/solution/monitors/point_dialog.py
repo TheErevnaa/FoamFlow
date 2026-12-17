@@ -19,7 +19,7 @@ from foamflow.commands.monitors import rules
 from foamflow.services.workflow_api_facade import WorkflowAPIFacade
 from foamflow.coredb import coredb
 from foamflow.coredb.boundary_db import BoundaryDB
-from foamflow.mesh.vtk_loader import isPointInDataSetAsync
+from foamflow.mesh import volume_locate
 from foamflow.view.widgets.post_field_selector import loadFieldsComboBox, connectFieldsToComponents
 from .monitor_options import addMonitorOptions
 from .write_control import addFullVectorItem, addProbeRows, addWriteControlRow, loadWriteControl, readWriteControl
@@ -157,14 +157,11 @@ class PointDialog(QDialog):
             coordinate = (float(self._ui.coordinateX.text()),
                           float(self._ui.coordinateY.text()),
                           float(self._ui.coordinateZ.text()))
-            for rname in (regions if app.internalMeshActorsLoaded() else ()):
-                # FRZ-01: the region's locator is built once, off the GUI thread
-                if await isPointInDataSetAsync(coordinate, await app.internalMeshActor(rname).dataSetAsync()):
-                    region = rname
-                    break
+            if app.internalMeshActorsLoaded():
+                # FRZ-01 / R11.14 A2.4 P4: locate.point where the mesh is held
+                region = await volume_locate.regionForPoint(coordinate, regions)
             else:
-                if not app.internalMeshActorsLoaded():
-                    region = regionForTypedPoint(regions)  # GG-511
+                region = regionForTypedPoint(regions)  # GG-511
 
         if region is None:
             await AsyncMessageBox().information(self, self.tr('Input Erropr'), self._noRegionMessage())
@@ -263,14 +260,11 @@ async def _acceptCheckedCoordinate(self):
         except ValueError as e:
             await AsyncMessageBox().information(self, self.tr('Input Error'), str(e))
             return
-        for rname in (regions if app.internalMeshActorsLoaded() else ()):
-            # FRZ-01: the region's locator is built once, off the GUI thread
-            if await isPointInDataSetAsync(coordinate, await app.internalMeshActor(rname).dataSetAsync()):
-                region = rname
-                break
+        if app.internalMeshActorsLoaded():
+            # FRZ-01 / R11.14 A2.4 P4: locate.point where the mesh is held
+            region = await volume_locate.regionForPoint(coordinate, regions)
         else:
-            if not app.internalMeshActorsLoaded():
-                region = regionForTypedPoint(regions)  # GG-511
+            region = regionForTypedPoint(regions)  # GG-511
 
     if region is None:
         await AsyncMessageBox().information(self, self.tr('Input Error'), self._noRegionMessage())
@@ -315,3 +309,23 @@ def _installW3B():
 
 
 _installW3B()
+
+
+# ==== R11.14 win tail block: "cells still loading" instead of a read in the window ==================
+# Appended so no register-cited line moves.  Server mode: while the data server still reads the cells
+# and no volume is held for the region, ``volume_locate.regionForPoint`` answers None and records why;
+# the "no region" message then says to try again (nothing reads the cells here).
+_noRegionMessageNoLoading = PointDialog._noRegionMessage
+
+
+def _noRegionMessageWithLoading(self):
+    from foamflow.mesh import volume_locate as _vl
+    if _vl.takeStillLoading():
+        return self.tr(_vl.STILL_LOADING_TEXT)
+    return _noRegionMessageNoLoading(self)
+
+
+_noRegionMessageWithLoading.__name__ = '_noRegionMessage'
+_noRegionMessageWithLoading.__wrapped__ = _noRegionMessageNoLoading
+PointDialog._noRegionMessage = _noRegionMessageWithLoading
+# ==== end of the R11.14 win tail block ==============================================================

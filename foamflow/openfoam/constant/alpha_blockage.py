@@ -41,40 +41,27 @@ def _polyMeshDir(rname):
     return FileSystem.caseRoot() / 'constant' / sub
 
 
-def _text(path):
-    data = path.read_bytes()
-    if b'format' in data[:2000] and re.search(rb'format\s+binary\s*;', data[:2000]):
-        raise ValueError(f'{path} is binary; the blocked volume fraction of a named cell '
-                         'zone needs an ASCII mesh (foamFormatConvert).')
-    return data.decode('utf-8', 'replace')
+def _header_text(path):
+    """The first bytes of a mesh file as text: its FoamFile header (and the ``note``) is text in an ASCII and in
+    a binary file (v13 IOobjectWriteHeader.C:46-63)."""
+    with open(path, 'rb') as fh:
+        return fh.read(4000).decode('latin-1')
 
 
 def _nCells(rname) -> int:
-    m = re.search(r'nCells:\s*(\d+)', _text(_polyMeshDir(rname) / 'owner')[:4000])
+    m = re.search(r'nCells:\s*(\d+)', _header_text(_polyMeshDir(rname) / 'owner'))
     if not m:
         raise ValueError(f'constant/{rname or ""}/polyMesh/owner carries no nCells note.')
     return int(m.group(1))
 
 
 def zoneCells(rname, zone) -> list:
-    """Cell labels of `zone` from an ASCII polyMesh/cellZones."""
-    text = _text(_polyMeshDir(rname) / 'cellZones')
-    m = re.search(r'(?m)^\s*' + re.escape(zone) + r'\s*\{', text)
-    if not m:
+    """Cell labels of `zone` from polyMesh/cellZones, ASCII or binary (FF-1114s, polymesh_io.read_zone_file)."""
+    from foamflow.services.dynamic_mesh.remesh.polymesh_io import read_zone_file
+    zones = read_zone_file(_polyMeshDir(rname) / 'cellZones', 'cellLabels')
+    if zone not in zones:
         raise ValueError(f'cell zone {zone!r} is not in polyMesh/cellZones.')
-    block = text[m.end():]
-    lm = re.search(r'cellLabels\s+List<label>\s*(\d+)\s*(\(|\{)', block)
-    if not lm:
-        raise ValueError(f'cell zone {zone!r} has no cellLabels list.')
-    n = int(lm.group(1))
-    if lm.group(2) == '{':   # uniform list: n copies of one label
-        value = int(re.match(r'\s*(-?\d+)', block[lm.end():]).group(1))
-        return [value] * n
-    body = block[lm.end():block.index(')', lm.end())]
-    cells = [int(x) for x in body.split()]
-    if len(cells) != n:
-        raise ValueError(f'cell zone {zone!r}: {len(cells)} labels read, {n} declared.')
-    return cells
+    return zones[zone].tolist()
 
 
 class AlphaBlockage(GenericScalarField):

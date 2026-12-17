@@ -224,3 +224,100 @@ def _set_refusing_hydrostatic(bcid, overrides: dict) -> dict:
 _set_refusing_hydrostatic.__wrapped__ = _set_without_hydrostatic_check
 set_ = _set_refusing_hydrostatic
 __all__ = __all__ + ['hydrostatic_refusal', 'HYDROSTATIC_PH_RGH_TYPES']
+
+
+# ---- FF-1119j (R11.17 lane v4, owner YES 2026-12-16; module tail, FF-H712) -----------------------------------------
+# A raw multiphaseEuler override whose type reads U / phi / rho by name but names none of them falls back to the v13
+# default name, which on multiphaseEuler is not the phase's field. Saved as typed (not refused); the save answers
+# with a NOTE per override naming the missing keys and what v13 then reads.
+# v13 (tag 20260212), the names each type reads (dict.lookupOrDefault<word>(key, key)):
+#   totalPressure U, phi (totalPressureFvPatchScalarField.C:43-44, :79-82) + rho (dynamicPressureFvPatchScalarField.C:
+#     121, read at :53-60 when p has pressure dimensions, as multiphaseEuler's p_rgh has);
+#   prgh* = makePrghPatchScalarField(base) (prghPressureFvPatchScalarFields.C:37-49) + rho (PrghPressureFvPatchScalarField.C:
+#     44, :89-93): prghTotalPressure / prghUniformTotalPressure U, phi, rho; prghEntrainmentPressure
+#     phi, rho; uniformTotalPressure U, phi, rho (uniformTotalPressureFvPatchScalarField.C:43-45); entrainmentPressure
+#     phi + rho (entrainmentPressureFvPatchScalarField.C:41-42); prghTotalHydrostaticPressure U, phi, rho (:44-46);
+#   freestreamPressure U (freestreamPressureFvPatchScalarField.C:41); totalTemperature U, phi
+#   (totalTemperatureFvPatchScalarField.C:42-43); inletOutlet phi (inletOutletFvPatchField.C:56); outletInlet phi
+#   (outletInletFvPatchField.C:56); pressureInletOutletVelocity phi (pressureInletOutletVelocityFvPatchVectorField.C:43).
+# multiphaseEuler registers U.<phase> only (MovingPhaseModel.C:129), no field U: a default U stops the run at the
+# first update ("request for volVectorField U from objectRegistry region0 failed", test_171/173/181, r1115 t1 D-PRGH);
+# phi is the mixture flux (phaseSystem.C:219-229); rho is the mixture density (cellPressureCorrector.C:49,
+# facePressureCorrector.C:114). v13 tutorials name the phase (multiphaseEuler/LBend/0/p_rgh:30-34 U.gas, phi.gas,
+# rho.gas; multiphaseEuler/bed/0/T.air:24-25 phi.air; every multiphaseEuler inletOutlet names phi). prghPressure is left
+# out: it reads rho only, and the v13 multiphaseEuler tutorials keep the mixture rho there (bubbleColumn/0/p_rgh:29-31).
+NAMED_FIELD_READS = {
+    'totalPressure': ('U', 'phi', 'rho'),
+    'uniformTotalPressure': ('U', 'phi', 'rho'),
+    'prghTotalPressure': ('U', 'phi', 'rho'),
+    'prghUniformTotalPressure': ('U', 'phi', 'rho'),
+    'prghTotalHydrostaticPressure': ('U', 'phi', 'rho'),
+    'entrainmentPressure': ('phi', 'rho'),
+    'prghEntrainmentPressure': ('phi', 'rho'),
+    'freestreamPressure': ('U',),
+    'totalTemperature': ('U', 'phi'),
+    'inletOutlet': ('phi',),
+    'outletInlet': ('phi',),
+    'pressureInletOutletVelocity': ('phi',),
+}
+NAMED_FIELD_FALLBACK = {
+    'U': 'U, which multiphaseEuler does not register (only U.<phase>): the run stops at the first update of {field} '
+         '("request for volVectorField U ... failed")',
+    'phi': 'phi, the mixture flux, not the phase\'s phi.<phase>',
+    'rho': 'rho, the mixture density, not the phase\'s rho.<phase>',
+}
+
+
+def _phase_of(field_name: str) -> str:
+    """The phase a per-phase field names (T.air -> air), else '<phase>'."""
+    base, _, phase = str(field_name).partition('.')
+    return phase if base and phase else '<phase>'
+
+
+def missing_name_notes(overrides) -> list:
+    """One NOTE per override whose type reads U / phi / rho by name and names some of them not (multiphaseEuler:
+    the caller checks the module). Each names the missing keys, the v13 default each falls back to and the keys
+    that follow the phase."""
+    notes = []
+    for field_name, entry in (overrides or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        reads = NAMED_FIELD_READS.get(str(entry.get('type') or ''))
+        if not reads:
+            continue
+        missing = [k for k in reads if not str(entry.get(k) or '').strip()]
+        if not missing:
+            continue
+        phase = _phase_of(field_name)
+        falls = '; '.join(f'{k} -> {NAMED_FIELD_FALLBACK[k].format(field=field_name)}' for k in missing)
+        add = ', '.join(f'{k}: {k}.{phase}' for k in missing)
+        notes.append(f'Note: {field_name} ({entry["type"]}) names no {", ".join(missing)}. v13 then reads its default '
+                     f'{"names" if len(missing) > 1 else "name"}: {falls}. Saved as typed; to follow the phase, add '
+                     f'{add}.')
+    return notes
+
+
+def notes_for(bcid, overrides) -> list:
+    """``missing_name_notes`` where the boundary's region runs multiphaseEuler, else []."""
+    try:
+        from foamflow.coredb.boundary_db import BoundaryDB
+        from foamflow.openfoam.v13.euler_bc_policy import is_multiphase_euler
+        if not is_multiphase_euler(rname=BoundaryDB.getBoundaryRegion(bcid)):
+            return []
+    except Exception:                                   # noqa: BLE001 - a note never blocks a save
+        logger.debug('phase-field note check skipped for %s', bcid, exc_info=True)
+        return []
+    return missing_name_notes(overrides)
+
+
+_set_without_notes = set_
+
+
+def _set_with_notes(bcid, overrides: dict) -> dict:
+    out = _set_without_notes(bcid, overrides)
+    return {**out, 'notes': notes_for(bcid, overrides if isinstance(overrides, dict) else {})}
+
+
+_set_with_notes.__wrapped__ = _set_without_notes
+set_ = _set_with_notes
+__all__ = __all__ + ['missing_name_notes', 'notes_for', 'NAMED_FIELD_READS']

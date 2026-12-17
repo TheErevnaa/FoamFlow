@@ -334,7 +334,7 @@ def read(db, f=None) -> dict:
     f = f or facts(db)
     v = {}
     v['pressureVelocityCouplingScheme'] = db.getValue(NC + '/pressureVelocityCouplingScheme')
-    v['useMomentumPredictor'] = db.getValue(NC + '/useMomentumPredictor') == 'true'
+    v['useMomentumPredictor'] = _momentum_predictor(db)  # FF-1117b: absent = the module's v13 default
     for name in SOLUTION_CONTROLS:
         v[name] = _pick(_get(db, f'{NC}/solutionControls/{name}', 'default') or 'default', TRISTATE)
     mode = _get(db, NC + '/solutionControls/pressureReferenceMode', 'cell')
@@ -569,7 +569,7 @@ def defaults(f=None) -> dict:
     template, FA-A13-5); controls it leaves alone are not named."""
     t = template
     d = {'pressureVelocityCouplingScheme': t('pressureVelocityCouplingScheme'),
-         'useMomentumPredictor': t('useMomentumPredictor') == 'true',
+         'useMomentumPredictor': _momentum_predictor_default(),  # FF-1117b: the module's v13 default
          **{n: 'default' for n in SOLUTION_CONTROLS}, 'pressureReferenceMode': 'cell',
          'discretizationSchemeTime': t('discretizationSchemes/time'),
          'discretizationSchemePressure': t('discretizationSchemes/pressure')}
@@ -676,7 +676,7 @@ def save_plan(db, v, ctx) -> dict:
 
     put(NC + '/pressureVelocityCouplingScheme', v['pressureVelocityCouplingScheme'],
         'Pressure-Velocity Coupling Scheme')
-    put(NC + '/useMomentumPredictor', 'true' if v['useMomentumPredictor'] else 'false', 'Use Momentum Predictor')
+    items.append(('optional', NC + '/useMomentumPredictor', 'true' if v['useMomentumPredictor'] else 'false', 'Use Momentum Predictor', ('true' if _momentum_predictor_default(db) else 'false',)))  # FF-1117b
     for name in SOLUTION_CONTROLS:
         items.append(('optional', f'{NC}/solutionControls/{name}', v[name] or 'default', name, ('default',)))
     items.append(('optional', NC + '/solutionControls/pressureReferenceMode', v['pressureReferenceMode'] or 'cell',
@@ -1527,3 +1527,241 @@ def save_plan(db, v, ctx) -> dict:  # noqa: F811 - PF-26: the factor's range
 
 
 save_plan.__wrapped__ = _save_plan_before_pf26
+
+
+# FF-1114c (R11.14 lane C, 2026-12-15): the run stop of a solidDisplacement case, PIMPLE residualControl D (the run
+# ends once D's initial residual is below it: pimpleSingleRegionControl.C:106-113, convergenceControl.C:109-129).
+# v13 has no default (no entry = no run stop on D): empty writes none. Not the per-step Corrector Tolerance
+# (PIMPLE D, solidDisplacement.C:59). Appended so no cited line above moves: page value displacementResidual,
+# leaf /numericalConditions/convergenceCriteria/D, offered only where the structural rows are (st).
+DISPLACEMENT_RESIDUAL = 'displacementResidual'
+DISPLACEMENT_RESIDUAL_LABEL = 'Displacement (D) run stop'
+LINES = LINES + (DISPLACEMENT_RESIDUAL,)
+KEYS = LINES + COMBOS + CHECKS + GROUPS
+
+
+def _nonzero_text(text) -> bool:
+    try:
+        return float(str(text or '').strip() or 0) != 0.0
+    except ValueError:
+        return False
+
+
+_all_criteria_zero_before_ff1114c = _all_criteria_zero
+
+
+def _all_criteria_zero(v) -> bool:  # noqa: F811 - FF-1114c: a structural case may state only D
+    if _nonzero_text(v.get(DISPLACEMENT_RESIDUAL)):
+        return False
+    return _all_criteria_zero_before_ff1114c(v)
+
+
+_all_criteria_zero.__wrapped__ = _all_criteria_zero_before_ff1114c
+_read_before_ff1114c = read
+
+
+def read(db, f=None) -> dict:  # noqa: F811 - FF-1114c
+    v = _read_before_ff1114c(db, f)
+    v[DISPLACEMENT_RESIDUAL] = (_get(db, NC + '/convergenceCriteria/D', '') or '').strip()
+    if not v['convergenceCriteria'] and _nonzero_text(v[DISPLACEMENT_RESIDUAL]):
+        v['convergenceCriteria'] = True
+        ctx = context(db, f, v)
+        refresh(v, ctx)
+        _show_mules_variant(v, ctx)
+    return v
+
+
+read.__wrapped__ = _read_before_ff1114c
+_offered_before_ff1114c = offered
+
+
+def offered(db, f=None, v=None) -> dict:  # noqa: F811 - FF-1114c: solidDisplacement only
+    f = f or facts(db)
+    out = _offered_before_ff1114c(db, f, v)
+    out[DISPLACEMENT_RESIDUAL] = [bool(f['structural']), True]
+    return out
+
+
+offered.__wrapped__ = _offered_before_ff1114c
+_defaults_before_ff1114c = defaults
+
+
+def defaults(f=None) -> dict:  # noqa: F811 - FF-1114c
+    d = _defaults_before_ff1114c(f)
+    d[DISPLACEMENT_RESIDUAL] = ''
+    return d
+
+
+defaults.__wrapped__ = _defaults_before_ff1114c
+
+
+def displacement_items(db, v, items, messages):
+    text = str(v.get(DISPLACEMENT_RESIDUAL) or '').strip() if v['convergenceCriteria'] else ''
+    try:
+        if text and (not math.isfinite(float(text)) or float(text) < 0):
+            raise ValueError(text)
+    except ValueError:
+        messages.append(_message(DISPLACEMENT_RESIDUAL_LABEL,
+                                 'Enter a number, 0 or more, or leave blank for no run stop on D.', False))
+        return
+    _extras_put(db, items, 'convergenceCriteria/', 'D', text, 'D')
+
+
+_extras_items_before_ff1114c = extras_items
+
+
+def extras_items(db, v, items, messages):  # noqa: F811 - FF-1114c
+    _extras_items_before_ff1114c(db, v, items, messages)
+    displacement_items(db, v, items, messages)
+
+
+extras_items.__wrapped__ = _extras_items_before_ff1114c
+
+
+# FF-1117b (R11.15 t1, D-MP): Use Momentum Predictor is stored only when it differs from the v13 default of the
+# page's region module (multiphaseEuler false, multiphaseEuler.C:53; every other module true,
+# fluidSolutionControl.C:51); absent, the page shows and the writer applies that default (NumericalDB tail).
+def _momentum_predictor_default(db=None) -> bool:
+    from foamflow.coredb.numerical_db import momentumPredictorDefault
+    try:
+        rname = mp_region(db)
+    except Exception:  # noqa: BLE001 - no project loaded (Reset to Defaults outside a case): the case command
+        rname = None
+    return momentumPredictorDefault(rname)
+
+
+def _momentum_predictor(db) -> bool:
+    from foamflow.coredb.numerical_db import USE_MOMENTUM_PREDICTOR_XPATH
+    if db.exists(USE_MOMENTUM_PREDICTOR_XPATH):
+        return db.getValue(USE_MOMENTUM_PREDICTOR_XPATH) == 'true'
+    return _momentum_predictor_default(db)
+
+
+# ---- FF-1119a/b (R11.17 v1, owner YES 2026-12-16, relaxation option A). End of file: no line above moves. ---------
+# A transient (PIMPLE) case keeps the factors the user states in numericalConditions/transientRelaxationFactors
+# (NumericalDB tail): the page shows a factor that is not set as blank with "not set (v13: no relaxation)", Reset to
+# Defaults blanks them, and the save stores a typed factor (0..1) and removes a blanked one. v13 relaxes only what
+# fvSolution names (solution.C:142-143, :247-268). The steady (SIMPLE) block and its 0.3/0.7/0.9 defaults are kept
+# and saved as before; a transient save leaves them alone, so switching the time mode carries no stale defaults.
+URF_LEAVES = tuple(leaf for _c, leaf, _l in URF)
+TRANSIENT_FACTOR_TITLE = 'Under-Relaxation Factor'
+TRANSIENT_FACTOR_TEXT = ('Enter a factor from 0 to 1, or leave it blank: a transient case relaxes only the factors '
+                         'it states (blank = not set, factor 1, no relaxation).')
+
+
+def _is_transient(f=None) -> bool:
+    if f is not None and 'transient' in f:
+        return bool(f['transient'])
+    try:
+        from foamflow.coredb.general_db import GeneralDB
+        return bool(GeneralDB.isTimeTransient())
+    except Exception:  # noqa: BLE001 - no project open (Reset outside a case): the steady template values
+        return False
+
+
+def transient_factor_error(text) -> str:
+    """Why a transient factor is refused; '' for a blank or a factor from 0 to 1."""
+    text = str(text if text is not None else '').strip()
+    try:
+        return '' if not text or 0.0 <= float(text) <= 1.0 else TRANSIENT_FACTOR_TEXT
+    except ValueError:
+        return TRANSIENT_FACTOR_TEXT
+
+
+_read_before_ff1119a = read
+
+
+def read(db, f=None) -> dict:  # noqa: F811 - FF-1119a
+    f = f or facts(db)
+    v = _read_before_ff1119a(db, f)
+    if _is_transient(f):
+        from foamflow.coredb.numerical_db import transientRelaxationFactor
+        for control, leaf, _label in URF:
+            v[control] = transientRelaxationFactor(db, leaf)
+    return v
+
+
+read.__wrapped__ = _read_before_ff1119a
+_defaults_before_ff1119a = defaults
+
+
+def defaults(f=None) -> dict:  # noqa: F811 - FF-1119a: transient factors are not set by default
+    d = _defaults_before_ff1119a(f)
+    if _is_transient(f):
+        for control, _leaf, _label in URF:
+            d[control] = ''
+    return d
+
+
+defaults.__wrapped__ = _defaults_before_ff1119a
+_save_plan_before_ff1119a = save_plan
+
+
+def save_plan(db, v, ctx) -> dict:  # noqa: F811 - FF-1119a
+    if not _is_transient():
+        return _save_plan_before_ff1119a(db, v, ctx)
+    from foamflow.coredb.numerical_db import TRANSIENT_RELAXATION_XPATH
+    for control, _leaf, label in URF:
+        error = transient_factor_error(v.get(control))
+        if error:
+            return {'items': [], 'messages': [_message(label, error, True)], 'refused': True}
+    # the earlier checks run on the steady block as stored, so they write nothing there
+    steady = dict(v)
+    for control, leaf, _label in URF:
+        steady[control] = _get(db, f'{NC}/underRelaxationFactors/{leaf}', '') or ''
+    plan = _save_plan_before_ff1119a(db, steady, ctx)
+    if plan.get('refused'):
+        return plan
+    steady_xpaths = {f'{NC}/underRelaxationFactors/{leaf}' for leaf in URF_LEAVES}
+    plan['items'] = [item for item in plan['items'] if not (item[0] == 'append' and item[1] in steady_xpaths)]
+    plan['messages'] = [m for m in plan['messages'] if m.get('title') != 'Relaxation Factor']
+    for control, leaf, label in URF:
+        text = str(v.get(control) if v.get(control) is not None else '').strip()
+        xpath = f'{TRANSIENT_RELAXATION_XPATH}/{leaf}'
+        if db.exists(xpath):
+            plan['items'].append(('append', xpath, text, label) if text else ('remove', xpath, label))
+        elif text:
+            plan['items'].append(('optional', xpath, text, label, ('',)))
+    for control, name in FIELD_FACTOR_CONTROLS:   # FF-0370's warning, on the factors the case uses
+        try:
+            text = str(v.get(control) or '').strip()
+            zero = bool(text) and float(text) == 0.0
+        except ValueError:
+            zero = False
+        if zero:
+            plan['messages'].append(_message(
+                'Relaxation Factor', f'Under-relaxation factor {name} is 0: the field is held at its previous '
+                'iteration, so the solution does not change. Enter a factor above 0 to let it move.', False))
+    return plan
+
+
+save_plan.__wrapped__ = _save_plan_before_ff1119a
+_queue_before_ff1119a = queue
+
+
+def queue(writer, items):  # noqa: F811 - FF-1119a: ('remove', xpath, label) takes a blanked factor out
+    rest = []
+    for item in items:
+        if item[0] == 'remove':
+            if rest:
+                _queue_before_ff1119a(writer, rest)
+                rest = []
+            writer.removeElement(item[1])
+        else:
+            rest.append(item)
+    if rest:
+        _queue_before_ff1119a(writer, rest)
+
+
+queue.__wrapped__ = _queue_before_ff1119a
+
+
+def transient_factor_texts():
+    """{URF control: stated factor or ''} for a transient case (what the page shows), None for a steady case.
+    The Numerical Conditions page reads this instead of opening the database itself (W4 API guard)."""
+    from foamflow.coredb import coredb
+    from foamflow.coredb.numerical_db import transientRelaxationFactor
+    if not _is_transient():
+        return None
+    db = coredb.CoreDB()
+    return {control: transientRelaxationFactor(db, leaf) for control, leaf, _label in URF}

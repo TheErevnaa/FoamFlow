@@ -69,17 +69,68 @@ class GuiBridge:
             raise GuiTimeout(state['started']) from None
 
 
-def _modal_dialog_open() -> bool:
+def _modal_dialog_open():
     """A modal dialog runs its own event loop: a call handed over now would run
-    inside it (pitfall P6 of the stack trial)."""
+    inside it (pitfall P6 of the stack trial). False when none is open, else a
+    dict naming it (FF-1119h: ``progress`` True for a running progress dialog,
+    such as Case Loading, which needs no answer, only time)."""
     widgets = sys.modules.get('PySide6.QtWidgets')
     if widgets is None:
         return False
     try:
         app = widgets.QApplication.instance()
-        return app is not None and widgets.QApplication.activeModalWidget() is not None
+        modal = widgets.QApplication.activeModalWidget() if app is not None else None
     except Exception:                    # noqa: BLE001 - never refuse on a failed probe
         return False
+    if modal is None:
+        return False
+    try:
+        return _describe_modal(modal)
+    except Exception:                    # noqa: BLE001 - a modal is open; its description failed
+        return {'title': '', 'progress': False, 'status': ''}
+
+
+def _describe_modal(modal) -> dict:
+    """FF-1119h: title, and for a running ``widgets.progress_dialog.ProgressDialog``
+    (its bar still shown; ``finish``/``abort`` hide it and wait for Close) the
+    label it shows."""
+    title = str(modal.windowTitle() or '')
+    progress_module = sys.modules.get('widgets.progress_dialog')
+    kind = getattr(progress_module, 'ProgressDialog', None)
+    if kind is None or not isinstance(modal, kind):
+        return {'title': title, 'progress': False, 'status': ''}
+    ui = getattr(modal, '_ui', None)
+    bar = getattr(ui, 'progressBar', None)
+    label = getattr(ui, 'label', None)
+    running = bar is None or not bar.isHidden()
+    return {'title': title, 'progress': bool(running),
+            'status': str(label.text()) if label is not None else ''}
+
+
+_UI_PLACEHOLDER = 'TextLabel'          # widgets/progress_dialog.ui's label before any setLabelText
+
+
+def busy_answer(op_id: str, modal) -> dict:
+    """The busy envelope for an open modal dialog. ``modal`` is the probe's answer:
+    True (a dialog, not described) or its description. FF-1119h: while a progress
+    dialog runs (Case Loading at project open, 20-30 s on a big project) the answer
+    says to wait, not to answer a dialog nobody can answer."""
+    info = modal if isinstance(modal, dict) else {}
+    details = {'reason': 'modal_dialog'}
+    if info.get('title'):
+        details['dialog'] = info['title']
+    if info.get('progress'):
+        details['progress'] = True
+        status = ' '.join(str(info.get('status') or '').split())
+        if status == _UI_PLACEHOLDER:
+            status = ''
+        what = info.get('title') or 'a task'
+        message = f'loading, please wait: {what} is in progress'
+        if status:
+            details['status'] = status
+            message += f' ({status})'
+        return envelope.error(op_id, 'busy', message + '; ask again when it has finished', details)
+    return envelope.error(op_id, 'busy', 'a dialog is open in the window; answer it first', details)
 
 
 class CommandRunner:
@@ -87,7 +138,7 @@ class CommandRunner:
     layer's session (the default one unless a test gives its own)."""
 
     def __init__(self, allow_roots: Optional[AllowRoots] = None, session: Optional[Callable] = None,
-                 modal_probe: Callable[[], bool] = _modal_dialog_open):
+                 modal_probe: Callable[[], Any] = _modal_dialog_open):
         self.allow_roots = allow_roots or AllowRoots()
         self._session = session
         self._modal_probe = modal_probe
@@ -101,9 +152,9 @@ class CommandRunner:
     def run(self, op_id: str, params: Optional[dict]) -> tuple:
         """``(envelope, accepted)``: accepted is True when a long-running
         operation answered with a job."""
-        if self._modal_probe():
-            return envelope.error(op_id, 'busy', 'a dialog is open in the window; answer it first',
-                                  {'reason': 'modal_dialog'}), False
+        modal = self._modal_probe()
+        if modal:
+            return busy_answer(op_id, modal), False
         sess = self.session()
         op = sess.registry.operations.get(op_id)
         params = dict(params or {})

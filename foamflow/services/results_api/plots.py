@@ -1104,8 +1104,8 @@ class PlotsAPI(SubAPI):
 
     @staticmethod
     def _case_path(root: Path, text: str) -> Path:
-        p = Path(text)
-        return p if p.is_absolute() else root / p
+        from foamflow.services.results.result_files import case_path   # FF-1119o: one helper
+        return case_path(text, root)
 
     def _prepare(self, kind, patch, base=None, own=None):
         """Normalise + spec checks + case checks; raises on errors."""
@@ -1548,7 +1548,7 @@ class PlotsAPI(SubAPI):
             raise StaleContextError(f'the reader is bound to {FileSystem.caseRoot()}, not {ctx.case_root}',
                                     bound_case=ctx.case_id)
         try:
-            async with OpenFOAMReader() as reader:
+            async with _readerContext() as reader:  # FF-1115a: in the data server when it runs
                 mBlock = await reader.readResolved(resolution)
                 try:
                     if patch is not None:
@@ -1568,7 +1568,7 @@ class PlotsAPI(SubAPI):
         quantities = [q for q, _s in rows]
         wanted = _token_list('fields', opts.get('fields', ''), [])
         if kind == 'line':
-            internal = await self._read_mesh(ctx, resolution, region=opts.get('region', ''))
+            ref = await self._volume(ctx, resolution, opts)
             p1 = np.array(parse_vec3('point1', opts['point1'], []))
             p2 = np.array(parse_vec3('point2', opts['point2'], []))
             n = int(opts['samples'])
@@ -1581,28 +1581,29 @@ class PlotsAPI(SubAPI):
                 x, name = (s / s[-1] if s[-1] > 0 else s), 'distance / L'
             else:
                 x, name = pts[:, 'xyz'.index(axis)], axis
-            frame = _plot_frames.probe_frame(internal, pts, x, name, wanted)
+            frame = await self._probe(ref, opts, pts, x, name, wanted)
             if opts.get('cumulative') == 'true':
                 for c in frame.columns:
                     xs, cum = cumulativeAlong(frame.index.to_numpy(), frame[c].to_numpy())
                     frame = frame.copy()
                     frame[c] = pd.Series(cum, index=xs)
         elif kind == 'curve':
-            internal = await self._read_mesh(ctx, resolution, region=opts.get('region', ''))
+            ref = await self._volume(ctx, resolution, opts)
             pts, s = plot_paths.curvePoints(parse_points(opts['points'], []), opts['shape'],
                                             int(opts['samples']))
             axis = opts['xAxis']
             x = {'s': s, 'sL': s / s[-1] if s[-1] > 0 else s, 'x': pts[:, 0], 'y': pts[:, 1]}[axis]
-            frame = _plot_frames.probe_frame(internal, pts, x, axis, wanted)
+            frame = await self._probe(ref, opts, pts, x, axis, wanted)
         elif kind == 'wall':
             patch = opts['patch'].strip()
-            poly = await self._read_mesh(ctx, resolution, patch=patch, region=opts.get('region', ''))
+            ref = await self._volume(ctx, resolution, opts)
             start = opts['start']
             if start == 'point':
-                start = parse_vec3('startPoint', opts['startPoint'], [])
-            frame = _plot_frames.wall_frame(poly, patch, int(opts['normal']),
-                                            parse_vec3('origin', opts['origin'], []), start,
-                                            opts['direction'], opts['xAxis'], wanted)
+                start = list(parse_vec3('startPoint', opts['startPoint'], []))
+            frame = await self._frame(ref, opts, {'frame': 'wall', 'patch': patch, 'normal': int(opts['normal']),
+                                                  'origin': list(parse_vec3('origin', opts['origin'], [])),
+                                                  'start': start, 'direction': opts['direction'],
+                                                  'xAxis': opts['xAxis'], 'wanted': list(wanted)}, patch=patch)
             if frame is not None:
                 meta.setdefault('points', {})[resolution.dir_name] = np.asarray(
                     frame.attrs.get('points'), dtype=float).tolist()
@@ -1620,21 +1621,18 @@ class PlotsAPI(SubAPI):
                                             f'{resolution.dir_name}', field=q)
             return plot_paths.particleHistogram(values, q, int(opts['bins']))
         elif kind == 'hist':
-            internal = await self._read_mesh(ctx, resolution, region=opts.get('region', ''))
+            ref = await self._volume(ctx, resolution, opts)
             quantity = (quantities[0] if quantities else '') or opts.get('field', '').strip()
-            weight = opts.get('weight', 'vol')
-            volumes = _plot_frames.cell_volumes(internal) if weight == 'vol' else None
-            if volumes is not None and len(volumes) != internal.GetNumberOfCells():
-                volumes = None
-            frame = plot_builder.histogramFrame(internal, quantity, int(opts['bins']), weight, volumes)
+            frame = await self._frame(ref, opts, {'frame': 'hist', 'quantity': quantity, 'bins': int(opts['bins']),
+                                                  'weight': opts.get('weight', 'vol')})
             if frame is None:
                 raise FieldUnavailableError(f'field {quantity!r} not found at t={resolution.dir_name}',
                                             field=quantity)
             return frame
         elif kind == 'scatter':
-            internal = await self._read_mesh(ctx, resolution, region=opts.get('region', ''))
+            ref = await self._volume(ctx, resolution, opts)
             xq, yq = opts.get('qx', ''), (quantities[0] if quantities else '')
-            frame = plot_builder.scatterFrame(internal, xq, yq)
+            frame = await self._frame(ref, opts, {'frame': 'scatter', 'x': xq, 'y': yq})
             if frame is None:
                 raise FieldUnavailableError(f'field {xq!r} or {yq!r} not found at t={resolution.dir_name}',
                                             field=f'{xq},{yq}')
@@ -1647,6 +1645,51 @@ class PlotsAPI(SubAPI):
             return plot_builder.seriesColumns(frame, quantities)
         except ValueError as exc:
             raise FieldUnavailableError(str(exc), field=','.join(q for q in quantities if q)) from exc
+
+    # FF-1115z (R11.14 A2.4 P5): mesh plots ask volume_ops for their numbers; the
+    # case is read by the time cache and held (volume_ops volumeAt), the probe,
+    # histogram, scatter and wall cut run where the volume is held.  ``_read_mesh``
+    # above is no longer called (kept for A2.3's reader swap; removed after it merges).
+    async def _volume(self, ctx, resolution, opts):
+        """The held volume of the case at exactly ``resolution`` (stale-context and
+        time errors as ``_read_mesh`` raises them)."""
+        from foamflow.openfoam.file_system import FileSystem
+        from foamflow.openfoam.openfoam_reader import TimeMismatch
+        from foamflow.services.results.results_context import TimeUnavailable
+        from foamflow.volume_ops._case_volume import volumeAt
+        try:
+            same = Path(FileSystem.caseRoot()).resolve() == Path(ctx.case_root).resolve()
+        except OSError:
+            same = False
+        if not same:
+            raise StaleContextError(f'the reader is bound to {FileSystem.caseRoot()}, not {ctx.case_root}',
+                                    bound_case=ctx.case_id)
+        try:
+            return await volumeAt(Path(ctx.case_root), float(resolution.value), self._time_region(opts) or None)
+        except (TimeUnavailable, TimeMismatch) as exc:
+            raise TimeUnavailableError(str(exc), time=resolution.dir_name) from exc
+
+    async def _ask(self, kind, params, ref, opts, patch: Optional[str] = None):
+        """``volume_ops.request`` with the plot rule G9 for the region; a region or
+        patch the read does not hold raises as ``_read_mesh`` did."""
+        from foamflow.volume_ops import request
+        region = opts.get('region', '')
+        try:
+            return await request(kind, dict(params, mode='case', region=region), ref)
+        except LookupError as exc:
+            if patch is not None and 'region' not in str(exc):
+                raise NotFoundError(str(exc), patch=patch) from exc
+            raise RegionUnavailableError(str(exc), region=region) from exc
+
+    async def _probe(self, ref, opts, pts, x, xLabel, wanted):
+        res = await self._ask('probe.line', {'points': np.asarray(pts, dtype=float), 'wanted': list(wanted)},
+                              ref, opts)
+        columns = dict(zip(res.value['names'], res.value['columns']))
+        return _plot_frames.probe_frame_of(res.value['valid'], columns, pts, x, xLabel)
+
+    async def _frame(self, ref, opts, params, patch: Optional[str] = None):
+        from foamflow.volume_ops.number_ops import frameOf
+        return frameOf((await self._ask('plot.frame', params, ref, opts, patch=patch)).value)
 
     def _series_meta(self, root, kind, opts, frame, resolutions) -> list:
         from . import _units
@@ -2236,3 +2279,8 @@ def _takingPlotDataJsonOrSpec(method):
 
 
 PlotsAPI.export_image = _takingPlotDataJsonOrSpec(PlotsAPI.export_image)
+
+
+def _readerContext():
+    from foamflow.base.render.time_cache import readerContext
+    return readerContext()

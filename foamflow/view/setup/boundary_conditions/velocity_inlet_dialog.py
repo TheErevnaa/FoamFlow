@@ -854,7 +854,7 @@ async def _acceptInOneOperation(self):
                            ('turbulence', _one.turbulence_values(self._turbulenceWidget)),
                            ('volume_fractions', inputs.get('volume_fractions')),
                            ('inlet_pressure', {'pressure_treatment': self._inletPressureWidget._treatment.currentData()
-                                               or 'fieldDefault'}),
+                                               or 'fieldDefault', **self._inletPressureWidget.gammaValues()}),  # FF-1119l
                            ('phase_inlets', _one.phase_inlets_of(self._phaseInletWidget)), ('viscoelastic_stress', _one.viscoelastic_stress_of(self)),  # PF-17
                            ('mapped_patch', mapping)):
             if part:

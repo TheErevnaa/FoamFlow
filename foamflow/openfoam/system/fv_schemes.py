@@ -760,10 +760,10 @@ class FvSchemes(DictionaryFile):
                 if _s:
                     divSchemes[f'div(alphaRhoPhi,{_x})'] = _s
 
-            # IATE interfacial-area transport (bubbleColumnIATE:
-            # div(phi.air,kappai.air) Gauss vanLeer)
+            # IATE interfacial-area transport: kappai takes the case's scalar scheme, as the v13 tutorials do
+            # (F5610 F10; Grossetete/wallBoilingIATE linearUpwind limited; helper at the end of this module)
             for pname in RegionDB.eulerIATEPhases(self._rname):
-                divSchemes[f'div(phi.{pname},kappai.{pname})'] = 'Gauss vanLeer'
+                divSchemes[f'div(phi.{pname},kappai.{pname})'] = _iateKappaiScheme(divSchemes)
 
             # AUD-129: size-group fractions f<i>.<phase> are convected with
             # alphaPhi; pipeBend and bubblePipe ship limitedLinear 1 for them.
@@ -1846,3 +1846,17 @@ def _buildWithRegionSnGrad(self):
 
 _buildWithRegionSnGrad.__wrapped__ = _buildBeforeRegionSnGrad
 FvSchemes.build = _buildWithRegionSnGrad
+
+
+
+# -- R11.19 r1119-g F10 (F5610), appended so that no cited line moves.
+def _iateKappaiScheme(divSchemes: dict) -> str:
+    """The div(phi,kappai) scheme: the case's scalar transport scheme, as the v13 IATE tutorials write it.
+
+    Grossetete and wallBoilingIATE (system/fvSchemes:43, :42) give div(phi,kappai) the scheme of their
+    div(alphaRhoPhi,K) (Gauss linearUpwind limited); bubbleColumnIATE keeps Gauss vanLeer, the fallback when
+    the case has no scalar transport row. IATE.C:162-163 already subtracts Sp(div(phi)), so a 'bounded'
+    prefix is dropped."""
+    scheme = next((divSchemes[k] for k in ('div(alphaRhoPhi,K)', 'div(phi,k)', 'div(phi,epsilon)', 'div(phi,omega)')
+                   if divSchemes.get(k)), 'Gauss vanLeer')
+    return scheme[len('bounded '):] if scheme.startswith('bounded ') else scheme

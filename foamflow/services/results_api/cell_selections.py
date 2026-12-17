@@ -611,11 +611,11 @@ class CellSelectionsAPI(SubAPI):
                 out.append((str(t), None, e.message))
         return out
 
-    async def _series(self, ctx, defn, resolved, fields, regionDir, resolver, job=None):
-        from ._cell_selection_series import evaluate_series
-        reader = type(self)._reader
-        if reader is None:
-            from foamflow.base.render.time_cache import readTime as reader
+    async def _series(self, ctx, defn, resolved, fields, regionDir, resolver, job=None, include_ids=False):
+        # FF-1115z (R11.14 A2.4 P5): each time is evaluated where volume_ops holds the volume
+        # (selection.eval); the default reader is the held volume of that time.
+        from ._cell_selection_series import defaultRead, evaluate_series
+        reader = type(self)._reader or defaultRead
 
         async def read(caseRoot, item, _region):
             label, resolution, reason = item
@@ -624,7 +624,7 @@ class CellSelectionsAPI(SubAPI):
             return await reader(caseRoot, resolution.value, regionDir or None)
 
         return await evaluate_series(defn, resolved, read=read, fields=fields, caseRoot=ctx.case_root,
-                                     fieldResolver=resolver,
+                                     fieldResolver=resolver, includeIds=include_ids,
                                      progress=job.set_progress if job is not None else None)
 
     @staticmethod
@@ -643,7 +643,7 @@ class CellSelectionsAPI(SubAPI):
         resolver = field_resolver(defn)
 
         async def produce(job):
-            point = (await self._series(ctx, defn, resolved, (), regionDir, resolver, job))[0]
+            point = (await self._series(ctx, defn, resolved, (), regionDir, resolver, job, include_ids))[0]
             ev = point.evaluation
             label, resolution, _reason = resolved[0]
             ids = tuple(int(i) for i in ev.cellIds) if include_ids and ev.status == 'ok' else (
@@ -727,25 +727,25 @@ class CellSelectionsAPI(SubAPI):
         target = Path(path)
 
         async def produce(job):
-            points = await self._series(ctx, defn, resolved, (), regionDir, resolver, job)
-            receipts = []
-            for (label, resolution, _reason), point in zip(resolved, points):
-                out = X.seriesPath(target, label) if all_times else target
-                directory = None if resolution is None else (
-                    resolution.path / regionDir if regionDir else resolution.path)
-                units = {}
-                internal = point.internal
-                if internal is not None:
-                    cd = internal.GetCellData()
-                    for k in range(cd.GetNumberOfArrays()):
-                        array = cd.GetArrayName(k)
-                        header = _header(directory, array) if array else None
-                        if header and header.get('dimensions') is not None:
-                            units[array] = _units.field_unit_text(array, header['dimensions'])
-                written = X.writeCellsVtu(internal, point.evaluation, out, time=self._value_of(resolution),
-                                          selectionId=REFERENCE_PREFIX + sid, units=units)
-                receipts.append(ExportReceipt(written.path, written.sha256, written.rows, written.columns))
-            return tuple(receipts)
+            # FF-1115z (R11.14 A2.4 P5): each time is evaluated and written where
+            # volume_ops holds the volume (the selection.export request); the
+            # window gives the units of the time's field files.  The loop is
+            # _export_cells_at at the end of this module.  These comment lines
+            # hold its place so that the register-cited line numbers further
+            # down this file do not move.
+            #
+            #
+            #
+            #
+            #
+            #
+            #
+            #
+            #
+            #
+            #
+            return await _export_cells_at(self, ctx, defn, sid, resolved, regionDir, resolver, target,
+                                          all_times, job)
 
         return start_job('CSL-13', ctx, produce, times=[float(r.value) for _l, r, _w in resolved if r is not None],
                          key=('cell_selection.export', sid))
@@ -804,3 +804,60 @@ def _report_from_json(data: dict) -> 'CellSelectionReport':
         rows.append(ReportRow(**row))
     top.update(fields=fields, rows=tuple(rows))
     return CellSelectionReport(**top)
+
+
+# --------------------------------------------------------------------------- CSL-13 (R11.14 A2.4 P5)
+async def _export_cells_at(api, ctx, defn, sid, resolved, regionDir, resolver, target, all_times, job):
+    """CSL-13's times: each one evaluated and written where volume_ops holds its
+    volume (``selection.export``); an unreadable time writes the unavailable
+    record, with ``evaluate_series``'s reason."""
+    from foamflow.base.selection import cell_selection_export as X
+    from ._cell_selection_series import defaultRead
+    from foamflow.volume_ops import request
+    from foamflow.volume_ops._case_volume import volumeOf
+    from foamflow.volume_ops.number_ops import selectionParams
+    reader = type(api)._reader or defaultRead
+    receipts, previous = [], None
+    for i, item in enumerate(resolved):
+        label, resolution, reason = item
+        out = X.seriesPath(target, label) if all_times else target
+        directory = None if resolution is None else (
+            resolution.path / regionDir if regionDir else resolution.path)
+        try:
+            if resolution is None:
+                raise LookupError(reason)
+            volume = await reader(ctx.case_root, resolution.value, regionDir or None)
+        except Exception as e:      # noqa: BLE001 - that time is unavailable (evaluate_series's reason)
+            from ._cell_selection_series import _unavailableEvaluation
+            written = X.writeCellsVtu(None, _unavailableEvaluation(defn, f'time {item} could not be read: {e}'),
+                                      out, time=api._value_of(resolution),
+                                      selectionId=REFERENCE_PREFIX + sid, units={})
+        else:
+            params = selectionParams(defn, resolver=resolver, caseRoot=ctx.case_root,
+                                     previousSignature=previous, path=str(out),
+                                     time=api._value_of(resolution), selectionId=REFERENCE_PREFIX + sid,
+                                     units=_field_units(directory))
+            async with volumeOf(volume, str(ctx.case_root), label) as ref:
+                res = await request('selection.export', params, ref)
+            previous = res.info['evaluation'].get('meshSignature') or previous
+            written = X.WrittenFile(Path(res.value), res.info['sha256'], res.info['rows'],
+                                    tuple(res.info['columns']))
+        receipts.append(ExportReceipt(written.path, written.sha256, written.rows, written.columns))
+        if job is not None:
+            job.set_progress((i + 1) / len(resolved))
+    return tuple(receipts)
+
+
+def _field_units(directory: Optional[Path]) -> dict:
+    """``{field: unit text}`` of every field file of ``directory`` with dimensions
+    (the CSL-13 VTU ``Units``; the export keeps the arrays its mesh holds)."""
+    units = {}
+    if directory is None or not Path(directory).is_dir():
+        return units
+    names = sorted({p.name[:-3] if p.name.endswith('.gz') else p.name
+                    for p in Path(directory).iterdir() if p.is_file()})
+    for name in names:
+        header = _header(directory, name)
+        if header and header.get('dimensions') is not None:
+            units[name] = _units.field_unit_text(name, header['dimensions'])
+    return units

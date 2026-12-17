@@ -201,84 +201,44 @@ async def ensureWallShearStress(caseRoot, time, region: str = ''):
 
 
 def _findPatchSurface(mBlock, patchName, region: str = ''):
-    """The patch polydata of ``region`` (region -> boundary -> patch), by block name."""
-    # vtkCompositeDataSet.NAME(), as polymesh.findBlock reads it: the pre-W2-C
-    # walk asked for vtkDataObject.DATA_NAME, which VTK does not have, so every
-    # named block raised AttributeError.
-    from vtkmodules.vtkCommonDataModel import vtkCompositeDataSet, vtkMultiBlockDataSet
-    from vtkmodules.vtkFiltersGeometry import vtkGeometryFilter
+    """The patch polydata of ``region`` (region -> boundary -> patch), by block name.
 
-    def name(mb, i):
-        if mb.HasMetaData(i) and mb.GetMetaData(i).Has(vtkCompositeDataSet.NAME()):
-            return mb.GetMetaData(i).Get(vtkCompositeDataSet.NAME())
-        return ''
-
-    def child(mb, wanted):
-        if not isinstance(mb, vtkMultiBlockDataSet):
-            return None
-        for i in range(mb.GetNumberOfBlocks()):
-            if name(mb, i) == wanted and mb.GetBlock(i) is not None:
-                return mb.GetBlock(i)
-        return None
-
-    def walk(mb, result):
-        if not isinstance(mb, vtkMultiBlockDataSet):
-            return
-        for i in range(mb.GetNumberOfBlocks()):
-            block = mb.GetBlock(i)
-            if isinstance(block, vtkMultiBlockDataSet):
-                walk(block, result)
-            elif block is not None and name(mb, i) == patchName:
-                result.append(block)
-
-    found = None
-    container = child(mBlock, region) if region else mBlock
-    if region and container is None:
-        return None   # never take a same-named patch from another region
-    boundary = child(container, 'boundary')
-    if boundary is not None:
-        found = child(boundary, patchName)
-    if found is None and not region:
-        result = []
-        walk(mBlock, result)
-        found = result[0] if result else None
-    if found is None or isinstance(found, vtkMultiBlockDataSet):
-        return None
-    geo = vtkGeometryFilter()
-    geo.SetInputDataObject(found)
-    geo.Update()
-    return geo.GetOutput()
+    R11.14 A2.4 P3: moved to ``foamflow.volume_ops.flow_ops.findPatchSurface``
+    (the ``oilflow.trace`` request finds the patch where the volume is)."""
+    from foamflow.volume_ops.flow_ops import findPatchSurface
+    return findPatchSurface(mBlock, patchName, region)
 
 
 async def buildOilFlow(graphic, patchBcid, seeds: int, maxSteps: int):
-    """Trace oil-flow lines on ``patchBcid`` at ``graphic.time``."""
-    from foamflow.base.render.sources import (SeedConfig, SeedType, TracerConfig,
-                                              buildOilFlowTracer, makeSeedPoints)
-    from foamflow.base.render.time_cache import readTime
+    """Trace oil-flow lines on ``patchBcid`` at ``graphic.time``.
+
+    R11.14 A2.4 P3: the written time is held by volume_ops
+    (``flow_ops.holdTime``) and the lines are the ``oilflow.trace`` request
+    (patch surface, seeds and the surface tracer where the volume is); the
+    window gets the lines back."""
+    from foamflow import volume_ops
+    from foamflow.base.render.sources import OIL_FLOW_AUTO_LENGTH
     from foamflow.services.results import result_files
+    from foamflow.volume_ops import flow_ops
 
     caseRoot = result_files.case_root()
     region = BoundaryDB.getBoundaryRegion(patchBcid) or ''
     patchName = BoundaryDB.getBoundaryName(patchBcid)
     resolution = await ensureWallShearStress(caseRoot, graphic.time, region)
-    mBlock = await readTime(caseRoot, resolution.value, region or None)
-
-    surface = _findPatchSurface(mBlock, patchName, region)
-    where = f'{region}:{patchName}' if region else patchName
-    if surface is None:
-        raise OilFlowError(f'Patch "{where}" not found in the results at t={resolution.dir_name}')
     field = wallShearStressField(region)
-    if surface.GetPointData().GetArray(field) is None:
+    ref = await flow_ops.holdTime(caseRoot, resolution.value, region or None)
+    try:
+        found = await volume_ops.request('oilflow.trace', {
+            'patch': patchName, 'region': region, 'field': field, 'seeds': int(seeds),
+            'maxSteps': int(maxSteps), 'maxLength': float(OIL_FLOW_AUTO_LENGTH)}, ref)
+    finally:
+        volume_ops.release(ref)
+    where = f'{region}:{patchName}' if region else patchName
+    if found.reason == 'patch-missing':
+        raise OilFlowError(f'Patch "{where}" not found in the results at t={resolution.dir_name}')
+    if found.reason == 'field-missing':
         raise OilFlowError(f'{field} missing on patch "{where}" at t={resolution.dir_name}')
-
-    seedPoints = makeSeedPoints(SeedConfig(
-        seedType=SeedType.POLYDATA, polyData=surface, maxPolyDataPoints=int(seeds)))
-    tracer = buildOilFlowTracer(
-        surface, seedPoints, TracerConfig(maxSteps=int(maxSteps), maxLength=1e9),
-        shearArray=field)
-    from foamflow_core.vtk_threads import vtk_run_in_thread
-    await vtk_run_in_thread(tracer.Update)   # FA-A57-7: the surface tracer, off the GUI thread
-    return tracer.GetOutput()
+    return found.value
 
 
 def _show(graphic, sceneManager, polyData):

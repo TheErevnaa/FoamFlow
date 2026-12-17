@@ -41,7 +41,7 @@ class SolverCommand:
     def command_args(self) -> list[str]:
         args = []
         if self.solver_module and not self.is_multi_run:
-            args.extend(['-solver', self.solver_module])
+            args.extend(['-solver', _wrappedSolverModule(self.solver_module)])  # FF-1117i
         args.extend(self.extra_args)
         return args
 
@@ -565,3 +565,22 @@ def _resolve_with_diagnostics_vof_clouds(self, **kwargs):
 
 _resolve_with_diagnostics_vof_clouds.__wrapped__ = _resolve_with_diagnostics_before_ff0875
 CapabilityRegistry.resolve_with_diagnostics = _resolve_with_diagnostics_vof_clouds
+
+
+def _wrappedSolverModule(module: str) -> str:
+    """FF-1117i (R11.15 D-FUNC): the module named on the foamRun command line. With the frozen-flow wrapper
+    (/general/solverWrapper `functions`) the controlDict says `solver functions; subSolver <module>;` and the command
+    must say `-solver functions` as well: the -solver option outranks the controlDict, so `-solver incompressibleFluid`
+    solved the flow the wrapper was to freeze, and asked for the schemes the tutorials leave out (hopperEmptying
+    "Cannot find scheme grad(U)", mixerVesselHorizontal2DParticles laplacian(rAU,pcorr)). v13 functions.C:44-55 reads
+    the subSolver from the controlDict when -solver is `functions`."""
+    try:
+        from foamflow.coredb import coredb
+        if not coredb.loaded():
+            return module
+        from foamflow.coredb.general_db import GeneralDB
+        if GeneralDB.getSolverWrapper() == 'functions':      # R11.18 red2: the one getter (T9 C2 raw read)
+            return 'functions'
+    except Exception:  # noqa: BLE001 -- best effort: without a readable DB the resolved module stands
+        logger.debug('solverWrapper not readable; keeping -solver %s', module, exc_info=True)
+    return module

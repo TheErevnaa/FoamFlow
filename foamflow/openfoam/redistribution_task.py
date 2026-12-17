@@ -146,9 +146,9 @@ class RedistributionTask(QObject):
 
     def _stage_processor_folders(self, case_root: Path):
         """Move derived processor data aside until the replacement is verified."""
+        # R11.20 F3: an empty manifest is staged too, so a failed first apply (no processor folders before it)
+        # removes the processor0..N it created instead of leaving them behind (test_31, test_4 on 2026-12-17).
         folders = self._processor_folders(case_root)
-        if not folders:
-            return
         backup_root = case_root / self.BACKUP_NAME
         if backup_root.exists():
             raise RuntimeError(
@@ -240,7 +240,12 @@ class RedistributionTask(QObject):
             if app.window is not None:
                 app.window.showConsoleDock()
 
-            decomposition = parallel.decomposeParDictArguments()
+            # R11.20 F2 (D-LIBCLOUD on disk): a controlDict written before the fix may still load the v13 cloud
+            # library at case level; decomposePar would load it and abort on the carrier source.
+            from foamflow.openfoam.system.function_object_libraries import fixCaseLevelCloudLibrariesOnDisk
+            if fixCaseLevelCloudLibrariesOnDisk(case_root):
+                logger.info("moved the cloud libraries of %s/system/controlDict into their function objects", case_root)
+            decomposition = _withLoadBalancer(parallel.decomposeParDictArguments(), case_root)  # FF-1117k
             if len(regions) > 1:
                 DecomposeParDict(case_root, "", num_cores, **decomposition).build().write()
             region_face_sets = {}
@@ -285,7 +290,7 @@ class RedistributionTask(QObject):
                     "-time", "0:", "-case", case_root)))
             for face_sets, args in runs:
                 DecomposeParDict(case_root, "", num_cores, face_sets, **decomposition).build().write()
-                utility = RunUtility("decomposePar", *args, cwd=case_root)
+                utility = RunUtility("decomposePar", *args, *_constantFieldsOption(case_root), cwd=case_root)  # FF-1117j
                 if console is not None:
                     utility.output.connect(console.append)
                     utility.errorOutput.connect(console.append)
@@ -294,6 +299,9 @@ class RedistributionTask(QObject):
                     raise RuntimeError(self.tr("Decomposition failed."))
             if len(regions) > 1 and any(region_face_sets.values()):
                 DecomposeParDict(case_root, "", num_cores, **decomposition).build().write()
+            await self._decomposeMeshSequence(   # D-M2MPAR; D-M2MDEC: the base run's face sets, put back after
+                case_root, console, num_cores, decomposition,
+                [] if len(regions) > 1 else region_face_sets.get(regions[0] if regions else "", []))
             self.progress.emit(self.tr("Decomposition done."))
         except Exception:
             logger.exception("Per-case parallel refresh failed for %s", case_root)
@@ -305,6 +313,90 @@ class RedistributionTask(QObject):
             from foamflow.services.results.results_service import notify_invalidate
             notify_invalidate('case redistributed', 'LAYOUT')
 
+    async def _decomposeMeshSequence(self, case_root: Path, console, num_cores: int = 0,
+                                     decomposition: dict = None, face_sets=()):
+        """D-M2MPAR (R11.19 r1119-d): decompose every mesh of constant/meshes/<t>/[<region>/]polyMesh, as the v13
+        tutorials do for a parallel meshToMesh run (incompressibleFluid/movingCone/Allrun-parallel,
+        multiRegion/CHT/engine2Valve2D/Allrun: `decomposePar -mesh <t> [-region <region>]` after the base mesh).
+        The topoChanger reads each one at its time from processorN/constant/meshes/<t> (parallel_workspace.
+        mesh_sequence_locations). It uses the case's own system/decomposeParDict, the only one decomposePar reads
+        (decompositionMethod.C:242-255; the tutorial links system/meshes/<t>/decomposeParDict there, whose
+        numberOfSubdomains would not match the chosen cores), and only the geometry (-noFields): the fields at a
+        mesh time are mapped by the solver, a mesh folder holds none.
+
+        D-M2MDEC (R11.19 r1119-g): when the base run kept coupled patches on one processor, system/
+        decomposeParDict holds singleProcessorFaceSets naming faceSets that topoSet wrote only into
+        constant/polyMesh/sets. `decomposePar -mesh <t>` reads that dict for the mesh at constant/meshes/<t>,
+        which has no sets, and stopped 'Cannot find directory "meshes/<t>/polyMesh/sets"' (engine2Valve2D,
+        nonConformalCyclic couples, 6 cores). Each mesh of the sequence is therefore decomposed with the same
+        method, cores and constraints but without the face sets -- the plain dict the v13 tutorials use for
+        `decomposePar -mesh` -- and the base run's dict is written back afterwards."""
+        from foamflow.openfoam.parallel_workspace import mesh_sequence_locations
+        locations = mesh_sequence_locations(case_root)
+        plain = bool(locations and face_sets and num_cores)
+        if plain:
+            DecomposeParDict(case_root, "", num_cores, **(decomposition or {})).build().write()
+        try:
+            await self._decomposeMeshes(case_root, console, locations)
+        finally:
+            if plain:
+                DecomposeParDict(case_root, "", num_cores, list(face_sets), **(decomposition or {})).build().write()
+
+    async def _decomposeMeshes(self, case_root: Path, console, locations):
+        for name, region, _location in locations:
+            self.progress.emit(self.tr("Decomposing mesh ") + f"meshes/{name}" + (f"/{region}" if region else ""))
+            args = ("-mesh", name) + (("-region", region) if region else ()) + ("-noFields", "-case", case_root)
+            utility = RunUtility("decomposePar", *args, cwd=case_root)
+            if console is not None:
+                utility.output.connect(console.append)
+                utility.errorOutput.connect(console.append)
+            await utility.start()
+            if await utility.wait() != 0:
+                raise RuntimeError(self.tr("Decomposition of mesh ") + f"constant/meshes/{name}"
+                                   + (f"/{region}" if region else "") + self.tr(" failed."))
+
     def _reportTimeProgress(self, msg):
         if msg.startswith('Time = '):
             self.progress.emit(self.tr(f'Reconstructing the case. {self._caseName} ({msg.strip()}/{self._latestTime})'))
+
+
+def _constantFieldsOption(case_root) -> tuple:
+    """FF-1117j (R11.15 D-DECOMP): `-constant` when constant/ holds a field file. v13 decomposePar selects the
+    constant directory only on request (decomposePar.C:52-53, timeSelector::addOptions(true, false) at :268), so
+    constant/alpha.volume (blockedChannel, foamPostProcess -func generateAlphas) was never decomposed and the parallel
+    solver stopped "cannot find processorN/constant/alpha.volume". The mesh (polyMesh) is not a field and is skipped."""
+    import re
+    fieldClass = re.compile(r'^\s*class\s+(vol|surface|point)\w*Field\s*;', re.M)
+    constant = Path(case_root) / 'constant'
+    if not constant.is_dir():
+        return ()
+    for path in constant.rglob('*'):
+        if not path.is_file() or 'polyMesh' in path.parts or path.stat().st_size > 512 * 1024 * 1024:
+            continue
+        try:
+            with open(path, 'rb') as stream:
+                head = stream.read(2048).decode('latin-1')
+        except OSError:
+            continue
+        if 'FoamFile' in head and fieldClass.search(head):
+            return ('-constant',)
+    return ()
+
+
+def _withLoadBalancer(arguments: dict, case_root) -> dict:
+    """FF-1117k (R11.15 D-DIST): a case whose constant/[region/]dynamicMeshDict selects the loadBalancer distributor
+    (loadBalancer_fvMeshDistributor.C) gets `distributor zoltan` with lb_method rcb, as the v13 loadBalancer tutorials
+    (cyclone, aachenBomb, counterFlowFlame2D_GRI). Without it the scotch method also redistributes and stops
+    "decompositionMethod scotch does not support multiple constraints" (decompositionMethod.C:85-91)."""
+    import re
+    pattern = re.compile(r'\bdistributor\s*\{[^}]*?\btype\s+loadBalancer\s*;', re.S)
+    constant = Path(case_root) / 'constant'
+    candidates = [constant / 'dynamicMeshDict'] + sorted(constant.glob('*/dynamicMeshDict'))
+    for path in candidates:
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        if pattern.search(re.sub(r'//[^\n]*', '', text)):
+            return {**arguments, 'distributor': 'zoltan'}
+    return arguments

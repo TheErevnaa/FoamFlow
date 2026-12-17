@@ -2,103 +2,37 @@
 """ZoneSource display item (G1-T1): renders a named cellZone shell or
 faceZone surface from the reader's multiblock output (ReadZonesOn is set).
 
+R11.14 A2.4 P4: the shell is made where the volume is held (``zone.surface``
+request of ``foamflow.volume_ops``), by the outer-surface rule (FF-1115p): the
+faces two processor pieces share are not part of a zone's shell.  The window
+keeps only the shell polydata.  The tree walks moved to
+``foamflow.volume_ops._zones`` and are re-exported here.
+
 No Qt imports.
 """
 from __future__ import annotations
 
 import logging
-from typing import List, Optional, Tuple
+from typing import Optional
 
-from vtkmodules.vtkCommonDataModel import vtkCompositeDataSet, vtkMultiBlockDataSet
-from vtkmodules.vtkFiltersGeometry import vtkGeometryFilter
+from vtkmodules.vtkCommonDataModel import vtkPolyData
 
 from foamflow.base.render.pipeline_item import DisplayItemBase
+from foamflow.volume_ops._zones import (  # noqa: F401  (re-exported)
+    blockName as _blockName, findZoneBlock, listZoneBlocks, regionZonesRoot, zoneLeaves)
 
 logger = logging.getLogger(__name__)
 
 
-def _blockName(mb: vtkMultiBlockDataSet, i: int) -> str:
-    if mb.HasMetaData(i):
-        meta = mb.GetMetaData(i)
-        name = meta.Get(vtkCompositeDataSet.NAME()) if meta.Has(vtkCompositeDataSet.NAME()) else None
-        return name or ''
-    return ''
-
-
-def listZoneBlocks(root) -> List[Tuple[str, str]]:
-    """All (groupName, zoneName) leaves under any 'zones'/'cellZones'/
-    'faceZones' group of the multiblock tree."""
-    found: List[Tuple[str, str]] = []
-
-    def walk(mb, inZoneGroup: Optional[str]):
-        if not isinstance(mb, vtkMultiBlockDataSet):
-            return
-        for i in range(mb.GetNumberOfBlocks()):
-            child = mb.GetBlock(i)
-            name = _blockName(mb, i)
-            group = inZoneGroup
-            if name.lower() in ('zones', 'cellzones', 'facezones', 'pointzones'):
-                group = name
-            if isinstance(child, vtkMultiBlockDataSet):
-                walk(child, group)
-            elif child is not None and inZoneGroup is not None:
-                found.append((inZoneGroup, name))
-
-    walk(root, None)
-    return found
-
-
-def regionZonesRoot(root, region: Optional[str]):
-    """The part of the reader tree a zone of ``region`` may come from (B-17).
-
-    A multi-region reader output has one top-level block per region, each with
-    its own ``zones`` group, and two regions may define a zone of the same name.
-    ``region`` None keeps the whole tree (the historical search). A named region
-    gives that region's block, or None when the output has no such block. The
-    default region ``''`` gives the top-level zone groups only, so a region's
-    zone is never taken for it; when the top level has none, the whole tree."""
-    if region is None or not isinstance(root, vtkMultiBlockDataSet):
-        return root
-    names = [_blockName(root, i) for i in range(root.GetNumberOfBlocks())]
-    if region:
-        for i, name in enumerate(names):
-            if name == region and isinstance(root.GetBlock(i), vtkMultiBlockDataSet):
-                return root.GetBlock(i)
-        return None
-    groups = [i for i, name in enumerate(names)
-              if name.lower() in ('zones', 'cellzones', 'facezones', 'pointzones')]
-    if not groups:
-        return root
-    scoped = vtkMultiBlockDataSet()
-    for j, i in enumerate(groups):
-        scoped.SetBlock(j, root.GetBlock(i))
-        scoped.GetMetaData(j).Set(vtkCompositeDataSet.NAME(), names[i])
-    return scoped
-
-
-def findZoneBlock(root, zoneName: str, region: Optional[str] = None):
-    """Locate the leaf dataset for zoneName under a zones group, within
-    ``region``'s part of the tree when a region is given (B-17)."""
-    root = regionZonesRoot(root, region)
-    if root is None:
-        return None
-    result = []
-
-    def walk(mb, inZoneGroup):
-        if not isinstance(mb, vtkMultiBlockDataSet):
-            return
-        for i in range(mb.GetNumberOfBlocks()):
-            child = mb.GetBlock(i)
-            name = _blockName(mb, i)
-            group = inZoneGroup or (name.lower() in
-                                    ('zones', 'cellzones', 'facezones', 'pointzones'))
-            if isinstance(child, vtkMultiBlockDataSet):
-                walk(child, group)
-            elif child is not None and inZoneGroup and name == zoneName:
-                result.append(child)
-
-    walk(root, False)
-    return result[0] if result else None
+def zoneShell(block, zoneName: str, region: Optional[str] = None):
+    """``(shell polydata, found)`` of a zone in ``block`` (no volume held for it:
+    scripts, tests), by the same rule as the ``zone.surface`` request."""
+    from foamflow.volume_ops import locate_ops
+    from foamflow.volume_ops.view import LocalVolumeView
+    from foamflow.volume_ops.ref import VolumeRef
+    view = LocalVolumeView(VolumeRef('window', ''), block)
+    result = locate_ops.zoneSurface(view, {'name': zoneName, 'region': region})
+    return result.value, bool(result.info.get('found'))
 
 
 class ZoneSource(DisplayItemBase):
@@ -108,29 +42,60 @@ class ZoneSource(DisplayItemBase):
 
     def __init__(self, polyMesh, zoneName: str, name: str = '', region: Optional[str] = None):
         super().__init__(name or f'zone:{zoneName}')
-        self._polyMesh = polyMesh           # reader multiblock output
+        self._polyMesh = polyMesh           # reader multiblock output (tagged with its VolumeRef)
         self._zoneName = zoneName
         self._region = region               # B-17: None = search the whole tree
-        self._geometry: Optional[vtkGeometryFilter] = None
+        self._shell: Optional[vtkPolyData] = None
+        self._producer = None
+        self.onShellChanged = None          # called after a late (server mode) shell arrives
 
     @property
     def zoneName(self) -> str:
         return self._zoneName
 
+    def shell(self) -> Optional[vtkPolyData]:
+        """The zone's shell as drawn (None before ``build``)."""
+        return self._shell
+
     def setPolyMesh(self, polyMesh):
         """Rebind after a time change (Graphic.updatePolyMesh)."""
         self._polyMesh = polyMesh
-        if self._geometry is not None:
-            block = findZoneBlock(self._polyMesh, self._zoneName, self._region)
-            if block is not None:
-                self._geometry.SetInputDataObject(block)
-                self._geometry.Modified()
+        if self._shell is not None:
+            self._fetch(raiseMissing=False)
+
+    def _fill(self, shell, found: bool, raiseMissing: bool):
+        if not found:
+            if raiseMissing:
+                raise ValueError(f'zone "{self._zoneName}" not found in reader output — '
+                                 'ensure the mesh defines it and zones are read')
+            logger.warning('zone "%s" not found in reader output', self._zoneName)
+            shell = vtkPolyData()
+        self._shell.ShallowCopy(shell)
+        self._shell.Modified()
+        if self._producer is not None:
+            self._producer.Modified()
+
+    def _fetch(self, raiseMissing: bool = True):
+        from foamflow import volume_ops
+        ref = volume_ops.refOf(self._polyMesh)
+        if ref is None or not volume_ops.isHeld(ref):
+            shell, found = zoneShell(self._polyMesh, self._zoneName, self._region)
+            self._fill(shell, found, raiseMissing)
+            return
+        from foamflow.view.results.volume_refs import blockingOr, localMode
+        local = localMode(ref)
+
+        def arrived(result):
+            self._fill(result.value, bool(result.info.get('found')), raiseMissing and local)
+            if not local and callable(self.onShellChanged):
+                self.onShellChanged(self)
+        blockingOr('zone.surface', {'name': self._zoneName, 'region': self._region}, ref, arrived,
+                   name=f'zone shell {self._zoneName}')
 
     def _buildSource(self):
-        block = findZoneBlock(self._polyMesh, self._zoneName, self._region)
-        if block is None:
-            raise ValueError(f'zone "{self._zoneName}" not found in reader output — '
-                             'ensure the mesh defines it and zones are read')
-        self._geometry = vtkGeometryFilter()
-        self._geometry.SetInputDataObject(block)
-        return self._geometry.GetOutputPort()
+        from vtkmodules.vtkCommonExecutionModel import vtkTrivialProducer
+        self._shell = vtkPolyData()
+        self._producer = vtkTrivialProducer()
+        self._producer.SetOutput(self._shell)
+        self._fetch()
+        return self._producer.GetOutputPort()

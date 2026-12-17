@@ -507,19 +507,19 @@ def _mixtureTransport(tModel, transportSpec, db, path):
     elif transportSpec == TransportSpecification.SUTHERLAND:
         as_ = db.getValue(path + '/transport/sutherland/coefficient')
         ts  = db.getValue(path + '/transport/sutherland/temperature')
-        # FA-RG2-5: no Pr. OpenFOAM 13 sutherlandTransport reads only As and Ts
+        # FA-RG2-5: OpenFOAM 13 sutherlandTransport reads only As and Ts
         # (src/thermophysicalModels/specie/transport/sutherland/
         # sutherlandTransport.C:44-53); kappa comes from the modified Eucken
-        # relation, so a Pr here is never read.
-        #
-        #
-        #
-        #
+        # relation, so sutherlandTransport never reads a Pr here.
+        # FF-0989: smoluchowskiJumpT (shockFluid) is the one v13 reader of this Pr
+        # (lookup, no default: smoluchowskiJumpTFvPatchScalarField.C:157-166). A typed
+        # Pr is written; none is invented; a smoluchowskiJump wall without one refuses.
+        pr = _sutherlandPr(db, path)
 
         return {
             'As': as_,
             'Ts': ts,
-            # FA-RG2-5: Pr removed (not read by sutherlandTransport)
+            **({'Pr': pr} if pr is not None else {}),  # FF-0989
         }
 
     rho = float(db.getValue(path + '/density/constant'))
@@ -1533,19 +1533,19 @@ def _positiveNumber(text) -> bool:
     return v > 0.0 and v == v and v != float('inf')
 
 
-def _sutherlandPr(db, path, stored):
-    """ml-forms: the Prandtl number of a Sutherland transport. The 0.7 default is for hand-made materials
-    that never stored a Pr; a library or fitted material (libraryOrigin) must carry its own value, and a
-    stored value that is not above zero is never valid."""
-    pr = (stored or '').strip() or None
-    if pr is None and not db.exists(path + '/libraryOrigin'):
-        return '0.7'
-    if pr is None or not _positiveNumber(pr):
-        raise ValueError(
-            f"Material '{db.getValue(path + '/name')}': the Sutherland transport needs a Prandtl number "
-            f"above zero (Pr = Cp mu / kappa); none is stored. Set it in the Materials dialog "
-            f"(Transport, Prandtl number).")
-    return pr
+def _sutherlandPr(db, path, stored=None):
+    """FF-0989: the Sutherland Pr to write, or None. No default is invented (v13 has none): a typed Pr above 0
+    is written; with none, a smoluchowskiJump wall in the region being written (smoluchowskiJumpT, its one v13
+    reader, looks Pr up with no default) refuses the write with the reason and what makes it accepted."""
+    from foamflow.openfoam.constant import sutherland_pr as S
+    pr = S.storedPr(db, path) if stored is None else (str(stored).strip() if S.positive(stored) else None)
+    if pr is not None:
+        return pr
+    region = _mrmp.writing_region()
+    walls = S.smoluchowskiWalls(db, None if region is None else [region])
+    if walls:
+        raise ValueError(S.refusal(db.getValue(path + '/name'), walls))
+    return None
 
 
 def _nonNewtonianPr(db, path, mu):

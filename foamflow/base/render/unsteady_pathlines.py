@@ -44,7 +44,6 @@ import numpy as np
 from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 from vtkmodules.vtkCommonCore import vtkIntArray, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
-from vtkmodules.vtkFiltersCore import vtkProbeFilter
 
 MODE_KEY = 'stream.unsteady'
 RELEASE_KEY = 'stream.unsteady.release'
@@ -120,32 +119,31 @@ def bracket(times: Sequence[float], t: float):
 
 
 class _Probe:
-    """Point-data values of one snapshot at arbitrary points."""
+    """Point-data values of one snapshot at arbitrary points.
+
+    R11.14 A2.4 P3: the sample is the volume operation ``stream.unsteady``
+    (``foamflow.volume_ops.flow_ops``), run where the volume is.  ``data`` is
+    a ``VolumeRef`` (the loader held that written time; ``close`` releases it)
+    or, for a caller that still holds the grid, the grid itself."""
 
     def __init__(self, data):
+        from foamflow.volume_ops import flow_ops
         self.data = data
-        self.probe = vtkProbeFilter()
-        self.probe.SetSourceData(data)
-        self.probe.PassPointArraysOff()
+        self._volume = data if flow_ops.isVolumeRef(data) else flow_ops.adhocView(data)
 
     def at(self, xyz: np.ndarray):
-        pts = vtkPoints()
-        pts.SetData(numpy_to_vtk(np.ascontiguousarray(xyz, dtype=float), deep=True))
-        pd = vtkPolyData()
-        pd.SetPoints(pts)
-        self.probe.SetInputData(pd)
-        self.probe.Update()
-        out = self.probe.GetOutput().GetPointData()
-        mask = out.GetArray(self.probe.GetValidPointMaskArrayName())
-        valid = vtk_to_numpy(mask).astype(bool) if mask is not None else np.ones(len(xyz), bool)
-        arrays = {}
-        for i in range(out.GetNumberOfArrays()):
-            arr = out.GetArray(i)
-            name = arr.GetName() if arr is not None else None
-            if not name or name == self.probe.GetValidPointMaskArrayName():
-                continue
-            arrays[name] = vtk_to_numpy(arr).astype(float).reshape(len(xyz), -1)
-        return valid, arrays
+        from foamflow.volume_ops import flow_ops
+        found = flow_ops.call('stream.unsteady',
+                              {'points': np.ascontiguousarray(xyz, dtype=float)}, self._volume)
+        return found.value['valid'], found.value['arrays']
+
+    def close(self) -> None:
+        """Release the held written time (a ref the loader made for this trace)."""
+        from foamflow.volume_ops import flow_ops
+        if flow_ops.isVolumeRef(self.data):
+            from foamflow import volume_ops
+            volume_ops.release(self.data)
+        self._volume = None
 
 
 class Window:
@@ -178,7 +176,7 @@ class Window:
     def keepOnly(self, times: Sequence[float]) -> None:
         """Drop every snapshot not in ``times`` (before the next is read)."""
         for tm in [tm for tm in self.probes if tm not in times]:
-            del self.probes[tm]
+            self.probes.pop(tm).close()
 
     def put(self, t: float, data) -> None:
         self.probes[t] = _Probe(data)
@@ -505,5 +503,6 @@ async def trace(seeds: np.ndarray, times: Sequence[float],
                 progress(job.progress)
     except BaseException:
         abort.set()       # a worker step still running stops at its next sample
+        job.window.keepOnly(())     # R11.14 A2.4 P3: the held written times go
         raise
     return job.result

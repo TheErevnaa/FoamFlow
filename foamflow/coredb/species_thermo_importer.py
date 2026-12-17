@@ -374,10 +374,10 @@ def _takeDeclaredPrimary(db, path: str, mid: str) -> str:
         return mid
     m = (re.search(r'(?m)^\s*defaultSpecie\s+([^\s;]+)\s*;', text)
          or re.search(r'(?m)^\s*inertSpecie\s+([^\s;]+)\s*;', text))
-    if not m:
+    if not (want := m.group(1) if m else _inertName(MaterialDB.getSpecies(mid))):  # F5610 F6: no keyword -> the inert
         return mid
     for sid, name in MaterialDB.getSpecies(mid).items():
-        if name == m.group(1):
+        if name == want:
             db.setValue(MaterialDB.getXPath(mid) + '/mixture/primarySpecie', sid)
             break
     return mid
@@ -475,3 +475,23 @@ def _refuseUnresolved(body: dict):
             names += value.get(_UNRESOLVED, ())
     if names:
         raise ValueError('no entry for ' + ', '.join(names))
+
+
+# F5610 F6 (R11.19 r1119-g): the defaultSpecie of the v13 tutorials is the inert carrier: N2 (19 tutorials),
+# air (7), Ar (2); water / H2O only in their own liquid cases. v13 solves every specie but that one and
+# sets it to 1 - sum(others) (multicomponentThermoI.H:59-62 solveSpecie), so it is the one seeded with Y = 1.
+INERT_BALANCING_SPECIES = ('N2', 'Ar', 'AR', 'air')
+
+
+def balancingSpecie(species: dict):
+    """The id of the inert specie of `species` ({id: name}) v13 tutorials balance with, or None."""
+    by_name = {name: sid for sid, name in (species or {}).items()}
+    return next((by_name[n] for n in INERT_BALANCING_SPECIES if n in by_name), None)
+
+
+def _inertName(species: dict) -> str:
+    """A file without defaultSpecie / inertSpecie: the name of the inert specie the v13 tutorials balance with
+    (nc7h16: the first listed, C3KET12, was primary and seeded with Y = 1 next to the full air/fuel mixture);
+    '' (the first stays primary) when the mixture has none."""
+    sid = balancingSpecie(species)
+    return species[sid] if sid else ''

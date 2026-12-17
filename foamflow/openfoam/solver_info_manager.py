@@ -115,7 +115,7 @@ def mergeDataFrames(data: [pd.DataFrame]):
 
 
 _STDOUT_TIME_RE = re.compile(
-    r'^\s*Time\s*=\s*(?P<time>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*s)?\s*$'
+    r'^\s*Time\s*=\s*(?P<time>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*[A-Za-z]\w*)?\s*$'  # D-CAD
 )
 _STDOUT_RESIDUAL_RE = re.compile(
     r'Solving for\s+(?P<field>[A-Za-z0-9_.:-]+),\s+'

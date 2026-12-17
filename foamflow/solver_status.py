@@ -269,3 +269,37 @@ async def makeSolverProcessAsync(pid, startTime, case_path: Path = None) -> Solv
     except Exception as e:
         logger.error(f"makeSolverProcessAsync WSL detection failed: {e}")
     return SolverProcess(pid, startTime)
+
+
+# ---------------------------------------------------------------------------
+# D-ORPH (R11.19 r1119-a; module tail): the inner PID is read only from a PID file written after this launch
+# (foamflow_core.run.read_inner_solver_pid not_before), and the wait follows the launcher: up to
+# INNER_PID_WAIT seconds while wsl.exe runs (a loaded WSL takes more than 5 s to start the wrapper; a run tracked by
+# the wsl.exe PID alone cannot stop the solver ranks), ending early when wsl.exe has ended.
+INNER_PID_WAIT = 30.0
+_makeSolverProcessAsyncOwn = makeSolverProcessAsync
+
+
+async def makeSolverProcessAsync(pid, startTime, case_path: Path = None) -> SolverProcess:  # noqa: F811
+    import asyncio
+    try:
+        from foamflow_core.run import get_solver_backend, read_inner_solver_pid
+        if get_solver_backend() == 'openfoam_v13' and case_path is not None:
+            from foamflow_core.environment_manager import EnvironmentManager, WSLExecutor
+            executor = EnvironmentManager.instance().get_executor()
+            if isinstance(executor, WSLExecutor):
+                inner_pid = await asyncio.to_thread(
+                    read_inner_solver_pid, case_path, INNER_PID_WAIT, startTime,
+                    lambda: process.isRunning(pid, startTime))
+                if inner_pid:
+                    distro = getattr(executor._config, 'wsl_distro', '') or ''
+                    return WSLSolverProcess(pid, startTime, inner_pid, distro, case_path)
+                logger.warning('D-ORPH: no inner solver PID file for launcher %s in %s; the run is tracked by the '
+                               'launcher process', pid, case_path)
+    except Exception as e:
+        logger.error(f"makeSolverProcessAsync WSL detection failed: {e}")
+    return SolverProcess(pid, startTime)
+
+
+makeSolverProcessAsync.__wrapped__ = _makeSolverProcessAsyncOwn
+

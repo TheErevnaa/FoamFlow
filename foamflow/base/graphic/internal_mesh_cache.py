@@ -37,10 +37,8 @@ import logging
 from collections import OrderedDict
 
 from vtkmodules.vtkCommonDataModel import vtkCompositeDataSet, vtkUnstructuredGrid
-from vtkmodules.vtkFiltersCore import vtkAppendFilter
 
-from foamflow_core.openfoam.polymesh import (
-    _addArrayIfNotExists, _collectArrayFields, _mergeFieldTypes)
+from foamflow_core.openfoam.polymesh import mergeInternalLeaves
 from foamflow_core.openfoam.polymesh import addCoordinateVector as computeCoordinateVector
 from foamflow_core.vtk_threads import vtk_run_in_thread
 
@@ -111,24 +109,7 @@ def leavesKey(leaves, derived=()) -> tuple:
 
 def mergeLeaves(leaves) -> vtkUnstructuredGrid:
     """Pad and append ``leaves`` exactly as collectInternalMesh does (worker)."""
-    cellFields = _mergeFieldTypes([_collectArrayFields(ds.GetCellData()) for ds in leaves])
-    pointFields = _mergeFieldTypes([_collectArrayFields(ds.GetPointData()) for ds in leaves])
-    appendFilter = vtkAppendFilter()
-    for dataSet in leaves:
-        copy = dataSet.NewInstance()
-        copy.ShallowCopy(dataSet)
-        cellData = copy.GetCellData()
-        for name, (numComponents, dataType) in cellFields.items():
-            _addArrayIfNotExists(cellData, name, numComponents, copy.GetNumberOfCells(), dataType)
-        pointData = copy.GetPointData()
-        for name, (numComponents, dataType) in pointFields.items():
-            _addArrayIfNotExists(pointData, name, numComponents, copy.GetNumberOfPoints(), dataType)
-        appendFilter.AddInputData(copy)
-    appendFilter.Update()
-    merged = appendFilter.GetOutput()
-    merged.GetCellData().SetActiveVectors('U')
-    merged.GetPointData().SetActiveVectors('U')
-    return merged
+    return mergeInternalLeaves(leaves)
 
 
 def _consumerCopy(shared) -> vtkUnstructuredGrid:

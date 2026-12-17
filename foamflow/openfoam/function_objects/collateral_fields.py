@@ -124,8 +124,8 @@ def _additionalEntriesForMonitor(rname: str, interval):
     data = {
         'executeControl': 'timeStep',
         'executeInterval': interval,
-        'writeControl': 'timeStep',
-        'writeInterval': interval,
+        'writeControl': 'writeTime',  # FF-1117f: a monitor reads the field from memory (fieldExpression.C:80-102);
+        'writeInterval': 1,           # it is written at write times as v13 caseDicts/functions/fields/vorticity:20
     }
 
     if rname != '':
@@ -157,6 +157,23 @@ def _additionalEntriesForReport(rname: str):
 def foAgeMonitor(rname: str, interval):
     data = _foAgeBase()
     data.update(_additionalEntriesForMonitor(rname, interval))
+
+    return data
+
+
+def foAgeCollateral(rname: str):
+    """FF-1114i: the ticked Age collateral field (Numerics > Advanced) is a field to save, computed on the developed
+    flow when fields are written, as the v13 tutorial does (foamPostProcess -func age -latestTime after foamRun). At
+    every time step from iteration 1 a case that starts from rest has zero flux, the age equation (div(phi,age), no
+    diffusion) a zero diagonal, and DILU divides by zero (age.C:137-256 -> fvMatrix::solve). A monitor that reads
+    age at every step still gets the time-step entries (ControlDict._appendCollateralFOSinglePhase).
+    executeAtStart no: every function object also executes once at the start time (functionObjectList::start,
+    timeControlFunctionObject.C:93; default true, functionObject.C:53/153), on the initial fields; from rest that
+    solve aborts the same way before Time = 1 (v13 run of roomResidenceTime on a test PC, 2026-12-15)."""
+    data = _foAgeBase()
+    data.update({'executeControl': 'writeTime', 'writeControl': 'writeTime', 'executeAtStart': 'no'})
+    if rname != '':
+        data.update({'region': rname})
 
     return data
 
@@ -344,7 +361,7 @@ def _foResidualsBase(fields: list[str]) -> dict:
 
 def foResidualsMonitor(fields: list[str], rname: str, interval: int) -> dict:
     data = _foResidualsBase(fields)
-    data.update(_additionalEntriesForMonitor(rname, interval))
+    data.update(_stepEntriesForMonitor(rname, interval))
     return data
 
 
@@ -356,7 +373,7 @@ def _foCourantNoBase() -> dict:
 
 def foCourantNoMonitor(rname: str, interval: int) -> dict:
     data = _foCourantNoBase()
-    data.update(_additionalEntriesForMonitor(rname, interval))
+    data.update(_stepEntriesForMonitor(rname, interval))
     return data
 
 
@@ -375,7 +392,7 @@ def _foTurbulenceFieldsBase(fields: list[str]) -> dict:
 
 def foTurbulenceFieldsMonitor(fields: list[str], rname: str, interval: int) -> dict:
     data = _foTurbulenceFieldsBase(fields)
-    data.update(_additionalEntriesForMonitor(rname, interval))
+    data.update(_stepEntriesForMonitor(rname, interval))
     return data
 
 
@@ -464,7 +481,7 @@ def applyStreamLineOptions(data: dict, options: dict | None, fields=None) -> dic
 def foStreamLineMonitor(fields: list[str], rname: str, interval: int, options: dict | None = None) -> dict:
     data = _foStreamLineBase()
     # steady: write time (v13 has no onEnd control, FF-H1054)
-    data.update(_additionalEntriesForMonitor(rname, interval) if GeneralDB.isTimeTransient()
+    data.update(_additionalEntriesForMonitor(rname, interval) if GeneralDB.isTimeTransient()  # FF-1117l: tracks at write times
                 else _additionalEntriesForReport(rname))
     return applyStreamLineOptions(data, options, fields)
 
@@ -683,3 +700,12 @@ def _addEulerPhase(data: dict, rname: str) -> None:
 
 # FA-A29-2: a stored `bidirectional` from an older project is read as v13's `both`.
 LEGACY_STREAMLINE_DIRECTIONS = {'bidirectional': 'both'}
+
+
+# FF-1117f (R11.15): the registry monitors whose Write Control row the Monitors dialog shows (residuals, CourantNo,
+# turbulenceFields, streamlines) keep executing AND writing every `interval` steps, as the dialog says; only the
+# collateral fields a monitor reads (_additionalEntriesForMonitor) write at write times.
+def _stepEntriesForMonitor(rname: str, interval):
+    data = dict(_additionalEntriesForMonitor(rname, interval))
+    data.update({'writeControl': 'timeStep', 'writeInterval': interval})
+    return data

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+from foamflow.base.dynamic_mesh.mesh_sequence import mesh_time_poly_mesh
 from foamflow.base.field_files import fieldPath
 
 
@@ -59,6 +60,54 @@ def serial_mesh_locations(root: Path) -> tuple[Path, ...]:
     return tuple(locations)
 
 
+# D-M2MPAR (R11.19 r1119-d): the meshes a meshToMesh topoChanger switches to. OpenFOAM 13 reads each one
+# from constant/meshes/<timeName>/[<region>/]polyMesh: meshToMesh_fvMeshTopoChanger.C:248-258 builds the
+# fvMesh with name = mesh().dbDir() (the region) and local = "meshes"/<timeName>, and polyMesh::regionDir
+# (polyMesh.C:53-63) puts the region name after the local path. A parallel run reads the same path under
+# processorN/constant, which only `decomposePar -mesh <timeName> [-region <region>]` writes (setMeshPath.H;
+# tutorials/incompressibleFluid/movingCone/Allrun-parallel, multiRegion/CHT/engine2Valve2D/Allrun). Without
+# it rank 1 stopped at the first mesh time: 'Cannot find file "points" in directory "meshes/0.0015/polyMesh"'.
+def mesh_sequence_locations(root: Path) -> tuple[tuple[str, str, Path], ...]:
+    """``(meshName, region, location)`` of every serial mesh under constant/meshes, ``location`` relative to
+    ``constant`` (``meshes/<name>/polyMesh`` or ``meshes/<name>/<region>/polyMesh``), in time order."""
+    meshes = Path(root) / 'constant' / 'meshes'
+    if not meshes.is_dir():
+        return ()
+
+    def order(path: Path):
+        return (0, float(path.name), path.name) if TIME_RE.fullmatch(path.name) else (1, 0.0, path.name)
+
+    def located(mesh: Path):
+        if (mesh / 'polyMesh').is_dir():
+            yield mesh.name, '', mesh_time_poly_mesh(mesh.name, '', 'meshes')
+        for child in sorted(mesh.iterdir(), key=lambda p: p.name):
+            if child.is_dir() and child.name != 'polyMesh' and (child / 'polyMesh').is_dir():
+                yield mesh.name, child.name, mesh_time_poly_mesh(mesh.name, child.name, 'meshes')
+
+    return tuple(entry for mesh in sorted((p for p in meshes.iterdir() if p.is_dir()), key=order)
+                 for entry in located(mesh))
+
+
+def reconstruct_start_time(processor: Path, latest: str) -> str:
+    """The time ``reconstructPar`` must start from to reconstruct ``latest``: the last processor time at or
+    before ``latest`` that holds a new mesh topology (``polyMesh/faces``, any region), when it is earlier than
+    ``latest``; else ''. v13 refuses to begin at a time whose mesh is that of an earlier time
+    (domainDecomposition.C:700-708 "Cannot begin mesh reconstruction at time ... Reconstruction must start
+    from this earlier time"), so after a topology change `reconstructPar -latestTime` fails."""
+    try:
+        latest_value = float(latest)
+    except (TypeError, ValueError):
+        return ''
+    for time_dir in reversed(time_directories(processor)):
+        value = float(time_dir.name)
+        if value > latest_value:
+            continue
+        meshes = [time_dir / 'polyMesh'] + [child / 'polyMesh' for child in time_dir.iterdir() if child.is_dir()]
+        if any(mesh.is_dir() and fieldPath(mesh, 'faces') is not None for mesh in meshes):
+            return '' if value == latest_value else time_dir.name
+    return ''
+
+
 def _hash_file(hasher, path: Path, relative: str) -> None:
     hasher.update(relative.encode('utf-8', errors='replace'))
     try:
@@ -86,9 +135,12 @@ def compute_decomposition_fingerprint(
         'backend': str(backend),
         'mesh_locations': [path.as_posix() for path in serial_mesh_locations(root)],
     }
+    sequence = [location for _name, _region, location in mesh_sequence_locations(root)]
+    if sequence:   # D-M2MPAR: only when present, so the fingerprint of every other case is unchanged
+        header['mesh_sequence'] = [path.as_posix() for path in sequence]
     hasher.update(json.dumps(header, sort_keys=True).encode('utf-8'))
     constant = root / 'constant'
-    for location in serial_mesh_locations(root):
+    for location in (*serial_mesh_locations(root), *sequence):
         mesh = constant / location
         for name in REQUIRED_POLYMESH_FILES:
             path = fieldPath(mesh, name)   # FF-0901: v13 reads <name>.gz too (IFstream.C:55-71)
@@ -147,6 +199,7 @@ def verify_decomposed_workspace(
     if not meshes:
         return WorkspaceEvidence(False, 'No serial polyMesh was found for workspace verification.', len(processors))
 
+    meshes = (*meshes, *(location for _name, _region, location in mesh_sequence_locations(root)))  # D-M2MPAR
     common_times: set[str] | None = None
     for processor in processors:
         for location in meshes:

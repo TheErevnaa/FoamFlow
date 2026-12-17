@@ -1425,3 +1425,69 @@ def _clearKeepingPostProcessing(dpmModels, properties) -> list:
             leaves.append(E(tag, stored.text))
     dpmModels.clear()
     return leaves
+
+
+# ---- R11.19 D-POS (r1119-c, 2026-12-17; module tail, FF-H712, so no cited line moves) -----------------------
+# test_28_Goldschmidt stored its point-injection positions only as an absolute path to another PC
+# (positionsCsvFile, <positions/> empty), so Generate on any other PC had no points. A point injection's
+# positions file is now imported into the project (pointInjection/positions) whenever the model is saved.
+def resolvePositionsFile(path: str):
+    """The file a point injection's positionsCsvFile names, or None when it is not there. A relative
+    path is read against the open project's folder (a plan's ``constant_backup/cloudPositions``)."""
+    from pathlib import Path
+    text = str(path or '').strip()
+    if not text:
+        return None
+    source = Path(text)
+    if not source.is_absolute():
+        try:
+            from foamflow.coredb.project import Project
+            source = Path(Project.instance().path) / source
+        except Exception:                    # noqa: BLE001 - no open project
+            return None
+    return source if source.is_file() else None
+
+
+def readPositionsFile(path: str) -> list:
+    """The (x, y, z) points of a positions file (an OpenFOAM vectorField such as v13 Goldschmidt
+    constant/cloudPositions, or x,y,z CSV); [] when the file is missing or holds none."""
+    source = resolvePositionsFile(path)
+    if source is None:
+        return []
+    from foamflow.openfoam.constant.cloud_properties import CloudProperties
+    return CloudProperties._readPositionsFile(str(source))
+
+
+def importPointInjectionPositions(injections) -> list:
+    """Copy the points of each point injection's positions file into the injection itself
+    (pointInjection.positions), as the Injection dialog's Import CSV does, so the project no longer
+    depends on a path that exists only on the PC that made it. The file name is kept as the record of
+    where the points came from. Returns the injections whose file is set but could not be read:
+    (injection name, path)."""
+    from foamflow_core.pfloat import PFloat
+    unread = []
+    for injection in injections or []:
+        point = getattr(getattr(injection, 'injector', None), 'pointInjection', None)
+        path = str(getattr(point, 'positionsCsvFile', '') or '').strip()
+        if point is None or not path:
+            continue
+        points = readPositionsFile(path)
+        if not points:
+            unread.append((getattr(injection, 'name', ''), path))
+            continue
+        point.positions = [Vector(PFloat(repr(float(x))), PFloat(repr(float(y))), PFloat(repr(float(z))))
+                           for x, y, z in points]
+    return unread
+
+
+_updateDPMModelBeforePositionsImport = DPMModelManager.updateDPMModel
+
+
+def _updateDPMModelImportingPositions(db, properties, injections=None):
+    importPointInjectionPositions(injections or [])
+    for _cloud in (getattr(properties, 'clouds', None) or []):
+        importPointInjectionPositions(getattr(_cloud, 'injections', None) or [])
+    return _updateDPMModelBeforePositionsImport(db, properties, injections)
+
+
+DPMModelManager.updateDPMModel = staticmethod(_updateDPMModelImportingPositions)

@@ -688,9 +688,79 @@ def region_for_point(coordinate, regions: Optional[Iterable[str]] = None,
     loaded."""
     if regions is None:
         regions = _provider.regions() if _provider.loaded() else ()
+    if dataset is None and isinstance(_provider, _AppMeshProvider):
+        return _appRegionForPoint(coordinate, list(regions))     # FF-1116n: locate.point
     if dataset is None:
         dataset = _provider.dataset
     for rname in regions:
         if point_in_dataset(coordinate, dataset(rname)):
+            return rname
+    return None
+
+
+# R11.14 A2 switch (FF-1116n): the application's point -> region test is the
+# ``locate.point`` request where the Setup mesh is held (``mesh/volume_locate``,
+# the point dialogs' path), never a locator over the mesh in the window.  An
+# injected provider or dataset (tests, scripts) keeps the direct test above.
+class CellsStillLoading(RuntimeError):
+    """The data server is still reading the cells: no region can be told yet."""
+
+
+def _stillReading(rname: str) -> bool:
+    from foamflow.openfoam.polymesh import polymesh_loader
+    check = getattr(polymesh_loader, 'cellsStillReading', None)     # lane a23x (server mode)
+    if check is None:
+        return False
+    app = _AppMeshProvider._app()
+    try:
+        info = app.internalMeshActor(rname) if app is not None else None
+    except Exception:       # noqa: BLE001 - no actor: nothing is being read
+        return False
+    return bool(info is not None and check(info))
+
+
+def _refuseWhileReading(regions) -> None:
+    reading = [r for r in regions if _stillReading(r)]
+    if reading:
+        raise CellsStillLoading('The mesh cells are still loading in the data server; try again in a moment.')
+
+
+async def region_for_point_async(coordinate, regions: Optional[Iterable[str]] = None,
+                                 dataset: Optional[Callable[[str], object]] = None) -> Optional[str]:
+    """``region_for_point`` awaited: the ``locate.point`` request per region (no
+    locator in the window, no block of the event loop)."""
+    if dataset is not None or not isinstance(_provider, _AppMeshProvider):
+        return region_for_point(coordinate, regions, dataset)
+    if regions is None:
+        regions = _provider.regions() if _provider.loaded() else ()
+    regions = list(regions)
+    if not regions:
+        return None
+    _refuseWhileReading(regions)
+    from foamflow.mesh import volume_locate
+    return await volume_locate.regionForPoint([float(v) for v in coordinate], regions)
+
+
+def _appRegionForPoint(coordinate, regions: list) -> Optional[str]:
+    """The application provider's test for a caller that cannot await: with no
+    event loop on this thread it runs ``region_for_point_async`` to the end.
+    With one running (a synchronous API call such as ``validate``/``plan`` from
+    the window) it cannot wait: the cells already in the window (local mode)
+    are tested as before; cells the data server holds or still reads (no
+    dataset here) are refused with the reason, never read in the window."""
+    import asyncio
+    if not regions:
+        return None
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(region_for_point_async(coordinate, regions))
+    _refuseWhileReading(regions)
+    datasets = [(rname, _provider.dataset(rname)) for rname in regions]
+    if any(data is None for _rname, data in datasets):
+        raise CellsStillLoading('The mesh cells are held in the data server; '
+                                'this point needs the awaited test (region_for_point_async).')
+    for rname, data in datasets:
+        if point_in_dataset(coordinate, data):
             return rname
     return None

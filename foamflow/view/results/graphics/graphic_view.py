@@ -167,7 +167,7 @@ class VisualReportView(RenderingView):
 
         # R1-T4: SceneManager wraps the existing renderer; typed display
         # items, annotations, repeats and backgrounds are managed through it.
-        self._sceneManager = SceneManager(self._view.renderer(), self._view.interactor())
+        self._sceneManager = SceneManager(self._view.renderer(), self._view.interactor()); self._sceneManager.setRenderHook(self._view.refresh)  # R11.14 win: late (server) shells draw  # noqa: E702
         # GH RT T4: legend text that reads on whatever background is drawn
         self._view.renderer().AddObserver('StartEvent', self._applyLegendTextColour)
         from foamflow.view.results.graphics import interactor_styles
@@ -2545,17 +2545,34 @@ class GraphicViewsProvider:
         else:
             raise NotFound(f'no displayed object {source!r} (shown: {labels})', field='source',
                            reason='unknown_source', id=str(source))
+        if _serverVolume(dataset):
+            # R11.14 win: the volume is in the data server; the op waits for its answer
+            async def answer():
+                header, rows = await tools.showByIdAsync(dataset, kind, int(id), meshIds=bool(mesh_ids),
+                                                         centre=bool(centre))
+                return {'header': str(header), 'rows': self._rows(rows), 'sources': labels}
+            return answer()
         header, rows = tools.showById(dataset, kind, int(id), meshIds=bool(mesh_ids), centre=bool(centre))
         return {'header': str(header), 'rows': self._rows(rows), 'sources': labels}
 
     # -- results.graphic_view.cells_select (Select Cells in Rectangle / Polygon)
     def selectCells(self, polygon, visible_only=None, graphic=None) -> dict:
         _view, tools = self._tools(graphic)
-        tools.selectPolygon([tuple(float(v) for v in point) for point in polygon], visible_only)
-        header, rows = tools.selectionSummary()
-        data = tools.selection
-        return {'cells': 0 if data is None else int(data.GetNumberOfCells()), 'header': str(header),
-                'rows': self._rows(rows)}
+        polygon = [tuple(float(v) for v in point) for point in polygon]
+
+        def summary():
+            header, rows = tools.selectionSummary()
+            data = tools.selection
+            return {'cells': 0 if data is None else int(data.GetNumberOfCells()), 'header': str(header),
+                    'rows': self._rows(rows)}
+        if _serverMode() and hasattr(type(tools), 'selectPolygonAsync'):
+            # R11.14 win: a selection through the depth is made in the data server; wait for it
+            async def answer():
+                await tools.selectPolygonAsync(polygon, visible_only)
+                return summary()
+            return answer()
+        tools.selectPolygon(polygon, visible_only)
+        return summary()
 
     # -- results.graphic_view.selection_visible_only_set (Select Visible Surface Only)
     def setSelectVisibleOnly(self, on, graphic=None) -> dict:
@@ -3034,3 +3051,153 @@ VisualReportView._selectedItemsChanged = _selectedItemsChangedRouted
 def _tellRefused(op, error, log=None):
     from foamflow.commands.shell import host as _refusalHost
     return _refusalHost.refused(op, error, log)
+
+
+# ==== R11.14 A2.5 (FF-1115h): a time change keeps its picture =================
+# Appended so no register-cited line above moves (FF-H712).
+# The new time's data is read and applied graphic by graphic, with control
+# updates (and filters) in between; each step used to ask for a frame, so the
+# canvas showed some layers at the new time and others at the old one, and the
+# interaction style could draw a half-built scene.  Now the canvas holds its
+# picture (RenderingWidget.keepPicture) for the whole change and draws the new
+# time once, complete.  A superseded or cancelled change lets go the same way.
+import contextlib as _a25contextlib  # noqa: E402
+
+_applyGlobalGraphicTimeLocal = VisualReportView._applyGlobalGraphicTime
+
+
+async def _applyGlobalGraphicTimeKeepingPicture(self, timeValue) -> str:
+    view = getattr(self, '_view', None)
+    keep = getattr(view, 'keepPicture', None)
+    holder = keep() if callable(keep) else _a25contextlib.nullcontext()
+    with holder:
+        return await _applyGlobalGraphicTimeLocal(self, timeValue)
+
+
+_applyGlobalGraphicTimeKeepingPicture.__wrapped__ = _applyGlobalGraphicTimeLocal
+_applyGlobalGraphicTimeKeepingPicture.__name__ = '_applyGlobalGraphicTime'
+_applyGlobalGraphicTimeKeepingPicture.__qualname__ = 'VisualReportView._applyGlobalGraphicTime'
+_applyGlobalGraphicTimeKeepingPicture.__doc__ = _applyGlobalGraphicTimeLocal.__doc__
+VisualReportView._applyGlobalGraphicTime = _applyGlobalGraphicTimeKeepingPicture
+# ==== end of the R11.14 A2.5 block ==========================================
+
+
+# ==== R11.14 win tail block: server-mode answers of the viewport API ====
+def _serverMode() -> bool:
+    """volume_ops runs in the data server (R11.14 switch); local mode keeps every sync answer."""
+    from foamflow.volume_ops import client
+    return client.serverActive()
+
+
+def _serverVolume(dataset) -> bool:
+    """``dataset`` is a volume held by the data server: its lookups answer later."""
+    if not _serverMode():
+        return False
+    from foamflow.volume_ops import VolumeRef, client
+    return isinstance(dataset, VolumeRef) and client.isRemote(dataset)
+
+
+# ==== R11.14 win tail block: the volume panel's sync may answer later (lane flow) ====
+# ``volume_panel.syncVolume(view)`` returns a bool (local mode, as before) or an awaitable (server mode:
+# ``volume.image`` is a data-server request).  The report update awaits it; a restore spawns it and
+# draws when it lands.  Appended so no register-cited line moves.
+async def _p4ReportUpdatedAnySync(self, uuid):
+    import inspect as _inspect
+    await _p4ReportUpdatedBase(self, uuid)
+    before = getattr(self, '_p4Volume', None)
+    drawn = _p4vol.syncVolume(self)
+    if _inspect.isawaitable(drawn):
+        await drawn
+    if getattr(self, '_p4Volume', None) is not before:
+        self._view.refresh()
+
+
+def _p4RestoreAnySync(self):
+    import inspect as _inspect
+    _p4RestoreBase(self)
+    try:
+        drawn = _p4vol.syncVolume(self)
+    except Exception:   # never block view construction on restore
+        logging.getLogger(__name__).exception('volume restore failed')
+        return
+    if not _inspect.isawaitable(drawn):
+        return
+
+    async def landed():
+        try:
+            if await drawn:
+                self._view.refresh()
+        except Exception:   # noqa: BLE001 - a failed volume leaves the scene as it is
+            logging.getLogger(__name__).exception('volume restore failed')
+    from foamflow.core_utils import tasks as _tasks
+    try:
+        _tasks.spawn(landed(), owner=self, name='volume restore', report=False)
+    except RuntimeError:    # no event loop (scripts, tests): nothing can await it
+        drawn.close() if hasattr(drawn, 'close') else None
+
+
+_p4ReportUpdatedAnySync.__name__ = '_reportUpdated'
+_p4RestoreAnySync.__name__ = 'restoreSceneItems'
+VisualReportView._reportUpdated = _p4ReportUpdatedAnySync
+VisualReportView.restoreSceneItems = _p4RestoreAnySync
+
+
+# ==== R11.17 v3 tail block (FF-1119g): a plane that cuts no cell is said so ====
+# A plane surface of the shown graphic whose cut has no point is told to the user (the
+# notice toast and Notifications list) with the mesh bounds, once per graphic, plane and
+# position; the view itself shows only the mesh and a 0 .. 1 legend for it. Checked after
+# the controls are built, a scaffold is updated, the report is updated and an item is added.
+# Appended so no register-cited line moves.
+def _tellEmptyPlaneCuts(self) -> None:
+    graphic = getattr(self, '_graphic', None)
+    if graphic is None:
+        return
+    try:
+        from foamflow.base.scaffold import plane_cut
+        from foamflow.services.results.results_service import ResultsService
+        from foamflow.view.results.graphics import results_notice
+        for record in plane_cut.emptyPlaneCuts(graphic):
+            if ResultsService.instance().notice_once(plane_cut.noticeKey(graphic, record)):
+                results_notice.tell(f"Graphic '{graphic.name}', surface '{record['name']}': "
+                                    f"{record['reason']}", self)
+    except Exception:       # noqa: BLE001 - the check never blocks the view
+        logging.getLogger(__name__).debug('empty plane check failed', exc_info=True)
+
+
+_v3BuildGraphicControlsBase = VisualReportView._buildGraphicControls
+_v3ScaffoldUpdatedBase = VisualReportView._scaffoldUpdated
+_v3ReportUpdatedBase = VisualReportView._reportUpdated
+_v3DisplayItemAddedBase = VisualReportView._displayItemAdded
+
+
+def _v3BuildGraphicControls(self, graphic, *, fit=False) -> None:
+    _v3BuildGraphicControlsBase(self, graphic, fit=fit)
+    self._tellEmptyPlaneCuts()
+
+
+async def _v3ScaffoldUpdated(self, uuid):
+    await _v3ScaffoldUpdatedBase(self, uuid)
+    self._tellEmptyPlaneCuts()
+
+
+async def _v3ReportUpdated(self, uuid):
+    await _v3ReportUpdatedBase(self, uuid)
+    self._tellEmptyPlaneCuts()
+
+
+async def _v3DisplayItemAdded(self, scaffoldUuid):
+    await _v3DisplayItemAddedBase(self, scaffoldUuid)
+    self._tellEmptyPlaneCuts()
+
+
+for _v3fn, _v3base in ((_v3BuildGraphicControls, _v3BuildGraphicControlsBase),
+                       (_v3ScaffoldUpdated, _v3ScaffoldUpdatedBase),
+                       (_v3ReportUpdated, _v3ReportUpdatedBase),
+                       (_v3DisplayItemAdded, _v3DisplayItemAddedBase)):
+    _v3fn.__wrapped__ = _v3base
+    _v3fn.__name__ = _v3base.__name__
+VisualReportView._tellEmptyPlaneCuts = _tellEmptyPlaneCuts
+VisualReportView._buildGraphicControls = _v3BuildGraphicControls
+VisualReportView._scaffoldUpdated = _v3ScaffoldUpdated
+VisualReportView._reportUpdated = _v3ReportUpdated
+VisualReportView._displayItemAdded = _v3DisplayItemAdded

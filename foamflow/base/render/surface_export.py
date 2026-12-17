@@ -92,16 +92,16 @@ def _surface(data):
 
 
 def _writeCsv(data, path: Path, time) -> None:
-    from vtkmodules.vtkFiltersCore import vtkCellDataToPointData
-    work = data
+    # R11.14 A2.4 P2: the cell-to-point pass on the written surface lives in
+    # volume_ops.surface_build (cellToPointOnSurface): a surface, not the
+    # volume, so it stays in the window; it returns ``data`` itself when the
+    # surface has no cell fields (FA-RR4-1 below).  The converted point
+    # fields are written after the surface's own point fields, and a name
+    # the surface already has as a point field is not written twice.
+    from foamflow.volume_ops.surface_build import cellToPointOnSurface
     pointNames = {data.GetPointData().GetArrayName(i)
                   for i in range(data.GetPointData().GetNumberOfArrays())}
-    if data.GetCellData().GetNumberOfArrays():
-        c2p = vtkCellDataToPointData()
-        c2p.SetInputData(data)
-        c2p.PassCellDataOff()
-        c2p.Update()
-        work = c2p.GetOutput()
+    work = cellToPointOnSurface(data)
     columns = []
     seen = set()
     # FA-RR4-1: with no cell arrays `work` is `data` and both point-data objects
@@ -138,12 +138,12 @@ def _writeCsv(data, path: Path, time) -> None:
 
 def _writeEnSight(data, path: Path, time) -> list[Path]:
     from vtkmodules.vtkCommonCore import vtkIntArray
-    from vtkmodules.vtkFiltersCore import vtkAppendFilter
     from vtkmodules.vtkIOParallel import vtkEnSightWriter
-    append = vtkAppendFilter()
-    append.SetInputData(_surface(data) if data.IsA('vtkImageData') else data)
-    append.Update()
-    grid = append.GetOutput()
+    # R11.14 A2.4 P2: the surface as an unstructured grid for the EnSight
+    # writer (volume_ops.surface_build.asUnstructuredSurface); a voxel
+    # resample is written as its grid surface.
+    from foamflow.volume_ops.surface_build import asUnstructuredSurface
+    grid = asUnstructuredSurface(_surface(data) if data.IsA('vtkImageData') else data)
     if grid.GetNumberOfCells() == 0:
         raise ExportError('The surface is empty: there is nothing to write.')
     blocks = vtkIntArray()
@@ -246,9 +246,16 @@ async def exportSeries(scaffold, path, fmt: str, times, meshAt) -> list[Path]:
     time, named with ``seriesPath``."""
     written = []
     build = getattr(scaffold, 'getExportDataSet', None) or scaffold.getDataSet
+    from foamflow.volume_ops import client
     for time in times:
         mesh = await meshAt(time)
-        data = await build(mesh)
+        try:
+            data = await build(mesh)
+        finally:
+            # R11.14 A2.4 P2: a volume ``meshAt`` had held for this time is let go
+            ref = client.refOf(mesh)
+            if ref is not None and client.isHeld(ref):
+                client.release(ref)
         written.extend(writeDataSet(data, seriesPath(path, time), fmt, time))
     return written
 

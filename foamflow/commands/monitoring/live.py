@@ -114,7 +114,7 @@ RC_RESTART_NOTES = {
     'start_from': 'read once when the solve starts', 'start_time': 'read once when the solve starts',
     'stop_at': 'the stop actions (run.stop) write stopAt; a stored value reaches the case at the next generation',
     'time_format': 'renames the time folders of a running solve', 'user_time_type': 'not evidenced',
-    'engine_omega': 'not evidenced', 'data_write_format': 'the case is always written ascii',
+    'engine_omega': 'not evidenced', 'data_write_format': 'written into controlDict at the next Run, just before the solver starts',
     'lts_smoothing_coeff': 'not evidenced', 'lts_damping_coeff': 'not evidenced', 'lts_alpha_temp': 'not evidenced',
     'lts_alpha_y': 'not evidenced', 'yref': 'not evidenced',
 }

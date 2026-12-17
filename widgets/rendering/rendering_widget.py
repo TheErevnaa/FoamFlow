@@ -784,3 +784,110 @@ def _renderWindowInteractorInit(self, parent=None, **kw):
 
 _renderWindowInteractorInit.__wrapped__ = _RenderWindowInteractorInitLocal
 RenderWindowInteractor.__init__ = _renderWindowInteractorInit
+
+
+# ==== R11.14 A2.5 (FF-1115f, FF-1115h): no lag on screen ====================
+# Appended so no register-cited line above moves (FF-H712).
+#
+# Render on demand: the canvas draws only when asked (QVTK's paint after
+# refresh()/update(), or the interaction style's own frame); nothing draws
+# while the view is idle.  Two additions:
+#
+# * First draw in blocks (draw_staging.FirstDrawStager): when the actors that
+#   were never drawn add up to more than 5 M triangles, each frame uploads
+#   about 1 M triangles more and asks for the next frame, so no single frame
+#   holds the window (a whole 20 M surface took 0.37 s in one frame).
+# * keepPicture(): while a time change applies its new data (one graphic after
+#   the other, filters in between), refresh() draws nothing; the last picture
+#   stays on screen and the new one is drawn once, complete, when the last
+#   holder lets go.  The camera still moves (the interaction style draws its
+#   own frames), so a long read never freezes the window.
+import contextlib  # noqa: E402
+import weakref  # noqa: E402
+
+from foamflow.base.render.draw_staging import FirstDrawStager  # noqa: E402
+
+_RenderingWidgetInitStaged = RenderingWidget.__init__
+
+
+def _renderingWidgetInitA25(self, parent: QWidget = None):
+    _RenderingWidgetInitStaged(self, parent)
+    self._pictureHolds = 0
+    refresh = weakref.WeakMethod(self.refresh)     # the renderer must not keep the view alive
+
+    def nextFrame():
+        method = refresh()
+        if method is not None:
+            method()
+    self._stager = FirstDrawStager(self._renderer, nextFrame)
+
+
+_renderingWidgetInitA25.__wrapped__ = _RenderingWidgetInitStaged
+RenderingWidget.__init__ = _renderingWidgetInitA25
+RenderingWidget._pictureHolds = 0
+RenderingWidget._stager = None
+
+_finalizeRenderWindowLocal = RenderingWidget.finalizeRenderWindow
+
+
+def _finalizeRenderWindowA25(self):
+    stager, self._stager = self._stager, None
+    if stager is not None:
+        stager.detach()
+    _finalizeRenderWindowLocal(self)
+
+
+_finalizeRenderWindowA25.__wrapped__ = _finalizeRenderWindowLocal
+_finalizeRenderWindowA25.__name__ = 'finalizeRenderWindow'
+_finalizeRenderWindowA25.__qualname__ = 'RenderingWidget.finalizeRenderWindow'
+RenderingWidget.finalizeRenderWindow = _finalizeRenderWindowA25
+
+
+_refreshLocal = RenderingWidget.refresh
+
+
+def _refreshUnlessHeld(self):
+    if self._pictureHolds > 0:
+        self._pictureDirty = True      # drawn once when the last holder lets go
+        return
+    _refreshLocal(self)
+
+
+_refreshUnlessHeld.__wrapped__ = _refreshLocal
+_refreshUnlessHeld.__name__ = 'refresh'
+_refreshUnlessHeld.__qualname__ = 'RenderingWidget.refresh'
+RenderingWidget.refresh = _refreshUnlessHeld
+RenderingWidget._pictureDirty = False
+
+
+def _holdPicture(self) -> None:
+    self._pictureHolds += 1
+
+
+def _releasePicture(self) -> None:
+    if self._pictureHolds <= 0:
+        return
+    self._pictureHolds -= 1
+    if self._pictureHolds == 0 and self._pictureDirty:
+        self._pictureDirty = False
+        self.refresh()
+
+
+@contextlib.contextmanager
+def _keepPicture(self):
+    """refresh() draws nothing until the block ends; then one frame if one was asked."""
+    _holdPicture(self)
+    try:
+        yield self
+    finally:
+        _releasePicture(self)
+
+
+def _pictureHeld(self) -> bool:
+    return self._pictureHolds > 0
+
+
+RenderingWidget.keepPicture = _keepPicture
+RenderingWidget.isPictureHeld = _pictureHeld
+RenderingWidget.firstDrawStager = lambda self: self._stager
+# ==== end of the R11.14 A2.5 block ==========================================

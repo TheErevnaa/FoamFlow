@@ -420,7 +420,7 @@ class U(BoundaryCondition):
                 if _tvText == 'internalField':
                     # Stored without the '$': CoreDBReader resolves a leading '$' as a
                     # DB parameter reference. The dialog maps both spellings to this.
-                    res['tangentialVelocity'] = '$internalField'
+                    res['tangentialVelocity'] = _initialVelocityList(self)  # FF-1117h: not the macro
                     return res
                 _parts = _tvText.replace('(', ' ').replace(')', ' ').replace(',', ' ').split()
                 try:
@@ -476,7 +476,7 @@ class U(BoundaryCondition):
             t = 300
             if self._db.getValue(xpath + '/pressureOutlet/calculatedBackflow') == 'true':
                 t = float(self._db.getValue(xpath + '/pressureOutlet/backflowTotalTemperature'))
-            return self._constructWaveTransmissive(xpath, t)
+            return self._constructWaveTransmissive(xpath, t, gammaBase=xpath + '/pressureOutlet')
         # Per-field velocity treatment, the analogue of backflowTurbulence.
         # Absent => pressureInletOutletVelocity, which is what this method
         # always returned; 'zeroGradient' is the plain extrapolating outlet a
@@ -1626,3 +1626,13 @@ def _densitySpecIn(rname, db, mid):
 # with no default, fvPatchField.C:89-103); a blank one reaching the case write is refused with that reason.
 from .v13_blank_guards import install_supersonic_inflow_guard as _gw6_ssi_guard  # noqa: E402
 _gw6_ssi_guard(U)
+
+
+
+def _initialVelocityList(bc) -> list:
+    """FF-1117h (R11.15): `tangentialVelocity $internalField` resolved to the region's uniform initial velocity, the
+    value the macro has in the v13 tutorials' 0/U.orig (DTCHullWave, DTCHull, planingHullW3: internalField uniform
+    ($UxMean 0 0)). The macro stayed literal in FoamFlow's 0/U; after setWaves/setFields/mapFields made the internal
+    field nonuniform, decomposePar, setWaves and the solver read `tangentialVelocity nonuniform ...` as a Function1 and
+    stopped ("Unknown Function1 type nonuniform", DTCHullWave "Decomposition failed")."""
+    return [float(v) for v in bc._initialValue]

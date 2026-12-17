@@ -80,7 +80,7 @@ def operations() -> list:
         Operation('window.project.status', FAMILY, _call('status'), (), result='object', result_schema=_STATUS,
                   **common, description='the outcome of the last project action a command started (switching: '
                   'the close succeeded and the window reopens; opened, created, closed: the window has loaded the project it switched to; stopped: the close or the recovery question '
-                  'stopped it; saved; failed: reason not_opened when the window fell back to a temporary project); message: the error text the action showed in the status bar instead of a box, when it had one'),
+                  'stopped it; opened with reason mesh_only: only the mesh of the project was loaded, into a new temporary project; saved; failed: reason not_opened when the window fell back to a temporary project); message: the error text the action showed in the status bar instead of a box, when it had one'),
         Operation('window.project.open', FAMILY, _confirmed('project_open'),
                   (Param('path', 'string', kind='path', description='the project folder (or a folder inside it)'),
                    Param('restore', 'boolean', required=False, default=False,
@@ -147,3 +147,23 @@ def operations() -> list:
                   errors=('precondition_failed', 'validation_failed'),
                   description='Settings > Theme: follow the system, light or dark (kept in the settings file; ends following the Erevnaa_AI host theme for this run)'),
     ]
+
+
+# R11.9 FF-0986 (2026-12-13; module tail, FF-H712): window.project.open answers the mesh-recovery question
+# "Load the mesh only?" (view/main_window/window_host.py, the FF-0986 block).
+import dataclasses as _dataclasses  # noqa: E402
+
+LOAD_MESH_ONLY = Param('load_mesh_only', 'boolean', required=False, default=False,
+                       description='"Load the mesh only?", asked when the project cannot be opened (saved by an '
+                       'older, incompatible FoamFlow) but its mesh is on disk: true loads the mesh into a new '
+                       'temporary project (status opened, reason mesh_only; the original is left untouched); '
+                       'false, the default, does not (status failed, reason mesh_only_declined)')
+_operationsWithoutMeshOnly = operations
+
+
+def operations() -> list:
+    return [_dataclasses.replace(op, params=(*op.params, LOAD_MESH_ONLY)) if op.id == 'window.project.open' else op
+            for op in _operationsWithoutMeshOnly()]
+
+
+operations.__wrapped__ = _operationsWithoutMeshOnly

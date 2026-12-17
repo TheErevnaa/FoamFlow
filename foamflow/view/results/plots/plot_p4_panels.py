@@ -530,11 +530,11 @@ class PathlineRow(QWidget):
             seed = vec3_or_raise(self.seed.text(), 'seed point')
             times = editor._plotTimes()
             time = times[0] if times else None
-            internal = await _pp()._readInternalMesh(time, *_regionOf(editor))
-            if internal is None:
-                raise ValueError(editor.tr('No result is loaded at this time'))
-            points = tracePathline(internal, seed, self.field.text().strip() or 'U',
-                                   self.direction.currentData())
+            # FF-1116m (A2 switch): pathline.trace where volume_ops holds the volume
+            # (the data server in server mode), never on the GUI thread; G9 region rule
+            volume = await _pp()._plotVolume(time, ''.join(_regionOf(editor)))
+            points = await tracePathlineOn(volume, seed, self.field.text().strip() or 'U',
+                                           self.direction.currentData(), ''.join(_regionOf(editor)))
         except Exception as exc:
             logger.info('pathline trace failed: %s', exc)
             editor._status.setText(editor.tr('Pathline not traced: {0}').format(exc))
@@ -550,3 +550,23 @@ class PathlineRow(QWidget):
                                          'Press Plot to sample along it.').format(len(points), length))
         editor._onEdited()
         return points
+
+
+# R11.14 A2 switch (FF-1116m): the pathline trace as one volume request.
+async def tracePathlineOn(volume, seed, field: str = 'U', direction: str = 'forward', region: str = '',
+                          maxLength=None, maxPoints: int = 200) -> np.ndarray:
+    """``plot_pathline.tracePathline`` awaited: ``pathline.trace``
+    (``foamflow.volume_ops.flow_ops``) on ``volume`` (a ``VolumeRef``, or an injected
+    grid held for this request), with the plot region rule G9 (mode 'case').
+    Raises ValueError with the reason (seed outside the mesh, no length)."""
+    from foamflow.volume_ops import flow_ops
+    from foamflow.volume_ops._case_volume import volumeOf
+    if direction not in ('forward', 'backward', 'both'):
+        raise ValueError(f'direction must be forward, backward or both, got {direction!r}')
+    params = {'seed': [float(v) for v in np.asarray(seed, dtype=float).reshape(3)],
+              'field': field, 'direction': direction,
+              'maxLength': float(maxLength) if maxLength else 0.0, 'maxPoints': int(maxPoints)}
+    params.update(mode='case', region=region or '')
+    async with volumeOf(volume) as ref:   # flow_ops re-raises the server's VolumeError as ValueError
+        res = await flow_ops.requestOn('pathline.trace', params, ref)
+    return np.asarray(res.value['points'], dtype=float)

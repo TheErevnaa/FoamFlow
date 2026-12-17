@@ -4,8 +4,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from vtkmodules.vtkCommonDataModel import vtkDataObject, vtkMultiBlockDataSet, vtkPolyData
-from vtkmodules.vtkFiltersCore import vtkArrayCalculator, vtkContourFilter
+from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData
 
 from foamflow.base.constants import FieldCategory, FieldType, VectorComponent
 from foamflow.base.field import Field, getFieldInstance, VELOCITY
@@ -13,8 +12,7 @@ from foamflow.coredb import coredb
 from foamflow.coredb.libdb import E, nsmap
 from foamflow.base.scaffold.scaffold import Scaffold
 from foamflow.openfoam.solver_field import getSolverFieldName
-from foamflow_core.openfoam.polymesh import collectInternalMesh
-from foamflow_core.vtk_threads import vtk_run_in_thread
+from foamflow.volume_ops import scaffold_ops
 
 
 @dataclass
@@ -75,48 +73,22 @@ class IsoSurface(Scaffold):
     def removeElement(self):
         coredb.CoreDB().removeElement(Scaffold.SCAFFOLDS_PATH + '/isoSurfaces' + self.xpath())
 
+    def requestParams(self) -> dict:
+        """The plain inputs of ``scaffold.iso`` (R11.14 A2.4 P2)."""
+        vector = self.field.type == FieldType.VECTOR
+        component = None
+        if vector and self.fieldComponent != VectorComponent.MAGNITUDE:
+            component = {VectorComponent.X: 0, VectorComponent.Y: 1,
+                         VectorComponent.Z: 2}.get(self.fieldComponent, 0)
+        return {'field': getSolverFieldName(self.field), 'vector': vector,
+                'component': component, 'values': self._getValues()}
+
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
-        values = self._getValues()
-        mesh = await collectInternalMesh(mBlock)
-
-        solverFieldName = getSolverFieldName(self.field)
-        contour = vtkContourFilter()
-        contour.ComputeNormalsOn()
-        contour.GenerateTrianglesOn()
-        if self.field.type == FieldType.VECTOR:
-            calc = vtkArrayCalculator()
-            calc.ReplaceInvalidValuesOn()
-            calc.SetReplacementValue(0.0)
-            calc.SetInputData(mesh)
-            calc.SetAttributeTypeToPointData()
-            if self.fieldComponent == VectorComponent.MAGNITUDE:
-                calc.AddVectorArrayName(solverFieldName)
-                calc.SetFunction(f'mag({solverFieldName})')
-            else:
-                if self.fieldComponent == VectorComponent.X:
-                    componentIndex = 0
-                elif self.fieldComponent == VectorComponent.Y:
-                    componentIndex = 1
-                elif self.fieldComponent == VectorComponent.Z:
-                    componentIndex = 2
-                else:
-                    componentIndex = 0
-                calc.AddScalarVariable('component', solverFieldName, componentIndex)
-                calc.SetFunction('component')
-
-            calc.SetResultArrayName('isoScalar')
-            contour.SetInputConnection(calc.GetOutputPort())
-            contour.SetInputArrayToProcess(0, 0, 0, vtkDataObject.FIELD_ASSOCIATION_POINTS, 'isoScalar')
-        else:  # FieldType.SCALAR
-            contour.SetInputData(mesh)
-            contour.SetInputArrayToProcess(0, 0, 0, vtkDataObject.FIELD_ASSOCIATION_POINTS, solverFieldName)
-
-        for i, v in enumerate(values):
-            contour.SetValue(i, v)
-
-        await vtk_run_in_thread(contour.Update)
-
-        return contour.GetOutput()
+        # R11.14 A2.4 P2: volume_ops request scaffold.iso.  The contour filter is
+        # chosen from the cell census (fault 14, FF-1115q: vtkContour3DLinearGrid
+        # skips polyhedra) and a value outside the field range answers empty at
+        # once, with the reason (fault 15, FF-1115r).
+        return await scaffold_ops.dataSet('scaffold.iso', self.requestParams(), mBlock)
 
     def _getValues(self):
         values: list[float] = []

@@ -822,7 +822,7 @@ class NumericalConditionsPage(ContentPage):
         discretizationSchemeTime = ImplicitDiscretizationScheme(
             db.getValue(self._xpath + '/discretizationSchemes/time'))
 
-        self._ui.useMomentumPredictor.setChecked(db.getValue(self._xpath + '/useMomentumPredictor') == 'true')
+        self._ui.useMomentumPredictor.setChecked(db.getValue(self._xpath + '/useMomentumPredictor') == 'true' if db.exists(self._xpath + '/useMomentumPredictor') else _momentumPredictorDefault(db))  # FF-1117b
 
         for name, combo in self._solutionControlCombos.items():
             try:
@@ -3653,3 +3653,202 @@ for _pf26Name, _pf26Fn, _pf26Old in (('__init__', _extras_init_pf26, _extras_ini
                                      ('reset', _extras_reset_pf26, _extras_reset_before_pf26)):
     _pf26Fn.__wrapped__ = _pf26Old
     setattr(_SolutionExtras, _pf26Name, _pf26Fn)
+
+
+# ---- FF-1114c (R11.14 lane C, 2026-12-15): the run stop of a solidDisplacement case ------------------------------
+# A row "Displacement (D)" in Convergence Criteria, shown only for a structural (solidDisplacement) case: written as
+# PIMPLE { residualControl { D <tol>; } }, which ends the run once D's initial residual is below it
+# (pimpleSingleRegionControl.C:106-113, convergenceControl.C:109-129; one value per field,
+# singleRegionConvergenceControl.C:41-75). v13 has no default: empty writes nothing. It is not the Stress Analysis
+# "Corrector Tolerance", the PIMPLE `D` key that only ends the correctors of one step early (solidDisplacement.C:59);
+# both labels now say which is which. A structural region of a multi-region case states its own in the per-region
+# group (numerics.structural_region residualControlD). Built inside _SolutionExtras.__init__ so the row is counted
+# before the convergence-group trim in _load; appended so no cited line moves.
+_RUN_STOP_D_TIP = ('Ends the run when the displacement residual (initial residual of D) falls below this value '
+                   '(PIMPLE residualControl D). Empty: no run stop on D, the run reaches its end time. Not the '
+                   'Corrector Tolerance of Stress Analysis, which only ends the correctors of one step.')
+_CORRECTOR_TOLERANCE_LABEL = 'Corrector Tolerance (D, per step)'
+_CORRECTOR_TOLERANCE_TIP = ('Tolerance of the displacement correctors within one step (PIMPLE D): the correctors of '
+                            'a step stop once the D residual is below it. 0 runs every corrector, which is '
+                            "OpenFOAM's own default. It does not end the run: that is Convergence Criteria > "
+                            'Displacement (D).')
+
+
+class _DisplacementRunStopControl:
+    LEAF = 'D'
+
+    def __init__(self, page):
+        from PySide6.QtGui import QDoubleValidator
+        from PySide6.QtWidgets import QLabel, QLineEdit
+        self._page = page
+        group = page._ui.convergenceCriteria
+        self.label = QLabel(page.tr('Displacement (D), run stop'), group)
+        self.label.setObjectName('displacementResidualLabel')
+        self.edit = QLineEdit(group)
+        self.edit.setObjectName('displacementResidual')
+        validator = QDoubleValidator(0.0, 1.0e300, 12, self.edit)
+        validator.setNotation(QDoubleValidator.Notation.ScientificNotation)
+        self.edit.setValidator(validator)
+        self.edit.setToolTip(page.tr(_RUN_STOP_D_TIP))
+        grid = group.layout()
+        box = getattr(getattr(page, '_transientCriteria', None), 'box', None)
+        if box is not None:   # keep "Use Criteria in Transient Run" the last row
+            grid.removeWidget(box)
+        row = grid.rowCount()
+        grid.addWidget(self.label, row, 0, 1, 1)
+        grid.addWidget(self.edit, row, 1, 1, 1)
+        if box is not None:
+            grid.addWidget(box, row + 1, 0, 1, 3)
+        self._connected = False
+        self._show(False)
+
+    def _show(self, shown):
+        self.label.setVisible(shown)
+        self.edit.setVisible(shown)
+
+    def _applyVisibility(self, *_):
+        try:
+            structural = bool(self._page._isStructuralSolidCase())
+        except Exception:
+            structural = False
+        self._show(structural and self._page._ui.convergenceCriteria.isChecked())
+
+    def load(self, db):
+        if not self._connected:
+            # the collapse toggle shows every child; keep this row hidden for a fluid case
+            self._page._ui.convergenceCriteria.toggled.connect(self._applyVisibility)
+            self._connected = True
+        try:
+            xpath = NumericalDB.CONVERGENCE_CRITERIA_XPATH + '/' + self.LEAF
+            self.edit.setText(str(db.getValue(xpath) or '').strip() if db.exists(xpath) else '')
+        except Exception:
+            self.edit.setText('')
+        self._applyVisibility()
+
+    def reset(self):
+        self.edit.setText('')
+
+
+def _ff1114c_relabel_corrector_tolerance(page):
+    form = page._structuralCorrectorTolerance.parentWidget().layout()
+    label = form.labelForField(page._structuralCorrectorTolerance) if hasattr(form, 'labelForField') else None
+    if label is not None:
+        label.setText(page.tr(_CORRECTOR_TOLERANCE_LABEL))
+    page._structuralCorrectorTolerance.setToolTip(page.tr(_CORRECTOR_TOLERANCE_TIP))
+
+
+_extras_init_before_ff1114c = _SolutionExtras.__init__
+_extras_load_before_ff1114c = _SolutionExtras.load
+_extras_reset_before_ff1114c = _SolutionExtras.reset
+
+
+def _extras_init_ff1114c(self, page):
+    _extras_init_before_ff1114c(self, page)
+    page._displacementRunStop = _DisplacementRunStopControl(page)
+
+
+def _extras_load_ff1114c(self, db):
+    result = _extras_load_before_ff1114c(self, db)
+    control = getattr(self._page, '_displacementRunStop', None)
+    if control is not None:
+        control.load(db)
+    try:
+        _ff1114c_relabel_corrector_tolerance(self._page)
+    except Exception:                                    # noqa: BLE001 - built later than the extras on a fresh page
+        logger.debug('FF-1114c corrector tolerance label not set', exc_info=True)
+    return result
+
+
+def _extras_reset_ff1114c(self):
+    result = _extras_reset_before_ff1114c(self)
+    control = getattr(self._page, '_displacementRunStop', None)
+    if control is not None:
+        control.reset()
+    return result
+
+
+for _ff1114cName, _ff1114cFn, _ff1114cOld in (('__init__', _extras_init_ff1114c, _extras_init_before_ff1114c),
+                                              ('load', _extras_load_ff1114c, _extras_load_before_ff1114c),
+                                              ('reset', _extras_reset_ff1114c, _extras_reset_before_ff1114c)):
+    _ff1114cFn.__wrapped__ = _ff1114cOld
+    setattr(_SolutionExtras, _ff1114cName, _ff1114cFn)
+
+# the per-region group (FF-0769): the same two rows, labelled the same way
+_FF0769_NUMBERS = tuple(
+    (key, name, _CORRECTOR_TOLERANCE_LABEL, _CORRECTOR_TOLERANCE_TIP) if key == 'correctorTolerance'
+    else (key, name, label, tip) for key, name, label, tip in _FF0769_NUMBERS) + (
+    ('residualControlD', 'regionResidualControlD', 'Displacement (D), run stop', _RUN_STOP_D_TIP),)
+
+
+# a case whose only criterion is D reopens with the group ticked (R2-fix A reads every fluid criterion 0 as "off")
+_all_criteria_zero_before_ff1114c = _all_criteria_zero
+
+
+def _all_criteria_zero(ui) -> bool:  # noqa: F811
+    from PySide6.QtWidgets import QLineEdit
+    group = getattr(ui, 'convergenceCriteria', None)
+    edit = group.findChild(QLineEdit, 'displacementResidual') if group is not None else None
+    if edit is not None:
+        try:
+            if float(edit.text().strip() or 0) != 0.0:
+                return False
+        except ValueError:
+            return False
+    return _all_criteria_zero_before_ff1114c(ui)
+
+
+_all_criteria_zero.__wrapped__ = _all_criteria_zero_before_ff1114c
+
+
+def _momentumPredictorDefault(db):
+    """FF-1117b: an absent useMomentumPredictor is the region module's v13 default (multiphaseEuler.C:53 false, else true)."""
+    from foamflow.commands.numerics.conditions_rules import _momentum_predictor_default
+    return _momentum_predictor_default(db)
+
+
+# ---- FF-1119a/b (R11.17 v1, owner YES 2026-12-16, relaxation option A). End of file: no line above moves. ---------
+# A transient (PIMPLE) case shows the factors it states (numericalConditions/transientRelaxationFactors) and a blank
+# "not set (v13: no relaxation)" for the others; every factor stays editable and a typed one is saved, written and
+# reloaded. A steady (SIMPLE) case shows its stored factors (0.3/0.7/0.9 by default) as before. v13 relaxes only what
+# fvSolution names (solution.C:142-143, :247-268).
+_TRANSIENT_FACTOR_TIP = ('Transient case: blank = not set (factor 1, no relaxation). With no factor set the case '
+                         'writes equations ".*" 1, as most v13 transient tutorials do; a factor from 0 to 1 is '
+                         'written as entered, and its blank Final twin as 1.')
+
+
+def _ff1119aShowFactors(page):
+    from foamflow.commands.numerics.conditions_rules import URF, transient_factor_texts
+    from foamflow.coredb.numerical_db import NOT_SET_TEXT
+    texts = transient_factor_texts()
+    transient = texts is not None
+    for control, leaf, _label in URF:
+        edit = getattr(page._ui, control, None)
+        if edit is None:
+            continue
+        tips = getattr(page, '_ff1119aTips', None)
+        if tips is None:
+            tips = page._ff1119aTips = {}
+        tips.setdefault(control, edit.toolTip())
+        if transient:
+            edit.setText(texts.get(control, ''))
+            edit.setPlaceholderText(page.tr(NOT_SET_TEXT))
+            edit.setToolTip(f'{tips[control]}\n{page.tr(_TRANSIENT_FACTOR_TIP)}'.strip())
+        else:
+            edit.setPlaceholderText('')
+            edit.setToolTip(tips[control])
+
+
+_load_before_ff1119a = NumericalConditionsPage._load
+
+
+def _load_ff1119a(self, *args, **kwargs):
+    result = _load_before_ff1119a(self, *args, **kwargs)
+    try:
+        _ff1119aShowFactors(self)
+    except Exception:  # noqa: BLE001 - no project open: the controls as the load left them
+        logger.debug('FF-1119a transient relaxation factors not shown', exc_info=True)
+    return result
+
+
+_load_ff1119a.__wrapped__ = _load_before_ff1119a
+NumericalConditionsPage._load = _load_ff1119a

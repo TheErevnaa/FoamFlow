@@ -405,17 +405,26 @@ def tableToCsv(rows, path=None) -> str:
 
 # --------------------------------------------------------------------------- polyMesh header read
 
-def readPolyMeshSummary(case) -> dict:
-    """Read-only counts straight from ``constant/polyMesh`` (no checkMesh needed):
-    ``{'cells','faces','points','patches','is2D'}`` or ``{}`` if the files are absent.
+def readHead(path, size: int = 4096) -> str:
+    """The first ``size`` bytes of ``path`` as latin-1 text (FF-1116r: only those bytes are
+    read; ``read_bytes()[:size]`` read the whole owner / field file, ~100 MB at 3.8 M cells,
+    on the GUI thread at every project open)."""
+    with open(path, 'rb') as f:
+        return f.read(size).decode('latin-1')
+
+
+def readPolyMeshSummary(case, region: str = '') -> dict:
+    """Read-only counts straight from ``constant/polyMesh`` (``constant/<region>/polyMesh`` of a
+    region; no checkMesh needed): ``{'cells','faces','points','patches','is2D'}`` or ``{}`` if the
+    files are absent.
 
     Cells / faces / points come from the ``note`` line of the ``owner`` header
     (``nPoints:.. nCells:.. nFaces:.. nInternalFaces:..``); patches and the 2D flag (an
     ``empty`` or ``wedge`` patch) from ``boundary``.  Binary files keep the header in ASCII."""
-    pm = Path(case) / 'constant' / 'polyMesh'
+    pm = Path(case) / 'constant' / region / 'polyMesh' if region else Path(case) / 'constant' / 'polyMesh'
     out = {}
     try:
-        head = (pm / 'owner').read_bytes()[:4096].decode('latin-1')
+        head = readHead(pm / 'owner', 4096)
         mm = re.search(r'nPoints:\s*(\d+)\s+nCells:\s*(\d+)\s+nFaces:\s*(\d+)', head)
         if mm:
             out.update(points=int(mm.group(1)), cells=int(mm.group(2)), faces=int(mm.group(3)))

@@ -41,7 +41,7 @@ ORDER = BASE + (
     'totalPressureTemporal', 'fixedMeanValue', 'entrainmentP0',
     'backflowVelocity', 'backflowVelocityValue', 'backflowTemperature',
     'backflowVolumeFraction', 'velocitySeed', 'backflowNut',
-    'fieldInf', 'lInf', 'tangentialVelocity', 'phaseTemperatureTreatment',
+    'fieldInf', 'lInf', 'waveGammaAutomatic', 'waveGamma', 'tangentialVelocity', 'phaseTemperatureTreatment',
 )
 # the outlet pressure forms: form -> the coefficient rows it reads (p.py _constructStepEOutletForm)
 FORM_ROWS = {
@@ -228,7 +228,7 @@ def optional_leaves(values: dict, texts: Optional[dict] = None) -> list:
     out += [(tag, text, '') for tag, text in (('fieldInf', fi), ('lInf', li),
                                               ('tangentialVelocity',
                                                tangential_stored(values.get('tangential_velocity')))) if text]
-    coeffs = form_coeff_values(values.get('prgh_form'), _coeffs(values), texts)
+    out += _gamma_leaves(values, texts); coeffs = form_coeff_values(values.get('prgh_form'), _coeffs(values), texts)  # FF-1119l
     if coeffs:
         out.append(('outletFormCoeffs', None, ''.join(f'<{k}>{escape(v)}</{k}>' for k, v in coeffs.items() if v)))
     return out
@@ -730,3 +730,65 @@ def _check_free_surface(check):
 
 TABLES = [_dc.replace(t, check=_check_free_surface(t.check), choices=_choices_free_surface)
           if t.key == 'pressureOutlet' else t for t in TABLES]
+
+
+# ------------------------------------------------------- FF-1119l (R11.18 g1, owner YES 2026-12-16; module tail)
+# gamma of the non-reflecting outlet (waveTransmissive), Automatic or typed (v13/wave_gamma.py). Two optional
+# leaves after lInf: waveGammaAutomatic (stored only when 'false'; absent = Automatic, so old projects open
+# ticked) and waveGamma (the typed text, kept while Automatic is ticked). A typed value <= 1 is refused with
+# the reason. Appended at the tail so the lines the register cites above stay where they are.
+_FIELD_OF.update({'waveGammaAutomatic': 'wave_gamma_automatic', 'waveGamma': 'wave_gamma'})
+
+
+def wave_gamma_text(automatic, text, texts: Optional[dict] = None) -> str:
+    """The typed gamma as stored; checked (> 1) only when Automatic is clear (ValueError naming the reason
+    and what is accepted)."""
+    from foamflow.openfoam.v13 import wave_gamma
+    t = {k[len('wave_gamma_'):]: v for k, v in (texts or {}).items() if k.startswith('wave_gamma_')}
+    return wave_gamma.typed_text(text, bool(automatic), t)
+
+
+def _wave_gamma_automatic(values) -> bool:
+    return values.get('wave_gamma_automatic', True) is not False
+
+
+def _gamma_leaves(values: dict, texts: Optional[dict] = None) -> list:
+    """The two gamma leaves optional_leaves appends after lInf / tangentialVelocity (only when given)."""
+    auto = _wave_gamma_automatic(values)
+    typed = wave_gamma_text(auto, values.get('wave_gamma'), texts)
+    return [(tag, text, '') for tag, text in (('waveGammaAutomatic', '' if auto else 'false'),
+                                              ('waveGamma', typed)) if text]
+
+
+def _read_with_gamma(read):
+    def _read_gamma(db, ctx):
+        out = read(db, ctx)
+        po = ctx['xpath'] + '/pressureOutlet'
+        from foamflow.openfoam.v13 import wave_gamma
+        auto, typed = wave_gamma.stored(db, po)
+        out.update(wave_gamma_automatic=auto, wave_gamma=typed)
+        return out
+    return _read_gamma
+
+
+def _check_with_gamma(check):
+    def _check_gamma(values, env=None):
+        try:
+            wave_gamma_text(_wave_gamma_automatic(values), values.get('wave_gamma'))
+        except ValueError as e:
+            msg = str(e)
+            return 'wave_gamma', ('not_a_number' if 'a number is needed' in msg else 'out_of_range'), msg
+        return check(values, env)
+    return _check_gamma
+
+
+_GAMMA_FIELDS = (
+    Field('wave_gamma_automatic', '', 'bool', 'gamma Automatic', leaf=False,
+          description='true (default): the waveTransmissive gamma is Cp/Cv of the region gas; '
+                      'false: wave_gamma is written'),
+    Field('wave_gamma', '', 'text', 'Ratio of specific heats gamma (Cp/Cv)', leaf=False,
+          description='a number > 1, written when wave_gamma_automatic is false (FF-1119l)'))
+TABLES = [_dc.replace(t, read=_read_with_gamma(t.read), check=_check_with_gamma(t.check),
+                      fields=tuple(t.fields) + _GAMMA_FIELDS)
+          if t.key == 'pressureOutlet' else t for t in TABLES]
+__all__ = __all__ + ['wave_gamma_text']

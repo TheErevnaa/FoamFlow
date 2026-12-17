@@ -840,3 +840,31 @@ def displayForField(field, time, caseRoot=None, region: str = '', case: Optional
     if dims is None:
         return shown
     return displayFor(name, dims, case)
+
+
+# R11.14 lane E (FF-1114h): a symmTensor component (sigmaxx) or magnitude
+# (mag(sigma)) has no file of its own: its dimensions are the tensor's (a
+# component and mag keep them), read from the tensor's file, else the ones v13
+# always writes for the tensor (FIXED_DIMENSIONS, sigma: dimPressure).
+# Appended so no register-cited line moves.
+_fieldDimensionsNoTensorComponents = fieldDimensions
+
+
+def fieldDimensions(caseRoot, time, name: str, region: str = '') -> Optional[tuple]:  # noqa: F811
+    dims = _fieldDimensionsNoTensorComponents(caseRoot, time, name, region)
+    if dims is not None:
+        return dims
+    from foamflow.base.tensor_components import tensorOf
+    owner = tensorOf(name)
+    if owner is None:
+        return None
+    return _fieldDimensionsNoTensorComponents(caseRoot, time, owner[0], region) or fixedDimensions(owner[0])
+
+
+_fixedDimensionsNoTensorComponents = fixedDimensions
+
+
+def fixedDimensions(name: str) -> Optional[tuple]:  # noqa: F811
+    from foamflow.base.tensor_components import tensorOf
+    owner = tensorOf(name)
+    return _fixedDimensionsNoTensorComponents(owner[0] if owner else name)

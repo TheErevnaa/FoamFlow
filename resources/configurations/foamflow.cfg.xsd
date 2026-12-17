@@ -851,12 +851,12 @@
                                 <xs:sequence>
                                     <xs:element name="coefficient" type="inputNumberType"/>
                                     <xs:element name="temperature" type="inputNumberType"/>
-                                    <!-- v13's sutherland transport takes Pr as a direct
-                                         model INPUT alongside As and Ts, and aborts with
-                                         "keyword Pr is undefined" without it. It cannot be
-                                         derived as cp*mu/kappa here because both mu and cp
-                                         are temperature-dependent under sutherland+janaf. -->
-                                    <xs:element name="prandtlNumber" type="inputNumberType" default="0.7"/>
+                                    <!-- FF-0989: v13 sutherlandTransport reads only As and Ts
+                                         (FA-RG2-5); the one v13 reader of this Pr is the
+                                         smoluchowskiJumpT wall (lookup, no default:
+                                         smoluchowskiJumpTFvPatchScalarField.C:157-166). So no
+                                         default here: empty = not set (nothing written). -->
+                                    <xs:element name="prandtlNumber" type="inputOptionalNumberType"/>
                                 </xs:sequence>
                             </xs:complexType>
                         </xs:element>
@@ -1941,7 +1941,7 @@
                 <xs:complexType>
                     <xs:sequence>
                         <xs:element name="energyPrandtlNumber" type="inputNonNegativeNumberType" minOccurs="0" default="1"/>
-                        <xs:element name="wallPrandtlNumber" type="inputNonNegativeNumberType" minOccurs="0" default="0.85"/>
+                        <xs:element name="wallPrandtlNumber" type="inputNonNegativeNumberType" minOccurs="0" default="0.85"/><!-- FF-1119d (R11.17 v2): absent/openfoamDefault = no constant/thermophysicalTransport (v13 unityLewisFourier, laminarThermophysicalTransportModel.C:105-116); Fourier = written --><xs:element name="laminarThermophysicalTransportModel" minOccurs="0" default="openfoamDefault"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="openfoamDefault"/><xs:enumeration value="Fourier"/></xs:restriction></xs:simpleType></xs:element>
                     </xs:sequence>
                 </xs:complexType>
             </xs:element>
@@ -3003,7 +3003,7 @@
                         <xs:enumeration value="waveTransmissive"/>
                     </xs:restriction>
                 </xs:simpleType>
-            </xs:element>
+            </xs:element><!-- FF-1119l: waveTransmissive gamma (Cp/Cv); absent / true = Automatic (Cp/Cv of the gas), false = waveGamma as typed (> 1) --><xs:element name="waveGammaAutomatic" type="xs:boolean" default="true" minOccurs="0"/><xs:element name="waveGamma" type="xs:string" minOccurs="0"/>
             <!-- D9 FA-RF2-3 / FA-A74-3: multiphaseEuler per-phase inlet (one U.<phase> each,
                  one flow rate each). Optional and last: absent = the earlier written form
                  (phase initial U; one shared rate), so old projects write what they wrote. -->
@@ -3104,7 +3104,7 @@
                         <xs:enumeration value="waveTransmissive"/>
                     </xs:restriction>
                 </xs:simpleType>
-            </xs:element>
+            </xs:element><!-- FF-1119l: waveTransmissive gamma (Cp/Cv); absent / true = Automatic (Cp/Cv of the gas), false = waveGamma as typed (> 1) --><xs:element name="waveGammaAutomatic" type="xs:boolean" default="true" minOccurs="0"/><xs:element name="waveGamma" type="xs:string" minOccurs="0"/>
             <!-- Starting velocity for a condition that derives the patch every step
                  (pressureInletOutletVelocity, flowRateInletVelocity). xs:string so
                  "unset" is expressible as the empty string, exactly like
@@ -3290,7 +3290,7 @@
                  pressure. advectiveFvPatchField.C:67-80 reads lInf and, when given,
                  requires fieldInf; both written only when lInf is set. -->
             <xs:element name="fieldInf" type="xs:string" minOccurs="0"/>
-            <xs:element name="lInf" type="xs:string" minOccurs="0"/>
+            <xs:element name="lInf" type="xs:string" minOccurs="0"/><!-- FF-1119l: waveTransmissive gamma (Cp/Cv); absent / true = Automatic (Cp/Cv of the gas), false = waveGamma as typed (> 1) --><xs:element name="waveGammaAutomatic" type="xs:boolean" default="true" minOccurs="0"/><xs:element name="waveGamma" type="xs:string" minOccurs="0"/>
             <!-- GG-245: pressureInletOutletVelocity tangentialVelocity, a Function1
                  (three components, $internalField, ...). Empty / absent keeps the
                  Backflow Velocity edit (backflowVelocityValue) as its source. -->
@@ -4429,7 +4429,7 @@
                     </xs:restriction>
                 </xs:simpleType>
             </xs:element>
-            <xs:element name="useMomentumPredictor" type="xs:boolean" default="true"/>
+            <xs:element name="useMomentumPredictor" type="xs:boolean" minOccurs="0"/><!-- FF-1117b: absent = the module default (multiphaseEuler.C:53, fluidSolutionControl.C:51) -->
             <!-- PIMPLE/SIMPLE solution controls the writer previously either
                  hardcoded or could not emit at all. Each defaults to "default",
                  which means "say nothing and let OpenFOAM decide", so adding
@@ -4639,7 +4639,7 @@
                         <xs:element name="speciesFinal" type="underRelaxationFactorNumberType" default="1"/><xs:element name="radiation" type="inputOptionalNumberType" minOccurs="0"/>
                     </xs:sequence>
                 </xs:complexType>
-            </xs:element>
+            </xs:element><!-- FF-1119a (R11.17 v1): the factors a transient (PIMPLE) case states; absent = not set, no relaxationFactors entry (v13 solution.C:142-143 defaults 0, fvMatrix relax only with an entry) --><xs:element name="transientRelaxationFactors" minOccurs="0"><xs:complexType><xs:sequence><xs:element name="pressure" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="pressureFinal" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="density" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="densityFinal" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="momentum" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="momentumFinal" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="energy" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="energyFinal" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="turbulence" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="turbulenceFinal" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="volumeFraction" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="volumeFractionFinal" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="scalar" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="scalarFinal" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="species" type="underRelaxationFactorNumberType" minOccurs="0"/><xs:element name="speciesFinal" type="underRelaxationFactorNumberType" minOccurs="0"/></xs:sequence></xs:complexType></xs:element>
             <xs:element name="highOrderTermRelaxation">
                 <xs:complexType>
                     <xs:sequence>
@@ -4724,7 +4724,7 @@
                              intensity); empty writes no entry. -->
                         <xs:element name="radiationIntensity" type="inputOptionalNumberType" minOccurs="0"/>
                         <!-- R2-fix4 S (GG-325): residualControl G (P1 incident radiation); empty writes none. -->
-                        <xs:element name="G" type="inputOptionalNumberType" minOccurs="0"/><!-- NUM-D3: transient residual criteria only when true; absent = off --><xs:element name="useInTransient" type="xs:boolean" minOccurs="0"/>
+                        <xs:element name="G" type="inputOptionalNumberType" minOccurs="0"/><!-- FF-1114c (R11.14 C): residualControl D, the run stop of a solidDisplacement case (singleRegionConvergenceControl.C:41-75, convergenceControl::endIfConverged via pimpleSingleRegionControl::run, foamRun.C:113/122); empty writes none (v13 has no default). Not the per-step corrector tolerance structuralSolid/correctorTolerance (PIMPLE D, solidDisplacement.C:59). --><xs:element name="D" type="inputOptionalNumberType" minOccurs="0"/><!-- NUM-D3: transient residual criteria only when true; absent = off --><xs:element name="useInTransient" type="xs:boolean" minOccurs="0"/>
                     </xs:sequence>
                 </xs:complexType>
             </xs:element>
@@ -8813,7 +8813,9 @@
                                                     default="false"/>
                                         <xs:element name="maximumNumberOfDataFiles" type="xs:positiveInteger"
                                                     default="1"/>
-                                        <xs:element name="dataWriteFormat" default="ascii">
+                                        <!-- FF-1114p (R11.14 A2.2): default binary is an owner-approved exception (2026-12-15) to the rule that
+                                             defaults come from v13 (v13 Time.C:375 defaults to ascii). -->
+                                        <xs:element name="dataWriteFormat" default="binary">
                                             <xs:simpleType>
                                                 <xs:restriction base="xs:string">
                                                     <xs:enumeration value="binary"/>
@@ -9206,7 +9208,7 @@
                         <xs:element name="accelerationFactor" type="inputNumberType" default="1"/>
                         <xs:element name="flow" type="optionalSwitchType" default="default" minOccurs="0"/>
                         <xs:element name="models" type="optionalSwitchType" default="default" minOccurs="0"/>
-                        <xs:element name="thermophysics" type="optionalSwitchType" default="default" minOccurs="0"/><xs:element name="d2dt2Scheme" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="Euler"/><xs:enumeration value="steadyState"/></xs:restriction></xs:simpleType></xs:element><xs:element name="linearSolverD" type="linearSolverConfigType" minOccurs="0"/> <!-- FF-0769 A2_NEEDS 4: the region d2dt2Schemes default (finiteVolume/d2dt2Schemes: Euler, steadyState) and its D linear solver (the fields of /numericalConditions/linearSolvers/D); absent = the case value -->
+                        <xs:element name="thermophysics" type="optionalSwitchType" default="default" minOccurs="0"/><xs:element name="d2dt2Scheme" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="Euler"/><xs:enumeration value="steadyState"/></xs:restriction></xs:simpleType></xs:element><xs:element name="linearSolverD" type="linearSolverConfigType" minOccurs="0"/><xs:element name="residualControlD" type="inputOptionalNumberType" minOccurs="0"/> <!-- FF-1114c: the region's run stop, PIMPLE residualControl D in system/<region>/fvSolution (pimpleMultiRegionControl.C:73-80, 248-262); empty writes none --> <!-- FF-0769 A2_NEEDS 4: the region d2dt2Schemes default (finiteVolume/d2dt2Schemes: Euler, steadyState) and its D linear solver (the fields of /numericalConditions/linearSolvers/D); absent = the case value -->
                     </xs:sequence>
                 </xs:complexType>
             </xs:element>

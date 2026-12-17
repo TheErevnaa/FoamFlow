@@ -365,3 +365,18 @@ def _not_offered(key, message, value=None):  # noqa: F811
 
 
 _not_offered.__wrapped__ = _not_offered_before_pf5
+
+
+# FF-1114c (R11.14 lane C): the run-stop D residual is offered only where D is solved.
+_not_offered_before_ff1114c = _not_offered
+
+
+def _not_offered(key, message, value=None):  # noqa: F811
+    if value is None and key == 'displacementResidual':
+        message = (f'{message}: the displacement run stop (PIMPLE residualControl D) is offered only for a '
+                   'structural (solidDisplacement) case, the only module that solves D; a structural region of a '
+                   'multi-region case states its own with numerics.structural_region.set residualControlD')
+    return _not_offered_before_ff1114c(key, message, value)
+
+
+_not_offered.__wrapped__ = _not_offered_before_ff1114c

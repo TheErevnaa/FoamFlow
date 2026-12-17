@@ -608,7 +608,6 @@
             <enabled>false</enabled>
             <region/>
             <sourceKind>imported</sourceKind>
-            <targetRoot/>
             <meshTimesTarget/>
             <baseMeshPolicy>none</baseMeshPolicy>
             <selectedBaseTime/>
@@ -732,7 +731,7 @@
 
     <numericalConditions>
         <pressureVelocityCouplingScheme>SIMPLE</pressureVelocityCouplingScheme>
-        <useMomentumPredictor>true</useMomentumPredictor>
+        <!-- useMomentumPredictor: absent = the v13 default of the solver module (FF-1117b) -->
         <!-- "default" means the writer says nothing and OpenFOAM's own default
              applies, which is what most tutorials do. -->
         <solutionControls>
@@ -926,7 +925,7 @@
             <reportIntervalSeconds>0.1</reportIntervalSeconds>
             <retainOnlyTheMostRecentFiles>false</retainOnlyTheMostRecentFiles>
             <maximumNumberOfDataFiles>1</maximumNumberOfDataFiles>
-            <dataWriteFormat>ascii</dataWriteFormat>
+            <dataWriteFormat>binary</dataWriteFormat>
             <dataWritePrecision>6</dataWritePrecision>
             <timePrecision>6</timePrecision>
             <userTime>

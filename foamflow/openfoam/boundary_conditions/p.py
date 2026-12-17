@@ -295,7 +295,7 @@ class P(BoundaryCondition):
                                 _t = float(self._db.getValue(_tx))
                             except (TypeError, ValueError):
                                 pass
-                        field[name] = self._constructWaveTransmissive(xpath, _t)
+                        field[name] = self._constructWaveTransmissive(xpath, _t, gammaBase=_ip.rsplit('/', 1)[0])
                         continue
 
                 if self._field == 'p_rgh' and type_ in (
@@ -537,7 +537,7 @@ class P(BoundaryCondition):
             t = 300
             if self._db.getValue(xpath + '/pressureOutlet/calculatedBackflow') == 'true':
                 t = float(self._db.getValue(xpath + '/pressureOutlet/backflowTotalTemperature'))
-            return self._withWaveInfinity(xpath, self._constructWaveTransmissive(xpath, t))
+            return self._withWaveInfinity(xpath, self._constructWaveTransmissive(xpath, t, gammaBase=xpath + '/pressureOutlet'))
         elif self._db.getValue(xpath + '/pressureOutlet/pressureSpecification') == 'staticPressure':
             return self._constructFixedValue(
                 self._pa(self._operatingPressure + float(self._db.getValue(xpath + '/pressureOutlet/staticPressure'))))

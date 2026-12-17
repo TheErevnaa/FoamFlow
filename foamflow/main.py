@@ -220,6 +220,7 @@ def _main() -> int:
 
     async def _start():
         diagnostics.attach_loop(asyncio.get_running_loop())
+        _startDataServer()  # FF-1115a: reads run in the data server; it warms up while the window starts
         app_instance = FoamFlowApp()
         from foamflow.mesh.foammesh_cli import startArguments  # HO3 G8: [<project>] [<file>.foammesh]
         await app_instance.start(*startArguments(sys.argv))
@@ -233,9 +234,39 @@ def _main() -> int:
         if "Event loop stopped" not in str(re):
             raise
     finally:
+        _stopDataServer()
         Analytics().shutdown(final=True)
 
     return 0
+
+
+def _startDataServer():
+    """FF-1115a (R11.14 A2.3): mesh and result reads leave the window process (README in
+    foamflow/services/data_server).  ``FOAMFLOW_DATA_SERVER=0`` keeps them in the window, as before."""
+    if os.environ.get('FOAMFLOW_DATA_SERVER', '1') == '0':
+        return
+    try:
+        from foamflow.services.data_server.client import DataServerClient
+        DataServerClient.instance().start(asyncio.get_running_loop())
+    except Exception:  # noqa: BLE001 - reads then stay in the window
+        logging.getLogger(__name__).exception('The data server did not start; reads stay in the window.')
+        return
+    try:    # R11.14 A2 switch: volumes are held in the data server; the loop bound for worker requests
+        from foamflow.volume_ops import client as volumeClient
+        volumeClient.serverStarted(asyncio.get_running_loop())
+    except Exception:  # noqa: BLE001 - volume_ops stays in local mode
+        logging.getLogger(__name__).exception('volume_ops server mode not switched on')
+
+
+def _stopDataServer():
+    try:
+        from foamflow.services.data_server.client import DataServerClient
+        if DataServerClient.active() is not None:
+            DataServerClient.instance().stop()
+        from foamflow.volume_ops import client as volumeClient
+        volumeClient.serverStopped()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 # --------------------------------------------------------------------------- #
@@ -353,6 +384,24 @@ def _mpiOfTheSession() -> bool:
         return True
     from foamflow.services import host_marker
     return asyncio.run(host_marker.ensure(say=False)) is not None
+
+
+# FF-1116u (R11.14 A2 boot): case-independent start-up work (command registry, v13
+# option tables, the local API's libraries) is built in a worker thread while the
+# splash is up, from the first splash step after the application is set up (the
+# plug-in is set, so the launch flags and settings can be read). See
+# foamflow/services/startup_warm.py.
+_splashStepBeforeWarm = _splashStep
+
+
+def _splashStep(text: str) -> None:  # noqa: F811
+    if getattr(app, '_plug', None) is not None:
+        try:
+            from foamflow.services import startup_warm
+            startup_warm.start()
+        except Exception:  # noqa: BLE001 - the GUI thread builds them on first use, as before
+            logger.debug('start-up warm-up not started', exc_info=True)
+    _splashStepBeforeWarm(text)
 
 
 if __name__ == '__main__':

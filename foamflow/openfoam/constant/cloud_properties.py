@@ -2648,3 +2648,45 @@ def _constraintPatchType(rname: str, name: str) -> dict:
         kind = next((BoundaryDB.getGeometryType(BoundaryType(t)).value
                      for _b, n, t in CoreDBReader().getBoundaryConditions(rname) if n == name), '')
     return {'patchType': str(kind)} if str(kind) in _CONSTRAINT_PATCH_TYPES else {}
+
+
+# ---- R11.19 D-POS (r1119-c, 2026-12-17; module tail, FF-H712, so no cited line moves) -----------------------
+# ManualInjection.C:43-53 reads the positions file MUST_READ, so a point injection without points cannot
+# start. Generate used to warn (FA-A40-10) and run into a t=0 stop (test_28_Goldschmidt); it now refuses with
+# the reason and the remedy before anything of the cloud is written. The points the project holds (imported
+# at save, DPM_model.importPointInjectionPositions) come first; the named file is read only when it has none.
+def _manualInjectionPositionsProjectFirst(self, injection: PointInjection):
+    if injection.positions:
+        return [self._helper.vectorValue(v) for v in injection.positions]
+    if injection.positionsCsvFile:
+        from foamflow.base.model.DPM_model import readPositionsFile
+        return readPositionsFile(injection.positionsCsvFile)
+    return []
+
+
+def noPositionsRefusal(positionsFileName: str, injection) -> str:
+    """The Generate refusal for a point injection without points, with what makes it accepted."""
+    source = str(getattr(injection, 'positionsCsvFile', '') or '').strip()
+    where = (f' Its positions file "{source}" is not on this computer and the project holds '
+             'no imported points.' if source else ' The project holds no points for it.')
+    return (f'A point injection has no positions, so constant/{positionsFileName} cannot be '
+            'written and OpenFOAM stops at the first time step (ManualInjection.C:43-53 '
+            f'reads it).{where} Import the positions in Models > Particles > Injection '
+            '(Import CSV, or a vectorField such as v13 constant/cloudPositions), or give '
+            'positionsCsvFile a file that exists when the model is saved, then Generate again.')
+
+
+_constructManualInjectionWithoutRefusal = CloudProperties._constructManualInjection
+
+
+def _constructManualInjectionRefusingNoPositions(self, injection: PointInjection):
+    if not self._manualInjectionPositions(injection):
+        message = noPositionsRefusal(self._manualInjectionPositionsFileName(), injection)
+        from foamflow.openfoam.generation_report import GenerationReport
+        GenerationReport.current().warn(message)
+        raise ValueError(message)
+    return _constructManualInjectionWithoutRefusal(self, injection)
+
+
+CloudProperties._manualInjectionPositions = _manualInjectionPositionsProjectFirst
+CloudProperties._constructManualInjection = _constructManualInjectionRefusingNoPositions

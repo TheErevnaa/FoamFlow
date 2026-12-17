@@ -117,21 +117,10 @@ def _parallelogramPolyData(s):
 
 def boundedPlanePolygon(origin, normal, box):
     """surface_preview_controller.boundedPlanePolygon :47: the plane clipped to the
-    axis-aligned ``box`` (xmin, xmax, ymin, ymax, zmin, zmax)."""
-    from vtkmodules.vtkCommonDataModel import vtkImageData, vtkPlane
-    from vtkmodules.vtkFiltersCore import vtkCutter
-    voxel = vtkImageData()
-    voxel.SetDimensions(2, 2, 2)
-    voxel.SetOrigin(box[0], box[2], box[4])
-    voxel.SetSpacing(box[1] - box[0], box[3] - box[2], box[5] - box[4])
-    plane = vtkPlane()
-    plane.SetOrigin(*origin)
-    plane.SetNormal(*normal)
-    cutter = vtkCutter()
-    cutter.SetInputData(voxel)
-    cutter.SetCutFunction(plane)
-    cutter.Update()
-    return cutter.GetOutput()
+    axis-aligned ``box`` (xmin, xmax, ymin, ymax, zmin, zmax)
+    (``volume_ops.surface_build.boundedPlanePolygon``, a one-voxel cut)."""
+    from foamflow.volume_ops.surface_build import boundedPlanePolygon as polygon
+    return polygon(origin, normal, box)
 
 
 def _boundedPlanePolyData(s):

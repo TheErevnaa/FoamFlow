@@ -226,8 +226,9 @@ def _read(case_dir, region) -> PolyMeshTopology:
     try:
         return polymesh_io.read_polymesh(case_dir, region)
     except polymesh_io.BinaryMeshError:
-        raise RemeshZoneError('Moving-body remeshing cannot read a binary mesh. Convert the case '
-                              'with foamFormatConvert -ascii and reload the mesh.') from None
+        # FF-1114x: v13 foamFormatConvert has no -ascii option; it writes in the controlDict writeFormat
+        raise RemeshZoneError('Moving-body remeshing cannot read a binary mesh. Set writeFormat ascii in '
+                              'system/controlDict, run foamFormatConvert on the case and reload the mesh.') from None
     except polymesh_io.PolyMeshFormatError as ex:
         raise RemeshZoneError(f'Moving-body remeshing could not read the polyMesh: {ex}') from None
 

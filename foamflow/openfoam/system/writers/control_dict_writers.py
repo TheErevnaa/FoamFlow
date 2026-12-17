@@ -63,36 +63,48 @@ class V13ControlDictWriter(ControlDictWriter):
                     'type': 'coded',
                     'libs': ['"libutilityFunctionObjects.so"'],
                     'name': name,
-                    'codeInclude': Unparsed('#{\n        #include "OFstream.H"\n        #include "OSspecific.H"\n    #}'),
+                    'codeInclude': Unparsed('#{\n        #include "OFstream.H"\n        #include "OStringStream.H"\n        #include "OSspecific.H"\n    #}'),
                     'codeFields': Unparsed(f'#{{\n        return wordList({{{fields_str}}});\n    #}}'),
                     'localCode': Unparsed(f'''#{{
             static void update_minmax_{ident}(const Foam::fvMesh& mesh)
             {{
                 using namespace Foam;
+                // FF-1114y: codeExecute and codeWrite both call this; one row (and one log block) per time
+                // step. timeIndex is the same on every rank, so all ranks skip the reductions together.
+                static label lastTimeIndex = -1;
+                if (mesh.time().timeIndex() == lastTimeIndex)
+                {{
+                    return;
+                }}
+                lastTimeIndex = mesh.time().timeIndex();
                 wordList fields({{{fields_str}}});
                 bool logVal = {log_cpp};
                 bool writeVal = {write_cpp};
                 
                 if (writeVal)
                 {{
-                    fileName dirPath = mesh.time().path()/"postProcessing"/"{name}"/mesh.time().name();
-                    mkDir(dirPath);
-                    OFstream os(dirPath/"fieldMinMax.dat");
-                    if (os.good())
+                    // FF-1114g: every rank takes part in gMin/gMax (a reduction); the text is built on every rank
+                    // and only the master writes it, under the case root (time().globalPath(), as v13's own
+                    // writeFile.C:51), not under processor<N>/ (the local path of a parallel run).
+                    // FF-1114y: as v13's logFiles::createFiles (logFiles.C:32-48) the file is opened once per run,
+                    // in the folder of this run's start time (Time::startTime().name(), Time.C:791), the header is
+                    // written once and one line is appended per execution (no folder per execution time).
+                    OStringStream hdr;
+                    OStringStream os;
                     {{
-                        os << "# Time" << tab;
+                        hdr << "# Time" << tab;
                         for (const word& fName : fields)
                         {{
                             if (fields.size() == 1)
                             {{
-                                os << "min" << tab << "max" << tab;
+                                hdr << "min" << tab << "max" << tab;
                             }}
                             else
                             {{
-                                os << "min(" << fName << ")" << tab << "max(" << fName << ")" << tab;
+                                hdr << "min(" << fName << ")" << tab << "max(" << fName << ")" << tab;
                             }}
                         }}
-                        os << endl;
+                        hdr << endl;
     
                         os << mesh.time().value() << tab;
                         for (const word& fName : fields)
@@ -115,8 +127,32 @@ class V13ControlDictWriter(ControlDictWriter):
                         }}
                         os << endl;
                     }}
+                    if (Pstream::master())
+                    {{
+                        static autoPtr<OFstream> filePtr;  // one per coded function (one mesh each), as logFiles::filePtrs_
+                        if (!filePtr.valid())
+                        {{
+                            fileName dirPath = mesh.time().globalPath()/"postProcessing";
+                            if (mesh.name() != polyMesh::defaultRegion)  // writeFile.C:54-60: a region's own folder
+                            {{
+                                dirPath = dirPath/mesh.name();
+                            }}
+                            dirPath = dirPath/"{name}"/mesh.time().startTime().name();
+                            mkDir(dirPath);
+                            filePtr.reset(new OFstream(dirPath/"fieldMinMax.dat"));
+                            if (filePtr().good())
+                            {{
+                                filePtr() << hdr.str().c_str();
+                            }}
+                        }}
+                        if (filePtr().good())
+                        {{
+                            filePtr() << os.str().c_str();
+                            filePtr().flush();
+                        }}
+                    }}
                 }}
-                if (logVal && Pstream::master())
+                if (logVal)  // FF-1114g: gMin/gMax reduce over all ranks; Info prints on the master only
                 {{
                     Info<< "{name}:" << nl;
                     for (const word& fName : fields)

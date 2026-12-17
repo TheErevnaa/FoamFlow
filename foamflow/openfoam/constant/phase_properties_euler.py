@@ -261,7 +261,7 @@ class PhasePropertiesEuler(DictionaryFile):
                 and diameter_model != 'velocityGroup'):
             diameter_model = 'velocityGroup'
             # FF-0170: the user's choice is replaced, so say so.
-            if pair.get('diameterModel'):
+            if pair.get('diameterModel') not in (None, '', 'constant'):  # R11.19: 'constant' is region_db's pair seed, not a choice
                 self._noticePopulationBalanceGoverns(name, pair['diameterModel'])
         # The continuous fluid in a granular system carries no diameter model.
         if is_primary and self._has_granular:

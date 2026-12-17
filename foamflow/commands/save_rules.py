@@ -894,3 +894,74 @@ def _injection_size_exponent_q(db):
 
 register(SaveRule('U-GW7-INJECTION-Q', ('models.dpm.save',), _injection_size_exponent_q,
                   source='foamflow/openfoam/constant/cloud_properties.py:sizeExponentQ', register_ids=('GW7-PF-2',)))
+
+
+# FF-1118h (R11.16 w2): the loadBalancer distributor with no CPU load source, from the other side: the
+# chemistry or cloud save that turns the last cpuLoad off (or removes the last cloud recording one) while the
+# Topology Tools distributor is loadBalancer. The dynamic-mesh side is refused by every motion edit and the
+# page Save (rbd_rules.combination_refusals); v13 loadBalancer_fvMeshDistributor.C:89-95.
+def _load_balancer_cpu_load(db):
+    from foamflow.commands.dynamic_mesh.topology_rules import load_balancer_cpu_load_refusal
+    dm = _dynamic_mesh_now()
+    return list(dict.fromkeys(t for m in [dm] + list(getattr(dm, 'regionMotions', None) or [])
+                              if (t := load_balancer_cpu_load_refusal(m))))
+
+
+register(SaveRule(
+    'U-LOAD-BALANCER-CPU-LOAD', ('models.species_combustion.save', 'models.dpm.save'), _load_balancer_cpu_load,
+    source='foamflow/commands/dynamic_mesh/topology_rules.py:load_balancer_cpu_load_refusal',
+    register_ids=('FF-1118h',)))
+
+
+# FF-1118m (R11.16 w4): the Run Conditions save that makes a meshToMesh topoChanger run with an adjustable time
+# step under a writeControl other than adjustableRunTime (test_196: the run stepped over both mesh times). The
+# motion side (every motion edit, the Topology Tools save) is refused by ops.edit through
+# rbd_rules.combination_refusals; this rule is the save that completes the pair from the run controls.
+def _mesh_to_mesh_write_control(db):
+    from foamflow.commands.dynamic_mesh.rbd_rules import mesh_to_mesh_run_controls
+    from foamflow.commands.dynamic_mesh.topology_rules import mesh_to_mesh_write_control_refusal
+    controls = mesh_to_mesh_run_controls(db)
+    dm = _dynamic_mesh_now()
+    return [t for m in [dm] + list(getattr(dm, 'regionMotions', None) or [])
+            if (t := mesh_to_mesh_write_control_refusal(m, controls['adaptive'], controls['write_control']))]
+
+
+register(SaveRule(
+    'U-MESH-TO-MESH-WRITE-CONTROL', ('run_conditions.settings.set',), _mesh_to_mesh_write_control,
+    source='foamflow/commands/dynamic_mesh/topology_rules.py:mesh_to_mesh_write_control_refusal',
+    register_ids=('FF-1118m',)))
+
+
+# ---- FF-1119l (merge r1118-g1, 2026-12-16): a typed waveTransmissive gamma not above 1 -------------------------------
+# The outlet and inlet commands refuse it (pressure_outlet.wave_gamma_text, inlet_groups._p_check), but a boundary
+# window save carries raw store steps (an `add` of waveGammaAutomatic=false and waveGamma=0.5 was accepted, probe
+# a probe script on test_41), and so does a copy of a boundary, so only Generate refused
+# it (boundary_condition._waveGamma). Judged here on every boundary, as the writer reads it: Automatic clear and a
+# typed text stored.
+def _wave_gamma_typed(db):
+    from foamflow.coredb import coredb
+    from foamflow.coredb.boundary_db import BoundaryDB
+    from foamflow.openfoam.v13 import wave_gamma
+    src = db if db is not None else coredb.CoreDB()
+    out = []
+    for rname in src.getRegions():
+        for bcid, name, _ptype in src.getBoundaryConditions(rname):
+            bx = BoundaryDB.getXPath(bcid)
+            for rel in ('/pressureOutlet', '/velocityInlet', '/flowRateInlet'):
+                if not src.exists(bx + rel):
+                    continue
+                automatic, typed = wave_gamma.stored(src, bx + rel)
+                if automatic or not typed:
+                    continue
+                try:
+                    wave_gamma.typed_text(typed, False)
+                except ValueError as e:
+                    where = f'{name} (region {rname})' if rname else name
+                    out.append(f'Boundary {where}: {e}')
+    return out
+
+
+register(SaveRule(
+    'U-WAVE-GAMMA-TYPED', ('boundary.window.save', 'boundary.fields.set', 'boundary.copy'), _wave_gamma_typed,
+    source='foamflow/openfoam/v13/wave_gamma.py:typed_text',
+    register_ids=('FF-1119l',)))

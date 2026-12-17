@@ -204,14 +204,14 @@ def _vec3(text, default=(0.0, 0.0, 0.0)):
 #
 
 
-async def _readInternalMesh(time: str = None, region: str = ''):
-    from foamflow.services.results_api import _plot_frames   # G9: one region when named
-    async with OpenFOAMReader() as reader:
-        value = max(reader.timeValues(), default=None) if time is None else float(time)   # D-17
-        if value is not None: reader.setTimeValue(value)   # None = latest, never the reader's last
-        await reader.update()
-        mBlock = reader.getOutput()
-    return await _plot_frames.region_internal_mesh(mBlock, region)
+# R11.14 A2 switch (FF-1116l): the Plots page no longer reads the case in the window.
+# ``_plotVolume`` (appended at the end of this file) gives the volume volume_ops holds
+# (the time cache in local mode, the data server in server mode) and ``_askVolume``
+# runs probe.line / plot.frame / plot.patches where it is held (G9 region rule
+# 'case', D-17 None = the latest time).  These comment lines hold the place of the
+# old window read (``_readInternalMesh``) so the register-cited line numbers below
+# do not move.
+#
 
 
 # ====================================================================== #
@@ -341,31 +341,21 @@ class XyTab(QWidget):
     #
 
     async def _probe(self) -> pd.DataFrame:
-        from vtkmodules.vtkCommonCore import vtkPoints
-        from vtkmodules.vtkCommonDataModel import vtkPolyData
-        from vtkmodules.vtkFiltersCore import vtkProbeFilter
-        from vtkmodules.util.numpy_support import vtk_to_numpy
-        from foamflow_core.vtk_threads import vtk_run_in_thread
-        internal = await _readInternalMesh(self._time, *_regionArg(self))
+        # FF-1115z (R11.14 A2.4 P5): the probe runs where volume_ops holds the mesh
+        # ('probe.line', the same columns as the results API, FF-0820 names).
+        # FF-1116l (A2 switch): the volume volume_ops holds, the G9 region rule there.
+        region = ''.join(_regionArg(self))
+        volume = await _plotVolume(self._time, region)
         p1 = np.array(_vec3(self._p1.text()))
         p2 = np.array(_vec3(self._p2.text(), (1, 0, 0)))
         n = _checks.lineSamples(p1, p2, self._n.value())   # PLT-08
         pts = p1[None, :] + (p2 - p1)[None, :] * np.linspace(0, 1, n)[:, None]
 
-        vp = vtkPoints()
-        for p in pts:
-            vp.InsertNextPoint(*p)
-        poly = vtkPolyData()
-        poly.SetPoints(vp)
-
-        probe = vtkProbeFilter()
-        probe.SetInputData(poly)
-        probe.SetSourceData(internal)
-        await vtk_run_in_thread(probe.Update)   # FA-A57-7: the cell locator over the mesh, off the GUI thread
-        out = probe.GetOutput()
-        pd_ = out.GetPointData()
-        valid = vtk_to_numpy(pd_.GetArray('vtkValidPointMask')).astype(bool) \
-            if pd_.GetArray('vtkValidPointMask') is not None else np.ones(n, bool)
+        wanted = [f.strip() for f in self._fields.text().split(',') if f.strip()]
+        res = await _askVolume('probe.line', {'points': pts, 'wanted': wanted},   # FA-A57-7: off the GUI thread
+                               volume, region)
+        valid = np.asarray(res.value['valid'], dtype=bool)
+        columns = dict(zip(res.value['names'], res.value['columns']))
 
         axis = self._xAxis.currentData()
         if axis == 'arc':
@@ -375,22 +365,32 @@ class XyTab(QWidget):
             x = pts[:, {'x': 0, 'y': 1, 'z': 2}[axis]]
             xLabel = axis
 
-        wanted = [f.strip() for f in self._fields.text().split(',') if f.strip()]
-        columns = {}
-        for i in range(pd_.GetNumberOfArrays()):
-            name = pd_.GetArrayName(i)
-            if name in ('vtkValidPointMask',) or (wanted and name not in wanted):
-                continue
-            arr = vtk_to_numpy(pd_.GetArray(i))
-            if arr.ndim > 1:     # FF-0820: tensor components and magnitude as the results API names them
-                from foamflow.services.results_api._plot_frames import _VTK_COMPONENTS, _tensor_mag
-                columns[f'mag({name})'] = _tensor_mag(arr)
-                for c, suffix in enumerate(_VTK_COMPONENTS.get(arr.shape[1], ())):
-                    if wanted:
-                        columns[f'{name}_{suffix}'] = arr[:, c]
-            else:
-                columns[name] = arr
-
+        # R11.14 A2.4 P5: these comment lines hold the place of the probe code that moved
+        # to volume_ops (probe.line), so the register-cited line numbers below do not move.
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
+        #
         data = pd.DataFrame(columns, index=pd.Index(x, name=xLabel))[valid]
         if self._cumulative.isChecked():
             for c in data.columns:
@@ -478,7 +478,7 @@ class HistoryTab(QWidget):
         if not paths:
             return None
         self._selectedPaths = paths
-        data, self._failed = _historyData(result_files.post_processing_root(), paths)
+        data, self._failed = _historyData(result_files.post_processing_root(), [str(result_files.case_path(p)) for p in paths])   # FF-1119o
         return data
 
     # D-PLOT2 2a (the owner's yes, FF-0491): Plot selected (_plot) is removed; the Plots
@@ -1004,13 +1004,13 @@ class CurveTab(QWidget):
     #
 
     async def _probe(self):
-        internal = await _readInternalMesh(self._time, *_regionArg(self))
+        volume = await _plotVolume(self._time, ''.join(_regionArg(self)))   # FF-1116l: probe.line there
         pts, s = self.pathPoints()
         axis = self._xAxis.currentData()
         x = {'s': s, 'sL': s / s[-1] if s[-1] > 0 else s,
              'x': pts[:, 0], 'y': pts[:, 1]}[axis]
         wanted = [f.strip() for f in self._fields.text().split(',') if f.strip()]
-        return _probeFrame(internal, pts, x, axis, wanted)
+        return await _probeVolume(volume, pts, x, axis, wanted, ''.join(_regionArg(self)))
 
 
 class WallTab(QWidget):
@@ -1090,12 +1090,12 @@ class WallTab(QWidget):
     @qasync.asyncSlot()
     async def _scanPatches(self):   # PLT-11: every region (or the editor's), and say so when none
         from foamflow.services.results_api import _plot_frames
-        try:
-            async with OpenFOAMReader() as reader:
-                from foamflow.view.results.plots import plot_runtime   # R5-PLOT-02: None = the latest time
-                plot_runtime.setReaderTime(reader, self._time)
-                await reader.update()
-                names = _plot_frames.patch_names(reader.getOutput(), getattr(self, 'scanRegion', str)())
+        try:   # FF-1116l: the names come from the volume volume_ops holds (R5-PLOT-02: None = latest)
+            volume = await _plotVolume(self._time)
+            res = await _askVolume('plot.patches', {}, volume, getattr(self, 'scanRegion', str)())
+            names = list(res.value['names'])
+            # (PLT-11: every region, or the editor's: plot.patches keeps
+            # _plot_frames.patch_names' order and its "no repeats" rule)
             note = '' if names else self.tr('No patches found in the mesh read: type the patch name.')
         except Exception as exc:
             logger.warning('patch scan failed: %s', exc)
@@ -1128,14 +1128,14 @@ class WallTab(QWidget):
         patch = self._patch.currentText().strip()
         if not patch:
             raise ValueError(self.tr('Choose a patch.'))
-        async with OpenFOAMReader() as reader:
-            from foamflow.view.results.plots import plot_runtime   # R5-PLOT-02: None = the latest time
-            plot_runtime.setReaderTime(reader, self._time)
-            await reader.update()
-            poly = await _plot_frames.region_boundary_mesh(reader.getOutput(), patch, *_regionArg(self))
-        return wallFrame(poly, patch, self._normal.currentData(), _vec3(self._origin.text()),
-                         self.startSpec(), self._dir.currentData(), self._xAxis.currentData(),
-                         [f.strip() for f in self._fields.text().split(',') if f.strip()])
+        region = ''.join(_regionArg(self))   # FF-1116l: plot.frame 'wall' where the volume is held (G9)
+        volume = await _plotVolume(self._time, region)
+        start = self.startSpec()
+        return await _frameVolume(volume, {
+            'frame': 'wall', 'patch': patch, 'normal': int(self._normal.currentData()),
+            'origin': list(_vec3(self._origin.text())), 'start': list(start) if isinstance(start, tuple) else start,
+            'direction': self._dir.currentData(), 'xAxis': self._xAxis.currentData(),
+            'wanted': [f.strip() for f in self._fields.text().split(',') if f.strip()]}, region)
 
 
 def wallFrame(poly, patch, normalAxis, origin, start, direction, xAxis, wanted=()):
@@ -2769,3 +2769,57 @@ def _hostDuplicateKeepsTheSource(self, kind=None):
 
 
 PlotEditorCommandHost.duplicateCurrent = _hostDuplicateKeepsTheSource
+
+
+# ====================================================================== #
+# R11.14 A2 switch (FF-1116l): the Plots page asks volume_ops for its numbers.
+# The volume is never read in the window: ``_plotVolume`` gives the volume
+# volume_ops holds for a time (``_case_volume.volumeAt``: the time cache in
+# local mode, the data server in server mode); ``_askVolume`` runs a request
+# there with the plot region rule G9 (mode 'case': '' = every named region of
+# the case, without the undivided default mesh).  Tests inject a grid or a
+# reader block in place of the ref (``volumeOf`` holds it for one request).
+# ====================================================================== #
+def _latestTimeValue(caseRoot):
+    """D-17: the latest written time of ``caseRoot`` (None when it has none)."""
+    from foamflow.services.results.results_service import ResultsService
+    values = list(ResultsService.instance().context(caseRoot).values())
+    return max(values) if values else None
+
+
+async def _plotVolume(time=None, region: str = ''):
+    """The volume of the open case at ``time`` (None = the latest written time,
+    never the reader's last) as volume_ops holds it: a ``VolumeRef``.  ``region``
+    picks the time directory as the time cache does (G9)."""
+    from foamflow.services.workflow_api_facade import WorkflowAPIFacade
+    from foamflow.volume_ops._case_volume import volumeAt
+    root = Path(WorkflowAPIFacade.caseRoot())
+    value = _latestTimeValue(root) if time is None else time
+    if value is None:
+        raise ValueError('No result is written in this case yet')
+    return await volumeAt(root, value, region or None)
+
+
+async def _askVolume(kind: str, params: dict, volume, region: str = ''):
+    """``volume_ops.request(kind)`` on ``volume`` (a ``VolumeRef``, or an injected
+    grid / block held for this request) with the G9 region rule."""
+    from foamflow.volume_ops import request
+    from foamflow.volume_ops._case_volume import volumeOf
+    async with volumeOf(volume) as ref:
+        return await request(kind, dict(params, mode='case', region=region or ''), ref)
+
+
+async def _probeVolume(volume, pts, x, xLabel, wanted=(), region: str = ''):
+    """``_probeFrame`` where the volume is held (``probe.line``)."""
+    from foamflow.services.results_api import _plot_frames
+    res = await _askVolume('probe.line', {'points': np.asarray(pts, dtype=float), 'wanted': list(wanted)},
+                           volume, region)
+    columns = dict(zip(res.value['names'], res.value['columns']))
+    return _plot_frames.probe_frame_of(res.value['valid'], columns, pts, x, xLabel)
+
+
+async def _frameVolume(volume, params: dict, region: str = ''):
+    """A ``plot.frame`` (hist, scatter, wall) where the volume is held; None when
+    the field (or the wall cut) is absent."""
+    from foamflow.volume_ops.number_ops import frameOf
+    return frameOf((await _askVolume('plot.frame', params, volume, region)).value)

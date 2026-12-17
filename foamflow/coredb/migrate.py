@@ -2355,7 +2355,6 @@ def _version_29(root: etree.Element, path):
                 <enabled>false</enabled>
                 <region/>
                 <sourceKind>imported</sourceKind>
-                <targetRoot/>
                 <meshTimesTarget/>
                 <baseMeshPolicy>none</baseMeshPolicy>
                 <selectedBaseTime/>
@@ -4654,3 +4653,44 @@ _dropWithdrawnLeaves_before_energy_terms = _dropWithdrawnLeaves
 
 def _dropWithdrawnLeaves(root: etree.Element) -> int:   # noqa: F811
     return _dropEnergyTermLeaves(root) + _dropWithdrawnLeaves_before_energy_terms(root)
+
+
+# R11.14 A2 a23x (FF-1116t): `_xsdDefault` scanned the whole schema on every call, and
+# `_backfillOptionalLeaves` calls it for every text leaf of the default configuration
+# (~540 calls, 0.7 s on the GUI thread at every project open).  The same answers come
+# from one index of the schema, built on the first call: per parent name, the first
+# default of each child name in the scan's order (parents in document order, then their
+# descendants, the parent itself included), and the document-wide first default as the
+# fallback.  Appended so no register-cited line moves.
+_xsdScanDefault = _xsdDefault
+_xsdDefaultIndex = None
+
+
+def _buildXsdDefaultIndex():
+    global _xsdTree
+    if _xsdTree is None:
+        _xsdTree = etree.parse(resource.file('configurations/foamflow.cfg.xsd'))
+    xs = '{http://www.w3.org/2001/XMLSchema}element'
+    perParent: dict = {}
+    anywhere: dict = {}
+    for parent in _xsdTree.iter(xs):
+        table = perParent.setdefault(parent.get('name'), {})
+        for child in parent.iter(xs):
+            default = child.get('default')
+            if default is not None:
+                table.setdefault(child.get('name'), default)
+    for child in _xsdTree.iter(xs):
+        default = child.get('default')
+        if default is not None:
+            anywhere.setdefault(child.get('name'), default)
+    return perParent, anywhere
+
+
+def _xsdDefault(parentTag: str, childTag: str):
+    """The `default` the XSD declares for <parentTag><childTag>, or None (indexed)."""
+    global _xsdDefaultIndex
+    if _xsdDefaultIndex is None:
+        _xsdDefaultIndex = _buildXsdDefaultIndex()
+    perParent, anywhere = _xsdDefaultIndex
+    found = perParent.get(parentTag, {}).get(childTag)
+    return found if found is not None else anywhere.get(childTag)

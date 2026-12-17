@@ -1022,7 +1022,7 @@ def extractVolume(output, over, unit, fieldText, op, scale=1.0, note='') -> Quan
 def pointRegion(coordinate) -> Optional[str]:
     """The region whose VTK internal-mesh dataset contains the point (classic dialog's test)."""
     from foamflow.services.results_api._geometry import region_for_point
-    return region_for_point(coordinate)
+    return _refusingWhileHeld(region_for_point, coordinate)        # FF-1116n
 
 
 def meshLoaded() -> bool:
@@ -1050,7 +1050,7 @@ def planPoint(options: dict) -> Plan:
     tokens = pointTokens(options)
     if not tokens:
         raise QuantityRefusal('Select at least one field.')
-    rname = pointRegion(coordinate)
+    rname = options['_pointRegion'] if '_pointRegion' in options else pointRegion(coordinate)   # FF-1116n
     if rname is None:
         raise QuantityRefusal('The point is not in the mesh.' if meshLoaded()
                               else 'No mesh loaded. Open or load a mesh first.')
@@ -1528,7 +1528,7 @@ async def compute(kind: str, options: dict, *, overTime: bool = False) -> Quanti
     if kind == 'dpm':
         return await computeDpm(options)
     _refuseWhileSolverRuns(kind)
-    p = plan(kind, options)
+    p = plan(kind, await _withPointRegion(kind, options))   # FF-1116n: locate.point awaited
     from foamflow.services.results import report_runner
     outputs = await report_runner.runReports(p.functions, p.foNames, time=None if overTime else 'latest')
     result = p.extract(outputs, overTime)
@@ -2389,4 +2389,103 @@ def planForce(options: dict) -> Plan:  # noqa: F811
 
 
 planForce.__wrapped__ = _planForceWithoutPitchStatement
+PLANNERS['force'] = planForce
+
+
+# ---------------------------------------------------------------------------
+# R11.14 lane E (FF-1114h): a Results report (foamPostProcess on a written time)
+# offers sigmaEq and the components / magnitude of sigma of a solidDisplacement
+# region (solver_field.postProcessReportFields): foamPostProcess reads sigma and
+# sigmaEq from their files.  A sigma component runs v13's components (or mag)
+# object first, which makes sigmaxx .. mag(sigma).  Read on a region that does
+# not run solidDisplacement, it is refused with the reason.  fieldMinMax (run
+# with -solver, the solver's registry only) keeps them out, as before for sigmaEq.
+# Appended so no register-cited line moves.
+# ---------------------------------------------------------------------------
+_availableFieldsNoPostSolve = availableFields
+
+
+def availableFields() -> list:  # noqa: F811
+    from foamflow.openfoam.solver_field import postProcessReportFields
+    return list(postProcessReportFields())
+
+
+_minMaxReadableFieldsWithPostSolve = minMaxReadableFields
+
+
+def minMaxReadableFields() -> list:  # noqa: F811
+    from foamflow.openfoam.solver_field import isPostSolveOnly
+    return [n for n in _minMaxReadableFieldsWithPostSolve() if not isPostSolveOnly(n)]
+
+
+_checkMinMaxFieldsNoReason = checkMinMaxFields
+
+
+def checkMinMaxFields(fields, expressionFields=()) -> None:  # noqa: F811
+    from foamflow.openfoam.solver_field import POST_SOLVE_ONLY_REASON, isPostSolveOnly
+    postSolve = [f for f in fields if isPostSolveOnly(f) and f not in set(expressionFields)]
+    if postSolve:
+        raise _noted(FieldUnavailableRefusal(
+            'fieldMinMax cannot read {}: {}'.format(', '.join(repr(m) for m in postSolve), POST_SOLVE_ONLY_REASON),
+            postSolve))
+    _checkMinMaxFieldsNoReason(fields, expressionFields)
+
+
+_fieldFunctionsNoSymmTensor = fieldFunctions
+
+
+def fieldFunctions(token: str, rname: str):  # noqa: F811
+    functions, reportName, f, text = _fieldFunctionsNoSymmTensor(token, rname)
+    from foamflow.openfoam.solver_field import structuralRegionRefusal, symmTensorReportFunctions
+    refusal = structuralRegionRefusal(f, rname)
+    if refusal:
+        raise QuantityRefusal(refusal)
+    functions.update(symmTensorReportFunctions(f, rname))
+    return functions, reportName, f, text
+
+
+# R11.14 A2 switch (FF-1116n): the point's region is the ``locate.point`` request,
+# awaited before the (synchronous) plan, so no locator runs on the window loop.
+async def _withPointRegion(kind: str, options: dict) -> dict:
+    if kind != 'point':
+        return options
+    try:
+        coordinate = [float(options.get(k)) for k in ('x', 'y', 'z')]
+    except (TypeError, ValueError):
+        return options                       # planPoint refuses with its own reason
+    if not all(math.isfinite(c) for c in coordinate):
+        return options
+    from foamflow.services.results_api._geometry import CellsStillLoading, region_for_point_async
+    try:
+        rname = await region_for_point_async(coordinate)
+    except CellsStillLoading as exc:
+        raise QuantityRefusal(str(exc)) from exc
+    return dict(options, _pointRegion=rname)
+
+
+def _refusingWhileHeld(test, coordinate):
+    """``test(coordinate)``; the cells held in the data server (no awaited test
+    possible here) come back as a QuantityRefusal with the reason (FF-1116n)."""
+    from foamflow.services.results_api._geometry import CellsStillLoading
+    try:
+        return test(coordinate)
+    except CellsStillLoading as exc:
+        raise QuantityRefusal(str(exc)) from exc
+
+
+# D-FMPH (r1119-b): on a multiphaseEuler region both force function objects name their phase, p and rho.<phase>
+# (v13 forcesBase.C:658-680). At the end: no cited line above moves.
+_planForceWithoutPhase = planForce
+
+
+def planForce(options: dict) -> Plan:  # noqa: F811
+    from foamflow.openfoam.function_objects.forces import applyMultiphaseForces
+    planned = _planForceWithoutPhase(options)
+    rname = forceRegion(options)
+    for fo in planned.functions.values():
+        applyMultiphaseForces(fo, rname, str(options.get('phase') or ''))
+    return planned
+
+
+planForce.__wrapped__ = _planForceWithoutPhase
 PLANNERS['force'] = planForce

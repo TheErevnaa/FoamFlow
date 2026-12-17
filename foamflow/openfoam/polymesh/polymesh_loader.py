@@ -12,7 +12,7 @@ from typing import Optional
 
 from PyFoam.RunDictionary.ParsedParameterFile import ParsedBoundaryDict
 from PySide6.QtCore import QObject, Signal
-from vtkmodules.vtkCommonDataModel import vtkCompositeDataSet
+from vtkmodules.vtkCommonDataModel import vtkCompositeDataSet, vtkMultiBlockDataSet
 from vtkmodules.vtkCommonCore import VTK_MULTIBLOCK_DATA_SET, VTK_UNSTRUCTURED_GRID, VTK_POLY_DATA
 from vtkmodules.vtkIOParallel import vtkPOpenFOAMReader
 
@@ -509,9 +509,9 @@ class PolyMeshLoader(QObject):
 
     async def loadVtk(self):
         self.progress.emit(self.tr("Loading Mesh..."))
-        from foamflow.services.results.results_service import ResultsService
-        await ResultsService.instance().ainvalidate('mesh reloaded (vtk)', 'MESH')  # W1-B
-        vtkMesh = await self._getVtkMesh()
+        # FF-1114b: read once; the time cache stays when the mesh on disk is unchanged.
+        vtkMesh, keepCache = await self._meshFromCacheOrInvalidate()
+        vtkMesh = vtkMesh if vtkMesh is not None else await self._getVtkMesh(refresh=not keepCache)
         await self._updateMeshModel(vtkMesh)
 
     def _loadBoundaries(self):
@@ -596,8 +596,11 @@ class PolyMeshLoader(QObject):
 
         return boundaries
 
-    async def _getVtkMesh(self):
-        """
+    async def _getVtkMesh(self, refresh=True):
+        """``refresh`` False (FF-1114b): the mesh on disk is the one the time cache was read
+        against, so the reader is not rescanned and the cache is not emptied.
+
+
         VtkMesh dict
         {
             <region> : {
@@ -621,8 +624,11 @@ class PolyMeshLoader(QObject):
 
         withFeatures = self._featuresNeededAtLoad()
         cancelVolumeRead()
+        if dataServerClient() is not None:     # FF-1115a: the read runs in the data server
+            return await self._getVtkMeshFromServer(refresh, withFeatures)
         async with OpenFOAMReader() as reader:
-            await reader.refresh()
+            if refresh:
+                await reader.refresh()
             reader.setTimeValue(0)
             reader.readerProgressEvent.connect(readerProgressEvent)
             # FRZ-02: the Setup read is mesh only (no fields, no cell-to-point).
@@ -662,8 +668,11 @@ class PolyMeshLoader(QObject):
         layout = 'decomposed' if source == DECOMPOSED else 'reconstructed'
         stop = threading.Event()
         try:
-            patches, reason = await vtk_run_in_thread(
-                previewMeshJob, str(caseRoot), regions, layout, withFeatures, stop.is_set)
+            if dataServerClient() is not None:     # FF-1115a: the boundary files are parsed in the data server
+                patches, reason = await previewMeshInServer(str(caseRoot), regions, layout, withFeatures)
+            else:
+                patches, reason = await vtk_run_in_thread(
+                    previewMeshJob, str(caseRoot), regions, layout, withFeatures, stop.is_set)
         except asyncio.CancelledError:
             stop.set()      # the worker job stops at its next piece
             raise
@@ -1063,7 +1072,9 @@ class PolyMeshLoader(QObject):
         """Messages for the user about the hand-off file of the mesh just loaded."""
         return list(getattr(self, '_handoffNotices', []))
 
-    async def _updateMeshModel(self, vtkMesh):
+    async def _updateMeshModel(self, vtkMesh, startCells=True):
+        """``startCells`` False (FF-1114b, boundary first at open): the cells of a boundary
+        preview are not read yet; ``_cellsAfterBoundary`` takes them from the open's read."""
         db = coredb.CoreDB()
 
         # Publish view-neutral datasets before either renderer builds actors.
@@ -1093,7 +1104,97 @@ class PolyMeshLoader(QObject):
         ScaffoldsDB().rematchBoundaries()
 
         await GraphicsDB().updatePolyMeshAll()
-        self._startVolumeRead(vtkMesh)
+        if startCells:
+            self._startVolumeRead(vtkMesh)
+
+    # ------------------------------------------------------------------ FF-1114b
+    async def loadAtOpen(self, loadGraphics, runCancelable) -> bool:
+        """Project open (FF-1114b): the result time is read at most once.
+
+        ``loadGraphics`` is GraphicsDB.load (it reads the time its graphics show);
+        ``runCancelable(coro)`` runs a mesh step as the open's cancellable load and
+        returns False when it was cancelled or failed.
+
+        - A mesh of PREVIEW_MIN_CELLS or more shows its boundary from FoamFlow's own
+          boundary reader first; the graphics then read their time once, and the cells
+          of the Setup view are taken from that read (one mesh read when there is none).
+        - Smaller meshes (or a boundary-reader refusal): the graphics read first, then
+          the Setup mesh is built from the cached block (``loadVtk``); one mesh read when
+          nothing is cached.
+        Graphics load even when the mesh step was cancelled, as before."""
+        caseRoot = FileSystem.caseRoot()
+        stamped = GLOBAL_TIME_CACHE.meshStampOf(caseRoot) if caseRoot is not None else None
+        if stamped is not None and stamped != meshStamp(caseRoot):
+            from foamflow.services.results.results_service import ResultsService
+            await ResultsService.instance().ainvalidate('mesh changed on disk since the cached read', 'MESH')
+        self._openMesh = None
+        if not await runCancelable(self._showBoundaryFirst()):
+            await loadGraphics()
+            return False
+        await loadGraphics()
+        if self._openMesh is not None:
+            return await runCancelable(self._cellsAfterBoundary())
+        return await runCancelable(self.loadVtk())
+
+    async def _showBoundaryFirst(self):
+        """The boundary preview of a large mesh into the mesh model (cells not read yet)."""
+        self.progress.emit(self.tr("Loading Mesh..."))
+        cancelVolumeRead()
+        vtkMesh = await self._previewVtkMesh(self._featuresNeededAtLoad())
+        if vtkMesh is None:
+            return
+        await self._updateMeshModel(vtkMesh, startCells=False)
+        self._openMesh = vtkMesh
+        logger.info('Project open: the boundary is shown first (boundary reader).')
+
+    async def _cellsAfterBoundary(self):
+        vtkMesh, self._openMesh = self._openMesh, None
+        if not self._fillCellsFromCache(vtkMesh):
+            self._startVolumeRead(vtkMesh)
+
+    def _fillCellsFromCache(self, vtkMesh) -> bool:
+        """The cells of a boundary-first open from the block the open read (no reader
+        pass of their own), when that block is of this mesh."""
+        global _volumeRead
+        volumes = _volumeRead
+        if volumes is None or not volumes.pending():
+            return False
+        cached = _usableCachedBlock(FileSystem.caseRoot(), self._regionNames())
+        if cached is None:
+            return False
+        found = internalMeshesOf(meshOnlyCopy(cached))
+        if set(found) != set(volumes.infos):
+            logger.info('The cached block lacks a region; the cells are read.')
+            return False
+        volumes.fill(found)
+        _volumeRead = None
+        from foamflow.services.mesh_dataset_provider import MeshDatasetProvider
+        MeshDatasetProvider().replace(publishableMesh(vtkMesh))
+        logger.info('Project open: the cells come from the cached result read.')
+        return True
+
+    async def _meshFromCacheOrInvalidate(self):
+        """``(vtkMesh or None, keepCache)``.  When the mesh on disk is the one the time cache
+        was read against, nothing is invalidated and the Setup mesh is built from the cached
+        block (None when no usable block: the reader then reads the mesh without a rescan).
+        Otherwise the cache is emptied as before (a re-mesh, import, transform or refine)."""
+        caseRoot = FileSystem.caseRoot()
+        stamped = GLOBAL_TIME_CACHE.meshStampOf(caseRoot) if caseRoot is not None else None
+        if stamped is None or stamped != meshStamp(caseRoot):
+            from foamflow.services.results.results_service import ResultsService
+            await ResultsService.instance().ainvalidate('mesh reloaded (vtk)', 'MESH')  # W1-B
+            return None, False
+        logger.info('The mesh on disk is unchanged since the cached read: the time cache is kept.')
+        cached = _usableCachedBlock(caseRoot, self._regionNames())
+        if cached is None:
+            return None, True
+        cancelVolumeRead()
+        mesh, prepared = await vtk_run_in_thread(cachedMeshJob, cached, self._featuresNeededAtLoad())
+        vtkMesh = build(mesh, prepared)
+        if 'boundary' in vtkMesh:  # single region mesh
+            vtkMesh = {'': vtkMesh}
+        logger.info('Setup mesh from the cached result read (no reader pass).')
+        return vtkMesh, True
 
     async def reloadZones(self) -> bool:
         """Refresh the mesh view and CoreDB cell zones after remesh zones were
@@ -1223,3 +1324,330 @@ def _PolyMeshLoader_planDB_W4A(self, vtkMesh, boundaries):
 
 _PolyMeshLoader_planDB_W4A.__wrapped__ = _PolyMeshLoader_planDB_noW4A
 PolyMeshLoader._planDB = _PolyMeshLoader_planDB_W4A
+
+
+# FF-1114b (R11.14 A2.1), at the tail so no cited line moves (FF-H712): read once at open.
+from foamflow.base.render.time_cache import GLOBAL_TIME_CACHE, meshStamp  # noqa: E402
+
+
+def meshOnlyCopy(mBlock):
+    """The mesh of a reader output without its fields: every dataset a shallow copy with
+    no point or cell arrays (the reader's arrays are shared, never changed), Lagrangian
+    blocks left out.  What ``updateMeshOnly`` would have read, from a block already read."""
+    out = vtkMultiBlockDataSet()
+    j = 0
+    for i in range(mBlock.GetNumberOfBlocks()):
+        name = mBlock.GetMetaData(i).Get(vtkCompositeDataSet.NAME()) if mBlock.HasMetaData(i) else None
+        if name == 'lagrangian':
+            continue
+        ds = mBlock.GetBlock(i)
+        if ds is None:
+            copy = None
+        elif ds.GetDataObjectType() == VTK_MULTIBLOCK_DATA_SET:
+            copy = meshOnlyCopy(ds)
+        else:
+            copy = ds.NewInstance()
+            copy.ShallowCopy(ds)
+            copy.GetPointData().Initialize()
+            copy.GetCellData().Initialize()
+        out.SetBlock(j, copy)
+        if name is not None:
+            out.GetMetaData(j).Set(vtkCompositeDataSet.NAME(), name)
+        j += 1
+    return out
+
+
+def cachedMeshJob(mBlock, withFeatures):
+    """VTK worker job: the Setup mesh blocks from a cached time block, and their feature edges."""
+    mesh = meshOnlyCopy(mBlock)
+    return mesh, prepareMeshBlocks(mesh, withFeatures)
+
+
+def _meshInTimeDirs(caseRoot, regions, layout) -> bool:
+    bases = [Path(caseRoot)] + ([Path(caseRoot) / 'processor0'] if layout == 'decomposed' else [])
+    for base in bases:
+        for rname in regions:
+            sub = f'{rname}/polyMesh' if rname else 'polyMesh'
+            if any(p.is_dir() for p in base.glob(f'[0-9]*/{sub}')):
+                return True
+    return False
+
+
+def _usableCachedBlock(caseRoot, regions):
+    """The latest cached time block of the case when it holds the mesh the Setup view shows:
+    read against the mesh on disk now, from the source the Setup read would use, and no
+    time directory holds a mesh of its own (a moving mesh: time 0 differs).  Else None."""
+    if caseRoot is None:
+        return None
+    stamped = GLOBAL_TIME_CACHE.meshStampOf(caseRoot)
+    if stamped is None or stamped != meshStamp(caseRoot):
+        return None
+    source = OpenFOAMReader._defaultSource(caseRoot)
+    cached = GLOBAL_TIME_CACHE.latestBlock(caseRoot, source)
+    if cached is None:
+        return None
+    layout = 'decomposed' if source == DECOMPOSED else 'reconstructed'
+    if _meshInTimeDirs(caseRoot, regions, layout):
+        logger.info('A time directory holds a mesh: the Setup mesh is read at time 0.')
+        return None
+    return cached[1]
+
+
+# FF-1115a (R11.14 A2.3), at the tail so no cited line moves (FF-H712): the Setup mesh reads of the open run in
+# the data server when the window started it (services/data_server/README.md).  The window gets copies of the
+# blocks; no VTK reader Update() and no boundary-file parse holds the window's GIL.  Without a started server
+# (unit tests, headless tools) everything reads in the process as before.
+def dataServerClient():
+    from foamflow.services.data_server.client import DataServerClient
+    return DataServerClient.active()
+
+
+def _previewChecks(caseRoot, regions, layout):
+    """The header checks of ``previewMeshJob`` (no faces, no points read): None when the boundary reader may
+    draw this mesh, else the reason the reader load is used."""
+    cells = 0
+    for rname in regions:
+        counts = read_counts(caseRoot, rname or None, layout=layout)
+        if isinstance(counts, Unsupported):
+            return f'unsupported: {counts.reason}'
+        if counts.cells is None:
+            return 'no cell count in the owner header'
+        cells += counts.cells
+    if cells < PREVIEW_MIN_CELLS:
+        return f'{cells} cells'
+    for rname in regions:
+        if any(zoneCount(d) != 0 for d in _meshDirs(caseRoot, rname, layout)):
+            return f'cell zones in region "{rname}"'
+    return None
+
+
+async def previewMeshInServer(caseRoot, regions, layout, withFeatures):
+    """``previewMeshJob`` with the boundary files parsed in the data server: same answer shape."""
+    from foamflow.services.data_server.client import DataServerError
+    reason = await asyncio.to_thread(_previewChecks, caseRoot, regions, layout)
+    if reason is not None:
+        return None, reason
+    client = dataServerClient()
+    try:
+        surfaces, inTimeDirs = await client.readBoundary(caseRoot, regions, layout)
+    except DataServerError as error:
+        return None, str(error)
+    if inTimeDirs:
+        return None, 'a time directory holds a mesh'
+    patches = {}
+    for rname in regions:
+        region = surfaces.get(rname, {})
+        edges = {}
+        if withFeatures:
+            edges = await vtk_run_in_thread(lambda r=region: {n: featureEdgesOf(s) for n, s in r.items()})
+        patches[rname] = {name: (surface, edges.get(name)) for name, surface in region.items()}
+    return patches, None
+
+
+def _warningSummary(lines) -> str:
+    more = len(lines) - 1
+    return lines[-1][:240] + (f' (and {more} more)' if more > 0 else '')
+
+
+async def _PolyMeshLoader_getVtkMeshFromServer(self, refresh, withFeatures):
+    """``_getVtkMesh`` with the mesh-only read in the data server (``updateMeshOnly`` there)."""
+    client = dataServerClient()
+    caseRoot = FileSystem.caseRoot()
+    source = OpenFOAMReader._defaultSource(caseRoot)
+    if refresh:
+        # as OpenFOAMReader.refresh: "the disk changed", no cached block may be served afterwards
+        from foamflow.services.results.results_service import notify_invalidate
+        notify_invalidate('reader refresh')
+
+    def onProgress(_rid, _phase, fraction, _elapsed, _cpu):
+        self.progress.emit(self.tr('Loading Mesh : ') + str(int(100 * fraction)) + '%')
+
+    client.addProgressListener(onProgress)
+    try:
+        output, warnings = await client.readMesh(caseRoot, FileSystem.foamFilePath(), source, refresh=refresh)
+    finally:
+        client.removeProgressListener(onProgress)
+    if warnings:
+        OpenFOAMReader().readerError.emit(_warningSummary(warnings))
+    prepared = await vtk_run_in_thread(prepareMeshBlocks, output, withFeatures)
+    vtkMesh = build(output, prepared)
+    if 'boundary' in vtkMesh:  # single region mesh
+        vtkMesh = {'': vtkMesh}
+    return vtkMesh
+
+
+PolyMeshLoader._getVtkMeshFromServer = _PolyMeshLoader_getVtkMeshFromServer
+
+_VolumeRead_read_inProcess = VolumeRead.read
+
+
+async def _VolumeRead_read_server(self, onDone=None):
+    """``VolumeRead.read`` with the cells read in the data server.  Cancelling it is a soft cancel: the read
+    finishes there and its answer is dropped."""
+    client = dataServerClient()
+    if client is None:
+        return await _VolumeRead_read_inProcess(self, onDone)
+    self.schedule()
+    found = {}
+    try:
+        output, _warnings = await client.readMesh(self._caseRoot, self._foamFile, self._source, internalOnly=True)
+        found = internalMeshesOf(output)
+    except asyncio.CancelledError:
+        self.abandon()
+        raise
+    except Exception:
+        logger.warning('The internal mesh was not read after the load.', exc_info=True)
+        found = {}
+    self.fill(found)
+    if found and onDone is not None:
+        onDone()
+
+
+_VolumeRead_read_server.__wrapped__ = _VolumeRead_read_inProcess
+VolumeRead.read = _VolumeRead_read_server
+
+
+# FF-1116o (R11.14 A2 server switch, lane a23x), at the tail so no cited line moves (FF-H712): with the data server
+# running, the cells are never read in the window.  ``DeferredVolumeInfo.dataSet`` asked for before the server's
+# cell read has landed used to read them on the calling (GUI) thread (``readNow``: 9-13 s at 3.8 M cells, the GIL
+# held throughout).  Now the infos of a server-mode load carry no ``readNow``: ``dataSet`` answers None until the
+# read lands, ``await dataSetAsync()`` waits on the server, and a synchronous consumer that needs the cells asks
+# ``cellsStillReading`` and tells the user to try again (``CellsStillReading``).  Local mode
+# (FOAMFLOW_DATA_SERVER=0, tests, headless tools) keeps the window fallback as before.
+class CellsStillReading(RuntimeError):
+    """The cells are being read in the data server; the window does not read them itself."""
+
+
+_VolumeRead_init_inProcess = VolumeRead.__init__
+
+
+def _VolumeRead_init(self, caseRoot, foamFile, source, regions):
+    _VolumeRead_init_inProcess(self, caseRoot, foamFile, source, regions)
+    if dataServerClient() is not None:
+        self.infos = {rname: DeferredVolumeInfo(None) for rname in regions}
+
+
+_VolumeRead_readNow_inProcess = VolumeRead.readNow
+
+
+def _VolumeRead_readNow(self, rname):
+    if dataServerClient() is not None:
+        raise CellsStillReading(f'The cells of region "{rname or "(default)"}" are still being read by the data '
+                                f'server; the window does not read them itself.')
+    return _VolumeRead_readNow_inProcess(self, rname)
+
+
+_VolumeRead_init.__wrapped__ = _VolumeRead_init_inProcess
+_VolumeRead_readNow.__wrapped__ = _VolumeRead_readNow_inProcess
+VolumeRead.__init__ = _VolumeRead_init
+VolumeRead.readNow = _VolumeRead_readNow
+
+
+def cellsStillReading(info) -> bool:
+    """True when ``info`` (an internal-mesh actor info) has no cells yet because the data server is still
+    reading them: a synchronous consumer must not read them in the window, it says "try again" instead."""
+    return (dataServerClient() is not None and isinstance(info, DeferredVolumeInfo)
+            and not info.isRead() and info.isReading())
+
+
+# r1114-enf (R11.14 A2 step f, volume_ops.client.ENFORCE), at the tail so no cited line moves (FF-H712).
+# With the data server and ENFORCE the time read the open makes crosses as its boundary only (time_cache):
+# the Setup mesh then takes its patches from that block and its cells from the read the server holds
+# (mesh/held_volume.py): every internal mesh is a HeldVolumeInfo (one holder of the region's VolumeRef) and
+# every cell zone a HeldVolumeInfo whose surface is the zone.surface request.  No second read, no cells in
+# the window.  Local mode and ENFORCE off take the paths above unchanged.
+def heldReadOf(block):
+    """The ``VolumeRef`` of the data-server read ``block`` is the boundary of (ENFORCE), or None."""
+    if block is None:
+        return None
+    from foamflow.volume_ops import client
+    if not client.ENFORCE or not client.serverActive():
+        return None
+    ref = client.refOf(block)
+    if ref is None or not client.isRemote(ref) or internalMeshesOf(block):
+        return None
+    return ref
+
+
+async def _heldRegionRefs(ref, regions) -> dict:
+    """``{region: VolumeRef}``, one holder each, of the held read ``ref`` (no new read)."""
+    from foamflow.volume_ops import client
+    refs = {}
+    value = (client._rehold.get(ref.key) or {}).get('value', float(ref.time))     # the time the read was kept at
+    try:
+        for rname in regions:
+            refs[rname] = await client.holdTime(ref.case, value, rname, ref.source, ref.generation,
+                                                timeName=ref.time)
+    except BaseException:
+        for got in refs.values():
+            client.release(got)
+        raise
+    return refs
+
+
+async def _heldVolumeMesh(loader, cached, ref):
+    """The Setup ``vtkMesh`` of a boundary-only cached block whose cells the data server holds."""
+    from foamflow.mesh.held_volume import HeldVolumeInfo
+    mesh, prepared = await vtk_run_in_thread(cachedMeshJob, cached, loader._featuresNeededAtLoad())
+    vtkMesh = build(mesh, prepared)
+    if 'boundary' in vtkMesh:  # single region mesh
+        vtkMesh = {'': vtkMesh}
+    regions = [rname for rname, region in vtkMesh.items() if isinstance(region, dict)]
+    refs = await _heldRegionRefs(ref, regions)
+    db = coredb.CoreDB()
+    for rname in regions:
+        region = vtkMesh[rname]
+        region['internalMesh'] = HeldVolumeInfo(refs[rname])
+        cellZones = region.setdefault('zones', {}).setdefault('cellZones', {})
+        try:
+            names = [czname for _czid, czname in db.getCellZones(rname) if not CellZoneDB.isRegion(czname)]
+        except Exception:       # noqa: BLE001 - region not in the DB (yet): no zones to show
+            names = []
+        for czname in names:
+            if not isinstance(cellZones.get(czname), ActorInfo):
+                cellZones[czname] = HeldVolumeInfo(refs[rname], zone=czname)
+    return vtkMesh
+
+
+_PolyMeshLoader_meshFromCache_noEnf = PolyMeshLoader._meshFromCacheOrInvalidate
+
+
+async def _PolyMeshLoader_meshFromCache_enf(self):
+    cached = _usableCachedBlock(FileSystem.caseRoot(), self._regionNames())  # None unless the mesh is unchanged
+    ref = heldReadOf(cached)
+    if ref is None:
+        return await _PolyMeshLoader_meshFromCache_noEnf(self)
+    logger.info('The mesh on disk is unchanged since the cached read: the time cache is kept.')
+    cancelVolumeRead()
+    vtkMesh = await _heldVolumeMesh(self, cached, ref)
+    logger.info('Setup mesh: patches from the cached result read, cells held in the data server.')
+    return vtkMesh, True
+
+
+_PolyMeshLoader_cellsAfterBoundary_noEnf = PolyMeshLoader._cellsAfterBoundary
+
+
+async def _PolyMeshLoader_cellsAfterBoundary_enf(self):
+    global _volumeRead
+    volumes, vtkMesh = _volumeRead, self._openMesh
+    ref = None
+    if volumes is not None and volumes.pending() and vtkMesh is not None:
+        ref = heldReadOf(_usableCachedBlock(FileSystem.caseRoot(), self._regionNames()))
+    if ref is None:
+        return await _PolyMeshLoader_cellsAfterBoundary_noEnf(self)
+    from foamflow.mesh.held_volume import releaseWithOwner
+    self._openMesh = None
+    refs = await _heldRegionRefs(ref, list(volumes.infos))
+    for rname, info in volumes.infos.items():
+        info.fill(refs[rname])
+        releaseWithOwner(info, refs[rname])
+    _volumeRead = None
+    from foamflow.services.mesh_dataset_provider import MeshDatasetProvider
+    MeshDatasetProvider().replace(publishableMesh(vtkMesh))
+    logger.info('Project open: the cells stay in the data server read (ENFORCE).')
+
+
+_PolyMeshLoader_meshFromCache_enf.__wrapped__ = _PolyMeshLoader_meshFromCache_noEnf
+_PolyMeshLoader_cellsAfterBoundary_enf.__wrapped__ = _PolyMeshLoader_cellsAfterBoundary_noEnf
+PolyMeshLoader._meshFromCacheOrInvalidate = _PolyMeshLoader_meshFromCache_enf
+PolyMeshLoader._cellsAfterBoundary = _PolyMeshLoader_cellsAfterBoundary_enf

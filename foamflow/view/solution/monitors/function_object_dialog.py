@@ -577,3 +577,26 @@ def _makeStarterGroup(dialog):
 def _addStarterCombos(dialog, layout):
     layout.addWidget(dialog._customStarterGroup)
     layout.addWidget(dialog._customStarter, 1)
+
+
+# FF-1117l (R11.15): on a new monitor the Write Control follows the chosen function object's default (writeTime for a
+# field writer, commands/monitors/fo_rules.py default_write_control) until the user picks one. Appended so no
+# register-cited line moves.
+_updateFunctionObjectUiBefore1117l = FunctionObjectDialog._updateFunctionObjectUi
+
+
+def _updateFunctionObjectUi1117l(self, *_signal_args):  # the original takes no argument; signals pass the index
+    if self._isNew:
+        if not getattr(self, '_writeControlWatched1117l', False):
+            self._writeControlWatched1117l = True
+            self._writeControl.activated.connect(lambda *_: setattr(self, '_writeControlChosen1117l', True))
+        key = self._functionObject.currentData()
+        if key and not getattr(self, '_writeControlChosen1117l', False):
+            index = self._writeControl.findData(fo_rules.default_write_control(key))
+            if index >= 0 and index != self._writeControl.currentIndex():
+                self._writeControl.setCurrentIndex(index)
+    return _updateFunctionObjectUiBefore1117l(self)
+
+
+FunctionObjectDialog._updateFunctionObjectUi = _updateFunctionObjectUi1117l
+

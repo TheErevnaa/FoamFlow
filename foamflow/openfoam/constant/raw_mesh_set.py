@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from foamflow.base.dynamic_mesh.mesh_sequence import (
+    MESHES_ROOT,
     MeshSequence,
     MeshSequenceBaseMeshPolicy,
     MeshSequenceSourceKind,
@@ -26,7 +27,7 @@ class RawMeshSet:
         return self._target_root()
 
     def _target_root(self) -> Path:
-        return FileSystem.caseRoot() / self._mesh_sequence.effective_target_root(self._region)
+        return FileSystem.caseRoot() / MESHES_ROOT  # v13 reads only constant/meshes (owner 2026-12-17)
 
     def _constant_path(self) -> Path:
         region = self._mesh_sequence.effective_region(self._region)
@@ -45,7 +46,7 @@ class RawMeshSet:
             source = _resolve_poly_mesh_source(event.sourcePath)
             if source is None:
                 continue
-            target = self._target_root() / event.effectiveTimeName / 'polyMesh'
+            target = FileSystem.caseRoot() / seq.event_poly_mesh(event.effectiveTimeName, self._region)  # D-M2MREG
             _copy_poly_mesh(source, target)
             copied[event.effectiveTimeName] = target
 

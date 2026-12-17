@@ -92,10 +92,12 @@ class ViewportTools(QObject):
         self._style = None
         self._previousStyle = None
         self._escape = None
-        self.selection = None            # vtkUnstructuredGrid of the selected cells
+        self.selection = None            # selected cells: a grid (surfaces) or a VolumeSelection
+        self._volumes = None             # A2.4 P4: volume_refs.HeldVolumes (meshes held here)
         self.selectVisibleOnly = True
         self._selectionDialog = None
         self._findDialog = None
+        self._findSeq = 0                # R11.14 win: latest find-by-id answer wins
         self._cameraDialog = None
         self._shortcuts = []
         self._stereo = 'off'
@@ -273,10 +275,9 @@ class ViewportTools(QObject):
         """[(label, dataset)] the find-by-id dialog offers: the internal mesh
         (cell ids = OpenFOAM cell ids) and every displayed object."""
         out = []
-        graphic = self.graphic()
-        mesh = getattr(graphic, 'internalMesh', None)
-        if mesh is not None and mesh.GetNumberOfCells():
-            out.append((self.tr('Internal mesh (OpenFOAM cell ids)'), mesh))
+        ref = self._volumeRef()
+        if ref is not None:     # A2.4 P4: looked up where the volume is held (select.byid)
+            out.append((self.tr('Internal mesh (OpenFOAM cell ids)'), ref))
         for label, actor in self._displayedActors():
             dataset = actor.GetMapper().GetDataSetInput()
             out.append((label, dataset))
@@ -315,6 +316,10 @@ class ViewportTools(QObject):
     def showById(self, dataset, kind, ident, meshIds=False, centre=True):
         """Highlight cell / node ``ident`` of ``dataset``; returns (header, rows)."""
         kind = 'point' if kind == 'point' else 'cell'
+        from foamflow import volume_ops
+        ref = volume_ops.refOf(dataset) if isinstance(dataset, volume_ops.VolumeRef) else None
+        if ref is not None:
+            return self._showVolumeById(ref, kind, ident, meshIds, centre)
         index = int(ident)
         if meshIds:
             found = geo.originalIdLookup(dataset, kind, ident)
@@ -335,17 +340,135 @@ class ViewportTools(QObject):
         else:
             self.highlight.showPoint(where)
         if centre:
-            camera = self.renderer().GetActiveCamera()
-            focal = camera.GetFocalPoint()
-            delta = [w - f for w, f in zip(where, focal)]
-            camera.SetFocalPoint(*where)
-            camera.SetPosition(*(p + d for p, d in zip(camera.GetPosition(), delta)))
-            self.renderer().ResetCameraClippingRange()
+            self._centreOn(where)
         self.refresh()
         rows = geo.fieldsById(dataset, kind, index)
-        header = '%s %d at x %.6g  y %.6g  z %.6g' % (
+        return self._idHeader(kind, index, where), rows
+
+    def _centreOn(self, where):
+        camera = self.renderer().GetActiveCamera()
+        focal = camera.GetFocalPoint()
+        delta = [w - f for w, f in zip(where, focal)]
+        camera.SetFocalPoint(*where)
+        camera.SetPosition(*(p + d for p, d in zip(camera.GetPosition(), delta)))
+        self.renderer().ResetCameraClippingRange()
+
+    def _idHeader(self, kind, index, where) -> str:
+        return '%s %d at x %.6g  y %.6g  z %.6g' % (
             self.tr('Cell') if kind == 'cell' else self.tr('Node'), index, *where)
-        return header, rows
+
+    # -- R11.14 A2.4 P4: the volume stays where it is held ------------------------
+    def _volumeRef(self):
+        """The ``VolumeRef`` of the bound graphic's volume, or None."""
+        graphic = self.graphic()
+        if graphic is None:
+            return None
+        if self._volumes is None:
+            from foamflow.view.results.volume_refs import HeldVolumes
+            self._volumes = HeldVolumes()
+        try:
+            return self._volumes.refFor(graphic)
+        except Exception:   # noqa: BLE001 - no volume: the tools offer the surfaces only
+            logger.debug('viewport tools: no volume ref', exc_info=True)
+            return None
+
+    def _showVolumeById(self, ref, kind, ident, meshIds, centre):
+        """Find by id on the volume (``select.byid``).  Local mode answers now;
+        server mode answers the dialog (``showAnswer``) when the request comes back."""
+        from foamflow.view.results.volume_refs import blockingOr
+        params, show = self._byIdRequest(kind, ident, meshIds, centre)
+        answer = blockingOr('select.byid', params, ref, show, owner=self, name='find by id')
+        if answer is None:      # server mode: the answer follows
+            return (self.tr('Looking up {} {}…').format(kind, ident), [])
+        return answer
+
+    def _byIdRequest(self, kind, ident, meshIds, centre):
+        """``(params, show)`` of one find-by-id request on the volume.  ``show``
+        draws the answer and returns ``(header, rows)``; in server mode it also
+        hands them to the open dialog, unless a newer lookup was sent since
+        (latest wins)."""
+        params = {'kind': kind, 'ident': int(ident), 'meshIds': bool(meshIds)}
+        self._findSeq = getattr(self, '_findSeq', 0) + 1
+        seq = self._findSeq
+
+        def show(result):
+            if seq != self._findSeq:        # a newer lookup was sent: this answer is stale
+                return None
+            info = result.info
+            if not info.get('found'):
+                self.highlight.clear()
+                self.refresh()
+                if info.get('missing') == 'meshId':
+                    answer = (self.tr('Mesh id {} is not in this object').format(ident), [])
+                else:
+                    answer = (self.tr('No {} {} (valid ids 0 … {})').format(
+                        kind, info.get('index', ident), max(0, int(info.get('count', 0)) - 1)), [])
+            else:
+                where = tuple(info['where'])
+                if kind == 'cell':
+                    self.highlight.showCells(result.value)
+                else:
+                    self.highlight.showPoint(where)
+                if centre:
+                    self._centreOn(where)
+                self.refresh()
+                rows = [geo.FieldRow(name, where_, tuple(comps)) for name, where_, comps in info['rows']]
+                answer = (self._idHeader(kind, int(info['index']), where), rows)
+            dialog = self._findDialog
+            if not localModeNow() and dialog is not None and hasattr(dialog, 'showAnswer'):
+                try:
+                    dialog.showAnswer(*answer)
+                except RuntimeError:        # the dialog was closed and deleted meanwhile
+                    self._findDialog = None
+            return answer
+        return params, show
+
+    async def showByIdAsync(self, dataset, kind, ident, meshIds=False, centre=True):
+        """``showById`` that waits for the answer (the API in server mode):
+        ``(header, rows)`` of the lookup, never the 'Looking up' placeholder."""
+        kind = 'point' if kind == 'point' else 'cell'
+        from foamflow import volume_ops
+        ref = volume_ops.refOf(dataset) if isinstance(dataset, volume_ops.VolumeRef) else None
+        if ref is None:
+            return self.showById(dataset, kind, ident, meshIds=meshIds, centre=centre)
+        params, show = self._byIdRequest(kind, ident, meshIds, centre)
+        answer = show(await volume_ops.request('select.byid', params, ref))
+        if answer is None:      # a newer lookup superseded this one
+            return (self.tr('Superseded by a newer lookup'), [])
+        return answer
+
+    def _frustumParams(self):
+        renderer = self.renderer()
+        x0, y0, w, h = geo.viewportRect(renderer)
+        matrix = renderer.GetActiveCamera().GetCompositeProjectionTransformMatrix(w / h, -1.0, 1.0)
+        return {'handle': f'select:{id(self):x}',
+                'matrix': [matrix.GetElement(i, j) for i in range(4) for j in range(4)],
+                'viewport': [x0, y0, w, h]}
+
+    def _selectVolume(self, polygon):
+        """Area selection through the depth on the volume (``select.frustum``)."""
+        from foamflow.view.results.volume_refs import blockingOr
+        ref = self._volumeRef()
+        params = self._frustumParams()
+        params['polygon'] = [[float(x), float(y)] for x, y in polygon]
+        return blockingOr('select.frustum', params, ref,
+                          lambda result: self._setSelection(VolumeSelection(ref, params['handle'], result)),
+                          owner=self, name='select cells')
+
+    async def selectPolygonAsync(self, polygon, visibleOnly=None):
+        """``selectPolygon`` that waits for the selection (the API in server
+        mode): the selection it made, as ``selection`` holds it after."""
+        visibleOnly = self.selectVisibleOnly if visibleOnly is None else bool(visibleOnly)
+        if visibleOnly or self._volumeRef() is None:
+            return self.selectPolygon(polygon, visibleOnly)
+        if self._tool in (TOOL_SELECT_RECT, TOOL_SELECT_POLYGON):
+            self.cancelTool()
+        from foamflow import volume_ops
+        ref = self._volumeRef()
+        params = self._frustumParams()
+        params['polygon'] = [[float(x), float(y)] for x, y in polygon]
+        result = await volume_ops.request('select.frustum', params, ref)
+        return self._setSelection(VolumeSelection(ref, params['handle'], result))
 
     def openFindById(self):
         from foamflow.view.results.graphics.viewport_dialogs import FindByIdDialog
@@ -378,7 +501,19 @@ class ViewportTools(QObject):
 
     def _prewarmCentres(self):
         """FA-A57-7: compute the cell centres of the selection targets off the GUI
-        thread while the user draws; the pick then reuses them."""
+        thread while the user draws; the pick then reuses them.  A2.4 P4: the
+        volume's centres are computed where the volume is held (``select.prepare``)."""
+        volumeRef = getattr(self, '_volumeRef', None)
+        ref = volumeRef() if volumeRef is not None and not self.selectVisibleOnly else None
+        if ref is not None:
+            from foamflow import volume_ops
+            from foamflow.core_utils.tasks import spawn
+            try:
+                self._centresTask = spawn(volume_ops.request('select.prepare', {}, ref), owner=self,
+                                          name='select-centres', report=False)
+            except RuntimeError:     # no event loop (scripts): the pick computes them
+                return None
+            return self._centresTask
         try:
             targets = [d for d in self.selectionTargets(self.selectVisibleOnly) if d is not None]
         except Exception:   # noqa: BLE001 - nothing to warm; the pick computes them
@@ -401,6 +536,8 @@ class ViewportTools(QObject):
         visibleOnly = self.selectVisibleOnly if visibleOnly is None else bool(visibleOnly)
         if self._tool in (TOOL_SELECT_RECT, TOOL_SELECT_POLYGON):
             self.cancelTool()            # gives the scene its own style back first
+        if not visibleOnly and self._volumeRef() is not None:
+            return self._selectVolume(polygon)      # A2.4 P4: where the volume is held
         renderer = self.renderer()
         zbuf = geo.zBuffer(renderer) if visibleOnly else None
         pieces = []
@@ -408,17 +545,30 @@ class ViewportTools(QObject):
             ids = geo.selectCellIds(renderer, dataset, polygon, visibleOnly, zbuf)
             if ids.size:
                 pieces.append(geo.extractCells(dataset, ids))
-        self.selection = _append(pieces)
+        return self._setSelection(_append(pieces))
+
+    def _setSelection(self, selection):
+        self._releaseSelection()
+        if selection is not None and selection.GetNumberOfCells() == 0:
+            selection = None
+        self.selection = selection
         count = self.selection.GetNumberOfCells() if self.selection is not None else 0
         if self.selection is None:
             self.highlight.clear()
         else:
-            self.highlight.showCells(self.selection)
+            self.highlight.showCells(getattr(self.selection, 'surface', self.selection))
         self.refresh()
         self.selectionChanged.emit(self.selection)
         self._tell(self.tr('{} cells selected').format(count))
         self._showSelection()
         return self.selection
+
+    def _releaseSelection(self):
+        """A selection of the volume is kept where the volume is: let it go."""
+        old = self.selection
+        if isinstance(old, VolumeSelection):
+            from foamflow.view.results.volume_refs import send
+            send('select.release', {'handle': old.handle}, old.ref)
 
     def _showSelection(self):
         if self._parentWidget() is None:
@@ -440,6 +590,8 @@ class ViewportTools(QObject):
         header = self.tr('{} cells, {} nodes; x {:.4g} … {:.4g}, y {:.4g} … {:.4g}, '
                          'z {:.4g} … {:.4g}').format(data.GetNumberOfCells(),
                                                      data.GetNumberOfPoints(), *b)
+        if isinstance(data, VolumeSelection):
+            return header, list(data.statistics)
         return header, geo.statistics(data)
 
     def extractSelection(self, path=None):
@@ -452,6 +604,8 @@ class ViewportTools(QObject):
                                                   'selection.vtu', self.tr('VTK unstructured grid (*.vtu)'))
             if not path:
                 return None
+        if isinstance(self.selection, VolumeSelection):
+            return self._extractVolumeSelection(path)
         from vtkmodules.vtkIOXML import vtkXMLUnstructuredGridWriter
         writer = vtkXMLUnstructuredGridWriter()
         writer.SetFileName(str(path))
@@ -462,7 +616,22 @@ class ViewportTools(QObject):
         self._tell(self.tr('Selection written to {}').format(path))
         return path
 
+    def _extractVolumeSelection(self, path):
+        """The server writes the selected cells of the volume (``select.export``)."""
+        from foamflow.view.results.volume_refs import blockingOr
+        selection = self.selection
+
+        def written(result):
+            if result.value is None:
+                self._tell(self.tr('Could not write {}').format(path))
+                return None
+            self._tell(self.tr('Selection written to {}').format(path))
+            return path
+        return blockingOr('select.export', {'handle': selection.handle, 'path': str(path)}, selection.ref,
+                          written, owner=self, name='extract selection')
+
     def clearSelection(self):
+        self._releaseSelection()
         self.selection = None
         self.highlight.clear()
         if self._selectionDialog is not None:
@@ -596,7 +765,10 @@ class ViewportTools(QObject):
         self.cancelTool()
         self.measurements.clear()
         self.highlight.clear()
+        self._releaseSelection()
         self.selection = None
+        if self._volumes is not None:
+            self._volumes.release()
         if self._stereo != 'off':
             layers.applyStereo(self.renderWindow(), 'off')
             self._stereo = 'off'
@@ -693,19 +865,40 @@ class ViewportTools(QObject):
 
 
 def _append(pieces):
-    if not pieces:
-        return None
-    if len(pieces) == 1:
-        return pieces[0]
-    from vtkmodules.vtkFiltersCore import vtkAppendFilter
-    append = vtkAppendFilter()
-    for piece in pieces:
-        append.AddInputData(piece)
-    append.Update()
-    out = append.GetOutput()
-    copy = type(out)()
-    copy.DeepCopy(out)
-    return copy
+    from foamflow.volume_ops import _pick
+    return _pick.appendCells(pieces)
+
+
+def localModeNow() -> bool:
+    from foamflow.view.results.volume_refs import localMode
+    return localMode()
+
+
+class VolumeSelection:
+    """Cells selected through the depth (R11.14 A2.4 P4).  The cells stay where
+    the volume is held; the window keeps their surface (the highlight), the
+    counts, the bounds and the field statistics.  ``select.export`` writes them."""
+
+    def __init__(self, ref, handle: str, result):
+        import numpy as np
+        info = result.info
+        self.ref = ref
+        self.handle = handle
+        self.surface = result.value
+        self.ids = np.asarray(info.get('ids', ()), dtype=np.int64)
+        self._nCells = int(info.get('nCells', self.ids.size))
+        self._nPoints = int(info.get('nPoints', 0))
+        self._bounds = tuple(info.get('bounds') or (0.0, -1.0, 0.0, -1.0, 0.0, -1.0))
+        self.statistics = list(info.get('statistics') or ())
+
+    def GetNumberOfCells(self) -> int:
+        return self._nCells
+
+    def GetNumberOfPoints(self) -> int:
+        return self._nPoints
+
+    def GetBounds(self):
+        return self._bounds
 
 
 # ---------------------------------------------------------------------------

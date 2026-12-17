@@ -104,6 +104,13 @@ class PhasePhysicalProperties(DictionaryFile):
                                 coeffs[child.tag.rsplit('}', 1)[-1]] = text
                 if coeffs and visc_model != 'slurry':
                     self._data[f'{visc_model}Coeffs'] = coeffs
+                if 'BinghamPlasticCoeffs' in self._data:
+                    # D-BINGHAM (r1119-b): BinghamPlastic derives from plastic;
+                    # the plastic base constructor reads coeffDict() while type()
+                    # is still "plastic" (plastic.C:60-72), so the coefficients
+                    # must answer both plasticCoeffs and BinghamPlasticCoeffs, as
+                    # in all three v13 tutorials (dahl, mixerVessel2DMRF, tank3D).
+                    self._data['"(plastic|BinghamPlastic)Coeffs"'] = self._data.pop('BinghamPlasticCoeffs')
             elif tSpec == TransportSpecification.CONSTANT or MaterialDB.isNonNewtonianSpecification(tSpec):
                 # FA-RL1-18: v13 physicalProperties.<phase> selects only `constant`
                 # (src/physicalProperties/viscosityModels/constant); a non-Newtonian

@@ -16,7 +16,6 @@ from typing import List, Optional, Tuple
 
 from vtkmodules.vtkCommonCore import vtkPoints, vtkFloatArray, vtkIdTypeArray
 from vtkmodules.vtkCommonDataModel import vtkPolyData, vtkCellArray
-from vtkmodules.vtkFiltersFlowPaths import vtkStreamTracer
 from vtkmodules.vtkFiltersCore import vtkAppendPolyData
 from vtkmodules.vtkIOLegacy import vtkPolyDataReader
 
@@ -159,76 +158,17 @@ class TracerConfig:
     initialStepLength: float = 0.01
 
 
-def buildStreamTracer(inputPort, seeds: vtkPolyData, cfg: TracerConfig) -> vtkStreamTracer:
-    tracer = vtkStreamTracer()
-    tracer.SetInputConnection(inputPort)
-    tracer.SetSourceData(seeds)
-    tracer.SetInputArrayToProcess(0, 0, 0, 0, cfg.vectorArray)
-
-    if cfg.direction == IntegrationDirection.FORWARD:
-        tracer.SetIntegrationDirectionToForward()
-    elif cfg.direction == IntegrationDirection.BACKWARD:
-        tracer.SetIntegrationDirectionToBackward()
-    else:
-        tracer.SetIntegrationDirectionToBoth()
-
-    if cfg.integratorOrder == 2:
-        tracer.SetIntegratorTypeToRungeKutta2()
-    elif cfg.integratorOrder == 4:
-        tracer.SetIntegratorTypeToRungeKutta4()
-    else:
-        tracer.SetIntegratorTypeToRungeKutta45()
-
-    tracer.SetMaximumNumberOfSteps(int(cfg.maxSteps))
-    tracer.SetMaximumPropagation(float(cfg.maxLength))
-    tracer.SetTerminalSpeed(float(cfg.terminalSpeed))
-    tracer.SetInitialIntegrationStep(float(cfg.initialStepLength))
-    tracer.SetComputeVorticity(True)   # enables ribbon twist + vorticity color
-    return tracer
-    # Output point data includes 'IntegrationTime' (time-of-flight) and
-    # cell data 'SeedIds' for per-line coloring (G-P5).
+# R11.14 A2.4 P3: the tracer builders live with the volume operations
+# (foamflow.volume_ops.flow_ops); the names stay here for their callers.
+from foamflow.volume_ops.flow_ops import buildStreamTracer  # noqa: E402,F401
 
 
 # ====================================================================== #
 # Oil-flow / surface-restricted pathlines (R2-T6, G-P7)
 # ====================================================================== #
-#: GH RS (S-D4): oil-flow step in cell lengths, and the length limit
-OIL_FLOW_STEP, OIL_FLOW_MIN_STEP, OIL_FLOW_MAX_STEP = 0.5, 0.05, 1.0
-OIL_FLOW_LENGTHS = 4.0            # x patch diagonal, when no length is typed
-OIL_FLOW_AUTO_LENGTH = 1.0e9      # TracerConfig maxLength at or above this: automatic
-
-
-def buildOilFlowTracer(surfacePolyData: vtkPolyData, seeds: vtkPolyData,
-                       cfg: TracerConfig, shearArray: str = 'wallShearStress'
-                       ) -> vtkStreamTracer:
-    """Trace surface-restricted pathlines on a wall patch using the wall
-    shear-stress direction field (generated on demand via the FO registry).
-
-    Limitation (documented): uses the steady wall field of the current time.
-    """
-    tracer = vtkStreamTracer()
-    tracer.SetInputData(surfacePolyData)
-    tracer.SetSourceData(seeds)
-    tracer.SetInputArrayToProcess(0, 0, 0, 0, shearArray)
-    tracer.SetSurfaceStreamlines(True)          # constrain to the surface
-    tracer.SetIntegrationDirectionToBoth()
-    # GH RS (S-D4): a fixed RK4 step of 0.01 cell x 2000 steps stopped every
-    # line after about 20 cells.  Adaptive steps of 0.05..1 cell (from 0.5) and,
-    # without a typed limit, a maximum length of 4 x the patch size.
-    tracer.SetIntegratorTypeToRungeKutta45()
-    tracer.SetIntegrationStepUnit(vtkStreamTracer.CELL_LENGTH_UNIT)
-    tracer.SetInitialIntegrationStep(OIL_FLOW_STEP)
-    tracer.SetMinimumIntegrationStep(OIL_FLOW_MIN_STEP)
-    tracer.SetMaximumIntegrationStep(OIL_FLOW_MAX_STEP)
-    tracer.SetMaximumNumberOfSteps(int(cfg.maxSteps))
-    maxLength = float(cfg.maxLength)
-    if not (0 < maxLength < OIL_FLOW_AUTO_LENGTH):
-        maxLength = OIL_FLOW_LENGTHS * max(surfacePolyData.GetLength(), 1e-12)
-    tracer.SetMaximumPropagation(maxLength)
-    tracer.SetTerminalSpeed(float(cfg.terminalSpeed))
-    tracer.SetComputeVorticity(False)
-    return tracer
-
+from foamflow.volume_ops.flow_ops import (  # noqa: E402,F401  (R11.14 A2.4 P3)
+    OIL_FLOW_AUTO_LENGTH, OIL_FLOW_LENGTHS, OIL_FLOW_MAX_STEP, OIL_FLOW_MIN_STEP, OIL_FLOW_STEP,
+    buildOilFlowTracer)
 
 
 # ====================================================================== #

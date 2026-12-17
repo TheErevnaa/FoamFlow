@@ -484,3 +484,30 @@ def _tracked_velocity(v: dict) -> dict:
         raise ValueError('Velocity field must be the name of one vector field, for example U, U.water or '
                          'reconstruct(phi).')
     return {} if name == 'U' else {'velocity': name}
+
+
+# D-FMPH (r1119-b): the phase of a force monitor on a multiphaseEuler region (v13 forcesBase.C:658-680 `phase`).
+# '' = Automatic (the region's first phase, see forces.applyMultiphaseForces). At the end: no cited line above moves.
+_KIND_ROWS['force']['phase'] = ''
+_advanced_values_without_phase = advanced_values
+_read_advanced_without_phase = read_advanced
+
+
+def advanced_values(kind: str, options: dict) -> dict:  # noqa: F811
+    out = _advanced_values_without_phase(kind, options)
+    if kind == 'force':
+        out['phase'] = str(options.get('phase') or '')
+    return out
+
+
+def read_advanced(kind: str, write_control: str, values: dict) -> dict:  # noqa: F811
+    options = _read_advanced_without_phase(kind, write_control, values)
+    if kind == 'force' and (phase := str((values or {}).get('phase') or '').strip()):
+        if len(phase.split()) != 1:
+            raise ValueError('Phase: enter one phase name')
+        options['phase'] = phase
+    return options
+
+
+advanced_values.__wrapped__ = _advanced_values_without_phase
+read_advanced.__wrapped__ = _read_advanced_without_phase

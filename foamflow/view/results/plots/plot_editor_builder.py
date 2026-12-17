@@ -381,7 +381,7 @@ class PlotBuilderMixin:
         out = []
         if self._experiment.isChecked() and self._experimentFile:
             try:
-                out.append((self.tr('Experiment'), plot_builder.readXYFile(self._experimentFile)))
+                out.append((self.tr('Experiment'), plot_builder.readXYFile(_casePath(self._experimentFile))))   # FF-1119o
             except Exception as exc:
                 logger.warning('experiment data: %s', exc)
                 self._experiment.setText(self.tr('{0} - not read: {1}').format(
@@ -686,7 +686,7 @@ class PlotBuilderMixin:
         path = tab._file.text().strip()
         if not path:
             raise ValueError(self.tr('Choose the series file.'))
-        df = pp.readOutputSeries(path)
+        df = pp.readOutputSeries(_casePath(path))   # FF-1119o: a case-relative file as results().plots reads it
         column = tab._column.text().strip() or pp._firstColumn(df)
         if column not in df.columns:
             raise ValueError(self.tr('Column "{0}" not found. Available: {1}').format(
@@ -715,13 +715,13 @@ class PlotBuilderMixin:
             bar = self._histBar
             if bar._source.currentData() == 'particles':
                 return _particleFrameAt(bar, time, _currentRegion(self))
-            internal = await pp._readInternalMesh(time, *_regionOf(self))
+            region = ''.join(_regionOf(self))   # FF-1116l: plot.frame 'hist' where the volume is held
+            volume = await pp._plotVolume(time, region)
             quantity = (series[0] if series else '') or self._tabs['hist']._field.text().strip()
-            volumes = pp._cellVolumes(internal) if self._weight.currentData() == 'vol' else None
-            if volumes is not None and len(volumes) != internal.GetNumberOfCells():
-                volumes = None
-            frame = plot_builder.histogramFrame(internal, quantity, self._tabs['hist']._bins.value(),
-                                                self._weight.currentData(), volumes)
+            frame = await pp._frameVolume(volume, {'frame': 'hist', 'quantity': quantity,
+                                                   'bins': int(self._tabs['hist']._bins.value()),
+                                                   'weight': self._weight.currentData()}, region)
+            # (the cell volumes and their count check run in plot.frame, as the API asks it)
             if frame is None:
                 raise ValueError(self.tr('Field "{0}" not found.').format(quantity))
             return _collectNote(self, frame, time)
@@ -729,8 +729,8 @@ class PlotBuilderMixin:
             xq, yq = self._scatter.xQuantity(), (series[0] if series else '')
             if not xq or not yq:
                 raise ValueError(self.tr('Pick the X field (2) and the Y field (3).'))
-            internal = await pp._readInternalMesh(time, *_regionOf(self))
-            frame = plot_builder.scatterFrame(internal, xq, yq)
+            frame = await pp._frameVolume(await pp._plotVolume(time, ''.join(_regionOf(self))),   # FF-1116l
+                                          {'frame': 'scatter', 'x': xq, 'y': yq}, ''.join(_regionOf(self)))
             if frame is None:
                 raise ValueError(self.tr('Field "{0}" or "{1}" not found.').format(xq, yq))
             return frame
@@ -741,7 +741,7 @@ class PlotBuilderMixin:
     async def _probeLine(self, time):
         pp = _pp()
         xy = self._tabs['line']
-        internal = await pp._readInternalMesh(time, *_regionOf(self))
+        volume = await pp._plotVolume(time, ''.join(_regionOf(self)))   # FF-1116l: probe.line where it is held
         p1 = np.array(pp._vec3(xy._p1.text()))
         p2 = np.array(pp._vec3(xy._p2.text(), (1, 0, 0)))
         n = plot_input_checks.lineSamples(p1, p2, xy._n.value())   # PLT-08
@@ -755,7 +755,7 @@ class PlotBuilderMixin:
         else:
             x, name = pts[:, 'xyz'.index(axis)], axis
         wanted = [f.strip() for f in xy._fields.text().split(',') if f.strip()]
-        data = pp._probeFrame(internal, pts, x, name, wanted)
+        data = await pp._probeVolume(volume, pts, x, name, wanted, ''.join(_regionOf(self)))
         if xy._cumulative.isChecked():
             for c in data.columns:
                 xs, cum = pp.cumulativeAlong(data.index.to_numpy(), data[c].to_numpy())
@@ -1371,3 +1371,9 @@ async def _saveLineSurfaceAsyncRouted(self):
 PlotBuilderMixin._saveLineSurfaceAsyncLocal = PlotBuilderMixin._saveLineSurfaceAsync
 _saveLineSurfaceAsyncRouted.__wrapped__ = PlotBuilderMixin._saveLineSurfaceAsyncLocal
 PlotBuilderMixin._saveLineSurfaceAsync = _saveLineSurfaceAsyncRouted
+
+
+def _casePath(text):
+    """FF-1119o: a plot's stored file path read against the case, as results().plots reads it."""
+    from foamflow.services.results import result_files
+    return str(result_files.case_path(text))

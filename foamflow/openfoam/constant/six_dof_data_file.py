@@ -140,3 +140,34 @@ def writeSixDoFDataFiles(motionFunctions, constantPath: Path, fileDB=None) -> li
             stream.write(record['text'])
         written.append(path)
     return written
+
+
+def missingTableProblems(motionFunctions, constantPath, fileDB=None) -> list:
+    """R11.19 D-6DOF: at Generate, why each sixDoFMotion table entry cannot be
+    read by OpenFOAM (the dialog and API check, tableEntryProblem, at write
+    time). A `file` naming constant/<name> needs the table imported with the
+    project or already in the case's constant/; otherwise every rank stops
+    `Cannot open file "$FOAM_CASE/constant/<name>"` (TableFileReader.C:107)."""
+    from foamflow.base.dynamic_mesh.motion_function import MotionFunctionType
+    problems = []
+    for f in motionFunctions:
+        if f.functionType != MotionFunctionType.SIX_DOF_MOTION:
+            continue
+        record = importedDataFile(f, fileDB)
+        importedName = record['fileName'] if record else None
+        sixDoF = f.sixDoF
+        for label, reference, columns in (
+                ('Translation', sixDoF.translationFile, sixDoF.translationColumns),
+                ('Rotation', sixDoF.rotationFile, sixDoF.rotationColumns)):
+            problem = tableEntryProblem(label, reference, columns, importedName, constantPath)
+            if problem and problem not in problems:
+                problems.append(problem)
+    return problems
+
+
+def missingTablesMessage(problems) -> str:
+    """The Generate refusal for missingTableProblems, with what makes it accepted."""
+    return ('Six-DoF motion (sixDoFMotion): ' + ' '.join(problems) + ' OpenFOAM 13 reads the table '
+            'file when the mesh moves (TableFileReader.C:107) and every rank stops "Cannot open file". '
+            'Import the table in the Six-DoF Motion dialog (Dynamic Mesh > motion definition > Import), '
+            'or with the API import_file of the motion function, then Generate again.')

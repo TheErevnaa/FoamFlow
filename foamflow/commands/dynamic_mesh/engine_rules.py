@@ -34,7 +34,7 @@ OUT_OF_BOUNDS = ('repeat', 'clamp')
 TEXT_KEYS = ('sliding', 'liner', 'piston_patches', 'piston_axis', 'con_rod_length', 'stroke', 'piston_frozen',
              'piston_static_frozen', 'piston_max_motion', 'piston_travel', 'piston_cosine', 'piston_moving_zones',
              'piston_frozen_zones', 'topo_times_include', 'topo_repeat', 'topo_time_delta',
-             'mesh_sequence_target_root', 'mesh_sequence_times_target', 'mesh_sequence_selected_base')
+             'mesh_sequence_times_target', 'mesh_sequence_selected_base')
 FLAG_KEYS = ('topo_enabled', 'mesh_sequence_enabled')
 CHOICES = {
     'piston_law': tuple(m.value for m in (MotionLawType.CRANK_CONNECTING_ROD, MotionLawType.TABLE)),
@@ -270,7 +270,7 @@ def engine_values(dm) -> dict:
         'topo_time_delta': str(topo.timeDelta),
         'mesh_sequence_enabled': bool(seq.enabled),
         'mesh_sequence_source': getattr(seq.sourceKind, 'value', None) or CHOICES['mesh_sequence_source'][0],
-        'mesh_sequence_target_root': seq.targetRoot, 'mesh_sequence_times_target': seq.meshTimesTarget,
+        'mesh_sequence_times_target': seq.meshTimesTarget,
         'mesh_sequence_base_policy': (getattr(seq.baseMeshPolicy, 'value', None)
                                       or CHOICES['mesh_sequence_base_policy'][0]),
         'mesh_sequence_selected_base': seq.selectedBaseTime,
@@ -419,7 +419,6 @@ def sequence_from(v: dict) -> MeshSequence:
     return MeshSequence(
         enabled=v['mesh_sequence_enabled'],
         sourceKind=MeshSequenceSourceKind(v['mesh_sequence_source']),
-        targetRoot=v['mesh_sequence_target_root'].strip(),
         meshTimesTarget=v['mesh_sequence_times_target'].strip(),
         baseMeshPolicy=MeshSequenceBaseMeshPolicy(v['mesh_sequence_base_policy']),
         selectedBaseTime=v['mesh_sequence_selected_base'].strip(),

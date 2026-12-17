@@ -1332,3 +1332,39 @@ def _remesh_outer_distance_refusal(body: str, outer: float, cap: float):
         f'on the remesh panel) when the buffer, not a fixed boundary, sets the limit.')
     return SetupRuleRefusal([_refusal(RULE_REMESH_OUTER_DISTANCE_ID, 'out_of_range', f'Rigid body "{body}"',
                                       message)])
+
+
+# ---- R11.19 D-6DOF (r1119-c, 2026-12-17; module tail, FF-H712, so no cited line moves) ----------------------
+# test_148_sloshingTank3D6DoF: a sixDoFMotion whose `file` names $FOAM_CASE/constant/6DoF.dat was written
+# although the table was never imported and was not in the case; every rank stopped "Cannot open file"
+# (TableFileReader.C:107). The dialog and the API (motion_rules.six_dof_table_problem) check it; a model
+# reaching Generate by another route (a replayed project) was not checked. Generate now refuses it with the
+# reason and what to do, before dynamicMeshDict is written.
+def _motionFunctionsOfRegion(self):
+    mesh = self._dynamicMesh.motionForRegion(self._rname) if self._rname else self._dynamicMesh
+    functions = [f for md in getattr(mesh, 'motionDefinitions', []) for f in md.motionFunctions]
+    functions += [f for mb in getattr(mesh, 'movingBoundaries', []) for f in mb.motionFunctions]
+    return functions
+
+
+def _refuseMissingSixDoFTables(self):
+    from foamflow.openfoam.constant.six_dof_data_file import missingTableProblems, missingTablesMessage
+    functions = _motionFunctionsOfRegion(self)
+    if not functions:
+        return
+    problems = missingTableProblems(functions, FileSystem.caseRoot() / 'constant')
+    if problems:
+        raise ValueError(missingTablesMessage(problems))
+
+
+_writeWithoutSixDoFTableCheck = DynamicMeshDict._write
+
+
+def _writeRefusingMissingSixDoFTables(self, processorNo=None):
+    if self._data:
+        _refuseMissingSixDoFTables(self)
+    return _writeWithoutSixDoFTableCheck(self, processorNo)
+
+
+DynamicMeshDict._refuseMissingSixDoFTables = _refuseMissingSixDoFTables
+DynamicMeshDict._write = _writeRefusingMissingSixDoFTables

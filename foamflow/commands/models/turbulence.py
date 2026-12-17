@@ -639,3 +639,75 @@ save.__wrapped__ = _save_any_text
 from ..save_rules import carries as _carries  # noqa: E402
 
 save = _carries('models.turbulence.save', 'U-O2-MOMENTUM-TRANSPORT', 'U-O2-THERMOPHYSICAL-TRANSPORT')(save)
+
+
+# R11.17 v2, FF-1119d (owner yes 2026-12-16): the single-component LAMINAR heat flux model. Default: no
+# constant/thermophysicalTransport, so v13 selects unityLewisFourier (laminarThermophysicalTransportModel.C:105-116);
+# 'Fourier' writes `laminar { model Fourier; }` (Fourier.C:100-146). Stored at
+# validation/species_transport_rules.LAMINAR_MODEL_XPATH; read by file_written and the writer. A mixture region
+# and a turbulent region do not read it.
+LAMINAR_TTM_KEY = 'laminar_thermophysical_transport'
+_shown_before_ff1119d = shown
+
+
+def shown(db) -> dict:  # noqa: F811
+    from foamflow.openfoam.validation.species_transport_rules import laminar_model
+    out = _shown_before_ff1119d(db)
+    out[LAMINAR_TTM_KEY] = laminar_model(db)
+    return out
+
+
+shown.__wrapped__ = _shown_before_ff1119d
+
+
+def _check_laminar_ttm(value):
+    from foamflow.openfoam.validation.species_transport_rules import LAMINAR_MODELS
+    if value is not None and value not in LAMINAR_MODELS:
+        _refuse(LAMINAR_TTM_KEY, 'not_a_choice',
+                f"{LAMINAR_TTM_KEY} must be one of {', '.join(LAMINAR_MODELS)}, not {value!r}")
+
+
+_carried_before_ff1119d = save
+_save_before_ff1119d = save.__wrapped__          # the abl/stress refusal save, inside carries' transaction
+
+
+def _save_with_laminar_ttm(model=None, delta=None, coefficients=None, turbulence=None,
+                           raw_momentum_transport=None, raw_model_coeffs=None, optional=None,
+                           energy_prandtl_number=None, turbulent_schmidt_number=None, ou_force=None,
+                           wall_prandtl_number=None, delta_coefficients=None,
+                           laminar_thermophysical_transport=None) -> dict:
+    from foamflow.coredb import coredb
+    from foamflow.openfoam.validation.species_transport_rules import set_laminar_model
+    _check_laminar_ttm(laminar_thermophysical_transport)
+    out = _save_before_ff1119d(model=model, delta=delta, coefficients=coefficients, turbulence=turbulence,
+                               raw_momentum_transport=raw_momentum_transport, raw_model_coeffs=raw_model_coeffs,
+                               optional=optional, energy_prandtl_number=energy_prandtl_number,
+                               turbulent_schmidt_number=turbulent_schmidt_number, ou_force=ou_force,
+                               wall_prandtl_number=wall_prandtl_number, delta_coefficients=delta_coefficients)
+    if laminar_thermophysical_transport is not None:
+        set_laminar_model(coredb.CoreDB(), laminar_thermophysical_transport)
+    return out
+
+
+save = _carries('models.turbulence.save', 'U-O2-MOMENTUM-TRANSPORT',
+                'U-O2-THERMOPHYSICAL-TRANSPORT')(_save_with_laminar_ttm)
+_operations_before_ff1119d = operations
+
+
+def operations() -> list:  # noqa: F811
+    import dataclasses
+    ops = []
+    for op in _operations_before_ff1119d():
+        if op.id == 'models.turbulence.save':
+            from foamflow.openfoam.validation.species_transport_rules import LAMINAR_MODELS
+            op = dataclasses.replace(op, fn=save, params=tuple(op.params) + (
+                Param(LAMINAR_TTM_KEY, 'string', required=False, nullable=True, choices=LAMINAR_MODELS,
+                      description="the laminar heat flux of a single-component region (FF-1119d): "
+                                  "'openfoamDefault' writes no constant/thermophysicalTransport and OpenFOAM v13 "
+                                  "uses unityLewisFourier; 'Fourier' writes laminar { model Fourier; }. Read only "
+                                  "for a laminar, single-component region with energy on"),))
+        ops.append(op)
+    return ops
+
+
+operations.__wrapped__ = _operations_before_ff1119d

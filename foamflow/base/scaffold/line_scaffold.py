@@ -5,15 +5,11 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData
-from vtkmodules.vtkFiltersCore import vtkPointDataToCellData
-from vtkmodules.vtkFiltersParallelDIY2 import vtkProbeLineFilter
-from vtkmodules.vtkFiltersSources import vtkLineSource
 
 from foamflow.coredb import coredb
 from foamflow.coredb.libdb import E, nsmap
 from foamflow.base.scaffold.scaffold import Scaffold
-from foamflow_core.openfoam.polymesh import collectInternalMesh
-from foamflow_core.vtk_threads import vtk_run_in_thread
+from foamflow.volume_ops import scaffold_ops
 
 
 @dataclass
@@ -86,41 +82,17 @@ class LineScaffold(Scaffold):
     def removeElement(self):
         coredb.CoreDB().removeElement(Scaffold.SCAFFOLDS_PATH + '/lineScaffolds' + self.xpath())
 
+    def requestParams(self) -> dict:
+        """The plain inputs of ``scaffold.probe`` (R11.14 A2.4 P2)."""
+        return {'shape': 'line',
+                'point1': [float(self.point1X), float(self.point1Y), float(self.point1Z)],
+                'point2': [float(self.point2X), float(self.point2Y), float(self.point2Z)],
+                'samples': int(self.numberOfSamples),
+                'segments': displaySegments(self.numberOfSamples)}     # D-9
+
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
-        mesh = await collectInternalMesh(mBlock)
-
-        line = vtkLineSource()
-        line.SetPoint1(float(self.point1X), float(self.point1Y), float(self.point1Z))
-        line.SetPoint2(float(self.point2X), float(self.point2Y), float(self.point2Z))
-        line.UseRegularRefinementOn()
-        line.SetResolution(1)
-
-        probe = vtkProbeLineFilter()
-        if probe.GetController() is None:
-            # A5A-P7: vtkProbeLineFilter dereferences its controller; only main.py
-            # installs a global one, so any other entry (tests, API, embedding) crashed
-            # the process (access violation) on the first line preview / display.
-            from vtkmodules.vtkParallelCore import vtkDummyController
-            probe.SetController(vtkDummyController())
-        probe.SetInputData(mesh)
-        probe.SetSourceConnection(line.GetOutputPort())
-        probe.SetSamplingPattern(vtkProbeLineFilter.SAMPLE_LINE_UNIFORMLY)
-        # D-9: numberOfSamples is the number of POINTS (OpenFOAM lineUniform nPoints,
-        # point1..point2 inclusive, uniform).  LineResolution counts segments.
-        probe.SetLineResolution(displaySegments(self.numberOfSamples))
-        probe.PassPointArraysOn()
-        probe.PassFieldArraysOn()
-        probe.PassPartialArraysOn()
-        probe.AggregateAsPolyDataOn()
-
-        p2c = vtkPointDataToCellData()
-        p2c.PassPointDataOn()
-        p2c.ProcessAllArraysOn()
-        p2c.SetInputConnection(probe.GetOutputPort())
-
-        await vtk_run_in_thread(p2c.Update)
-
-        return p2c.GetOutput()
+        # R11.14 A2.4 P2: runs where the volume is (volume_ops request scaffold.probe).
+        return await scaffold_ops.dataSet('scaffold.probe', self.requestParams(), mBlock)
 
 
 def displaySegments(numberOfSamples) -> int:

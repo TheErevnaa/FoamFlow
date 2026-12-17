@@ -237,7 +237,7 @@ def readTableTimes(path) -> dict:
 
 def collectOutput(caseRoot: Path, foName: str, freshFiles) -> ReportOutput:
     """Read the fresh files of ``foName`` into a ReportOutput (no cleanup)."""
-    from foamflow.openfoam.post_processing.post_file_reader import readPostFile
+    from foamflow.openfoam.post_processing.post_file_reader import isPerPatchTable, readPostFile
 
     caseRoot = Path(caseRoot)
     ppRoot = caseRoot / 'postProcessing'
@@ -248,6 +248,8 @@ def collectOutput(caseRoot: Path, foName: str, freshFiles) -> ReportOutput:
         if owned is not None:
             rel = owned[1]
             try:
+                if isPerPatchTable(path):      # FF-1114e: readPostFile folds patches into columns; reports keep rows
+                    raise ValueError('a per-patch table')
                 output.frames[rel] = readPostFile(path)
             except Exception as e:     # a per-patch table, raw/xy/vtk, or malformed
                 table = readTableFile(path) or readProfileFile(path)    # FU-027: .xy profile

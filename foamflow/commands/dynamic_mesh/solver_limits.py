@@ -731,7 +731,7 @@ def motion_refusals(motion, where: str = '') -> list:     # noqa: F811
     from .rbd_rules import combination_refusals
     out = list(_motion_refusals_before_m4(motion, where))
     for text, reason, field in combination_refusals(motion):
-        out.insert(0, (where or ('Topology Tools' if field == 'topo_type' else 'Motion Type'), field, text))
+        out.insert(0, (where or ('Topology Tools' if field in ('topo_type', 'distributor_type') else 'Motion Type'), field, text))
         STORED_REASONS[text] = reason
     return out
 

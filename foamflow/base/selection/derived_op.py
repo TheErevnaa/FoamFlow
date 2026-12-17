@@ -199,46 +199,35 @@ def registerExpressionSlot() -> None:
 
 
 # ---------------------------------------------------------------- building
-async def _runVtk(fn):
-    """Run ``fn`` in the VTK worker thread when the GUI's VTK lock exists,
-    inline otherwise (a headless caller without an event-loop lock)."""
-    from foamflow_core import vtk_threads
-    if vtk_threads.vtkThreadLock is None:
-        return fn()
-    return await vtk_threads.vtk_run_in_thread(fn)
-
-
-async def _selection(scaffold, mBlock):
-    """(internal mesh, evaluation) of the stored selection on ``mBlock``."""
-    from foamflow.base.selection.cell_selection_eval import evaluate
+async def _request(kind: str, scaffold, mBlock):
+    """``kind`` (``selection.surface`` / ``selection.cells``) of the stored selection,
+    run where ``volume_ops`` holds ``mBlock`` (FF-1115z, R11.14 A2.4 P5): the graphic's
+    held volume, or the block given (held for this one request)."""
+    from foamflow.volume_ops import request
+    from foamflow.volume_ops._case_volume import volumeOf
+    from foamflow.volume_ops.number_ops import selectionParams
     errors = selectionErrors(scaffold)
     if errors:
         raise ValueError(errors[0])
     defn = definitionOf(scaffold)
-    block, internal = regionMesh(mBlock, defn.region)
-    root = caseRoot()
-    resolver = makeExpressionResolver(defn)
-
-    def build():
-        return evaluate(defn, block, internal, caseRoot=root, fieldResolver=resolver)
-    evaluation = await _runVtk(build)
-    if evaluation.status == 'unavailable':
-        raise ValueError(f'{scaffold.name}: {evaluation.reason}')
-    return internal, evaluation
+    params = selectionParams(defn, resolver=makeExpressionResolver(defn), caseRoot=caseRoot())
+    async with volumeOf(mBlock) as ref:
+        res = await request(kind, params, ref)
+    if res.info.get('status') == 'unavailable':
+        raise ValueError(f'{scaffold.name}: {res.reason}')
+    return res
 
 
 async def selectionSurface(scaffold, mBlock):
-    """The outer surface of the selected cells (what a graphic shows)."""
-    from foamflow.base.selection.cell_selection_eval import exterior
-    internal, evaluation = await _selection(scaffold, mBlock)
-    return await _runVtk(lambda: exterior(internal, evaluation))
+    """The outer surface of the selected cells (what a graphic shows).  On a
+    case read from processor folders the faces between processors are not
+    part of it (FF-1116a)."""
+    return (await _request('selection.surface', scaffold, mBlock)).value
 
 
 async def selectionCells(scaffold, mBlock):
     """The selected volume cells with every array plus ``Volume`` (what Export writes)."""
-    from foamflow.base.selection.cell_selection_eval import extract
-    internal, evaluation = await _selection(scaffold, mBlock)
-    return await _runVtk(lambda: extract(internal, evaluation))
+    return (await _request('selection.cells', scaffold, mBlock)).value['cells']
 
 
 # ---------------------------------------------------------------- dispatch seam

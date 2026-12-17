@@ -2246,3 +2246,37 @@ del _name, _fn
 from . import surface_editor_frame as _gw6Frame  # noqa: E402
 
 _gw6Frame.install(_sys.modules[__name__])
+
+
+# ==== R11.14 win tail block: "Snap to cell centre" answers on the first Apply ======================
+# Appended, not moved (FF-H712).  Server mode: the nearest cell centre is asked for and awaited before
+# the form is read, so the first Apply stores the snapped point (no "apply again").
+async def _prepareSnap(self):
+    try:
+        if self._kind != 'point' or self.method() == 'face':
+            return
+        snap = self._edits.get('snap')
+        if snap is None or snap.currentData() != 'cell':
+            return
+        point = self._vec('pt', 'Point')
+        await geo.prepareNearestCellCentre(point, geo.internalMesh())
+    except (FormError, geo.GeometryError, LookupError):
+        return      # the form reports it as before
+    except Exception:   # noqa: BLE001 - the form's own path reports a failure
+        logger.debug('surface editor: snap prepare failed', exc_info=True)
+
+
+_saveAsyncNoSnapPrepare = SurfaceEditor.saveAsync
+
+
+async def _saveAsyncPreparingSnap(self):
+    await self._prepareSnap()
+    return await _saveAsyncNoSnapPrepare(self)
+
+
+_saveAsyncPreparingSnap.__name__ = 'saveAsync'
+_saveAsyncPreparingSnap.__qualname__ = 'SurfaceEditor.saveAsync'
+_saveAsyncPreparingSnap.__wrapped__ = _saveAsyncNoSnapPrepare
+SurfaceEditor._prepareSnap = _prepareSnap
+SurfaceEditor.saveAsync = _saveAsyncPreparingSnap
+# ==== end of the R11.14 win tail block ==============================================================

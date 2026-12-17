@@ -8,15 +8,12 @@ interpolated fields), a pathline seed and a plot source.
 from dataclasses import dataclass
 from uuid import UUID
 
-from vtkmodules.vtkCommonCore import vtkPoints
-from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkMultiBlockDataSet, vtkPolyData
-from vtkmodules.vtkFiltersCore import vtkProbeFilter
+from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet, vtkPolyData
 
 from foamflow.coredb import coredb
 from foamflow.coredb.libdb import E, nsmap
 from foamflow.base.scaffold.scaffold import Scaffold
-from foamflow_core.openfoam.polymesh import collectInternalMesh
-from foamflow_core.vtk_threads import vtk_run_in_thread
+from foamflow.volume_ops import scaffold_ops
 
 
 @dataclass
@@ -63,23 +60,10 @@ class PointScaffold(Scaffold):
         coredb.CoreDB().removeElement(Scaffold.SCAFFOLDS_PATH + '/pointScaffolds'
                                       + self.xpath())
 
+    def requestParams(self) -> dict:
+        """The plain inputs of ``scaffold.probe`` (R11.14 A2.4 P2)."""
+        return {'shape': 'point', 'point': [float(self.pointX), float(self.pointY), float(self.pointZ)]}
+
     async def getDataSet(self, mBlock: vtkMultiBlockDataSet) -> vtkPolyData:
-        mesh = await collectInternalMesh(mBlock)
-
-        points = vtkPoints()
-        points.InsertNextPoint(float(self.pointX), float(self.pointY), float(self.pointZ))
-        poly = vtkPolyData()
-        poly.SetPoints(points)
-        verts = vtkCellArray()
-        verts.InsertNextCell(1)
-        verts.InsertCellPoint(0)
-        poly.SetVerts(verts)
-
-        probe = vtkProbeFilter()
-        probe.SetInputData(poly)
-        probe.SetSourceData(mesh)
-        probe.PassPointArraysOn()
-        probe.PassFieldArraysOn()
-
-        await vtk_run_in_thread(probe.Update)
-        return probe.GetOutput()
+        # R11.14 A2.4 P2: runs where the volume is (volume_ops request scaffold.probe).
+        return await scaffold_ops.dataSet('scaffold.probe', self.requestParams(), mBlock)

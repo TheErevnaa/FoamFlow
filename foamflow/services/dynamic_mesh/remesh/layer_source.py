@@ -48,16 +48,9 @@ class LayerSource:
 
 
 def parse_label_list(path) -> np.ndarray:
-    """Read an ASCII labelList file (FoamFile header optional). Raises ValueError
+    """Read a labelList file, ASCII (FoamFile header optional) or binary (FF-1114r). Raises ValueError
     (PolyMeshFormatError/BinaryMeshError are ValueErrors) on anything unreadable."""
-    path = str(path)
-    text = polymesh_io._read_text(path)
-    if polymesh_io._HEADER_RE.search(text):
-        _, body = polymesh_io._split_header(text, path)
-    else:
-        body = polymesh_io._LINE_COMMENT_RE.sub(' ', polymesh_io._BLOCK_COMMENT_RE.sub(' ', text))
-    arr, _ = polymesh_io._read_flat_list(body, 0, np.int64, path)
-    return arr
+    return polymesh_io.read_label_list(path)
 
 
 def _validate(values, n_cells: int) -> np.ndarray:

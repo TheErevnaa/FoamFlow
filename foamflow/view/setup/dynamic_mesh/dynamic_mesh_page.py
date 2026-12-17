@@ -1044,3 +1044,12 @@ def _afterUpdatePageGw6(self):
 from foamflow.view.setup import gw6_regroup as _gw6  # noqa: E402
 _gw6.wrap_method(DynamicMeshPage, '_updatePage', _afterUpdatePageGw6)
 _gw6.wrap_method(DynamicMeshPage, '__init__', _regroupDynamicMesh)
+
+
+# owner 2026-12-17 (lane r1119-f): the engine page's read-only "Mesh Location" follows the region edited here
+# (the Topology Tools panel reads it from the motion it loads).
+def _afterUpdatePageMeshLocation(self):
+    self._enginePage.setMeshRegion(self._rname)
+
+
+_gw6.wrap_method(DynamicMeshPage, '_updatePage', _afterUpdatePageMeshLocation)
