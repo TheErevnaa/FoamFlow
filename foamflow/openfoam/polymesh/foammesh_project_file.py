@@ -37,6 +37,10 @@ PROJECT_CONTAINER = 2
 FLAG_PROJECT = 0x0004
 HANDOFF_PART = 'handoff'
 HANDOFF_PREFIX = 'foammesh/handoff/'
+#: The project's own mesh part: a container-1 stream whose zip root holds ``constant/polyMesh/*``. Read when
+#: the project holds no ``handoff`` part (the person saved the meshed project but never pressed Open in
+#: FoamFlow).
+MESH_PART = 'mesh'
 
 PROJECT_HEADER = struct.Struct('<8sHHIQI')
 SLOT = struct.Struct('<QQII')
@@ -52,8 +56,8 @@ _MAX_DIRECTORY_BYTES = 16 * 1024 * 1024
 
 
 def no_handoff_reason(name: str) -> str:
-    return (f'{name} is a FoamMesh project that holds no mesh hand-off yet. Export it from FoamMesh first '
-            f'(Export > FoamMesh file), save the project, then open it here.')
+    return (f'{name} is a FoamMesh project that holds no mesh yet. In FoamMesh, open the Export page and press '
+            f'Open in FoamFlow (it writes the hand-off into the project), then open it here.')
 
 
 def _damaged() -> ff.FoamMeshFileError:
@@ -68,6 +72,7 @@ class StreamPart:
         self._base = base
         self.length = length
         self._position = 0
+        self.kind = HANDOFF_PART     # which project part this is: HANDOFF_PART or MESH_PART
 
     def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
         start = {io.SEEK_SET: 0, io.SEEK_CUR: self._position, io.SEEK_END: self.length}[whence]
@@ -127,7 +132,8 @@ def _read_directory_document(stream, offset: int, length: int, name: str, keys: 
 
 
 def handoff_part(stream, name: str, keys: dict) -> StreamPart:
-    """The ``handoff`` part of the project file open as *stream*: a complete container-1 stream.
+    """The ``handoff`` part of the project file open as *stream*: a complete container-1 stream. When the
+    project holds no ``handoff`` part, its ``mesh`` part instead (``part.kind`` says which).
 
     Raises ``no_handoff`` when the project has no such part, ``unknown_key``, ``unsupported_directory`` or
     ``damaged``."""
@@ -161,10 +167,15 @@ def handoff_part(stream, name: str, keys: dict) -> StreamPart:
                     or any(start < other_end and other_start < end for other_start, other_end in places):
                 raise _damaged()
             places.append((start, end))
+        kind = HANDOFF_PART
         record = parts.get(HANDOFF_PART)
+        if record is None:
+            kind = MESH_PART
+            record = parts.get(MESH_PART)
         if record is None:
             raise ff.FoamMeshFileError('no_handoff', no_handoff_reason(name))
         part = StreamPart(stream, int(record['offset']), int(record['length']))
+        part.kind = kind
         expected = base64.b64decode(record['header'])
     except (KeyError, TypeError, ValueError) as error:
         raise _damaged() from error

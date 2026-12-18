@@ -5,7 +5,7 @@ Imported only when the local API is switched on (it loads fastapi).
 
 | Route | Command |
 |---|---|
-| ``GET  /v1/health`` | none: version, build, commit, catalogue hash (+ served), ready (no token) |
+| ``GET  /v1/health`` | none: version, build, commit, catalogue hash (+ served), project_folder, hosted, ready (no token) |
 | ``GET  /v1/catalogue`` | ``catalogue.get`` |
 | ``GET  /v1/fields/{id}`` | ``fields.get`` (``params`` from the query string) |
 | ``PUT  /v1/fields/{id}`` | ``fields.set`` (body ``{"value", "params"?, "label"?}``) |
@@ -235,7 +235,8 @@ def create_app(ctx: ApiContext, extensions: tuple = ()) -> FastAPI:
     @app.get('/v1/health')
     async def health():
         info = {'api': API_VERSION, 'name': 'FoamFlow', 'ready': ctx.ready.is_set()}
-        for key in ('version', 'build', 'commit', 'catalogue_hash', 'served_catalogue_hash'):
+        for key in ('version', 'build', 'commit', 'catalogue_hash', 'served_catalogue_hash', 'project_folder',
+                    'hosted'):
             info[key] = ctx.info.get(key)
         return respond(envelope.ok(None, info), 200)
 

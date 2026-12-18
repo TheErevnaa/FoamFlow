@@ -14,7 +14,8 @@ The signed message is the context string, a newline, then the challenge::
 Trusted public keys come from two places:
 
 * ``TRUSTED_CLIENT_KEYS`` below -- the keys a build of this application
-  trusts. It ships EMPTY. Whoever builds the application adds the public key
+  trusts. Since 1.1.2 it holds the Erevnaa.AI key (``erevnaa-foamflow-2026-11``);
+  before that it shipped EMPTY. Whoever builds the application adds the public key
   of each trusted local client there (key id -> raw 32-byte Ed25519 public
   key, base64). With the list empty and no per-launch key, no handshake can
   succeed and every route but ``/v1/health`` is refused: that is the safe
@@ -52,7 +53,7 @@ ALGORITHM = 'Ed25519'
 # THE TRUSTED CLIENT KEYS OF THIS BUILD.
 #
 # Key id -> raw 32-byte Ed25519 public key, base64 (44 characters).
-# Ships EMPTY on purpose. To let a trusted local client drive your build of
+# Shipped empty until 1.1.2; now the Erevnaa.AI key only. To let a trusted local client drive your build of
 # this application, add its PUBLIC key here, for example:
 #
 #     TRUSTED_CLIENT_KEYS = {
@@ -63,7 +64,11 @@ ALGORITHM = 'Ed25519'
 # Rotation: add the new key under a new id, release, move the client to it,
 # remove the old id in the next release.
 # ---------------------------------------------------------------------------
-TRUSTED_CLIENT_KEYS: dict = {}
+TRUSTED_CLIENT_KEYS: dict = {
+    # Erevnaa.AI, which shows FoamFlow in a tab of its project and drives it through its FoamFlow MCP server
+    # (hosted-window handover, 2026-12-18). Private half: %USERPROFILE%/.erevnaa/keys/foamflow-client-ed25519.pem
+    'erevnaa-foamflow-2026-11': 'ZO/+JkvB3fXWqSYKPld5YVQ47O0vpeXAA7nwSLM1tj0=',
+}
 
 #: The key id of the per-launch key handed over ``--api-trust-pipe``.
 LAUNCH_KEY_ID = 'launch'
@@ -127,7 +132,7 @@ class ClientTrust:
     # ------------------------------------------------------------------ makers
     @classmethod
     def shipped(cls, **kw) -> 'ClientTrust':
-        """The keys this build trusts (``TRUSTED_CLIENT_KEYS``; empty as shipped)."""
+        """The keys this build trusts (``TRUSTED_CLIENT_KEYS``)."""
         return cls(dict(TRUSTED_CLIENT_KEYS), **kw)
 
     @classmethod

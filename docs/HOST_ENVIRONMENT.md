@@ -66,3 +66,12 @@ the message names it, and no new run starts until the results are back or were l
 (`run.staged.release`). Nothing in the case folder is deleted.
 
 Moving-body remeshing always takes place in the case folder. Container runs cannot be staged: the setting is refused.
+
+## A project folder with a space
+
+OpenFOAM drops spaces and quotes from a case path, so a case under `N:\New folder` could not run. Since 1.1.2 a
+space in the project path is a warning only: every OpenFOAM command (meshing, decomposition, the solver serial or
+parallel, reconstruction, post-processing) reaches such a folder through a link without the space, made by the
+command itself in `/tmp/foamflow-case-links` inside the machine, and gets `-case <link>/...`. The case stays where
+it is: time folders, logs and process files are written in the case folder itself; nothing is copied. A staged run
+(above) is unchanged. Quotes and shell characters in a path stay refused. Code: `foamflow_core/case_link.py`.

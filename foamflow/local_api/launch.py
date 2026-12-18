@@ -19,11 +19,16 @@ Options::
 
     FoamFlow [project] [--api | --api-attach] [--api-port N]
              [--api-allow-root DIR]... [--api-discovery FILE]
-             [--api-trust-pipe NAME]
+             [--api-trust-pipe NAME] [--project-folder DIR]
 
 ``--api-port``, ``--api-allow-root`` and ``--api-discovery`` mean nothing
 unless the API is on (by option or by setting). A malformed option is
 logged and switches the API off for the launch; it never stops the window.
+
+``--project-folder DIR`` names the project the window was opened for (a host
+such as Erevnaa.AI passes it): new projects, Open and Save As start there,
+the API may touch it, and ``/v1/health`` reports it as ``project_folder``
+(``foamflow/coredb/project_folder.py``). It does not switch the API on.
 
 ``--api-trust-pipe NAME`` switches the API on for the launch, takes one
 per-launch public key from the launching program over that pipe and trusts
@@ -54,7 +59,8 @@ PORT_FLAG = '--api-port'
 ALLOW_ROOT_FLAG = '--api-allow-root'
 DISCOVERY_FLAG = '--api-discovery'
 TRUST_PIPE_FLAG = '--api-trust-pipe'
-_VALUE_FLAGS = (PORT_FLAG, ALLOW_ROOT_FLAG, DISCOVERY_FLAG, TRUST_PIPE_FLAG)
+PROJECT_FOLDER_FLAG = '--project-folder'
+_VALUE_FLAGS = (PORT_FLAG, ALLOW_ROOT_FLAG, DISCOVERY_FLAG, TRUST_PIPE_FLAG, PROJECT_FOLDER_FLAG)
 
 
 @dataclass(frozen=True)
@@ -66,12 +72,13 @@ class LaunchRequest:
     discovery_file: Optional[Path] = None
     problem: str = ''
     trust_pipe: Optional[str] = None
+    project_folder: Optional[Path] = None
 
 
 def parse_flags(arguments: Sequence[str]) -> tuple:
     """``(LaunchRequest, rest)``: the ``--api*`` options taken out of
     ``arguments``; ``rest`` keeps every other argument in order."""
-    rest, on, port, roots, discovery, problems, pipe = [], False, 0, [], None, [], None
+    rest, on, port, roots, discovery, problems, pipe, project = [], False, 0, [], None, [], None, None
     items = list(arguments)
     index = 0
     while index < len(items):
@@ -99,13 +106,16 @@ def parse_flags(arguments: Sequence[str]) -> tuple:
             elif name == TRUST_PIPE_FLAG:
                 pipe = value
                 on = True
+            elif name == PROJECT_FOLDER_FLAG:
+                project = Path(value).expanduser()
             else:
                 discovery = Path(value).expanduser()
         else:
             rest.append(item)
         index += 1
     problem = '; '.join(problems)
-    return LaunchRequest(on and not problem, port, tuple(roots), discovery, problem, pipe), rest
+    return LaunchRequest(on and not problem, port, tuple(roots), discovery, problem, pipe,
+                         project_folder=project), rest
 
 
 _request = LaunchRequest()
@@ -125,6 +135,9 @@ def takeLaunchFlags(argv: list) -> LaunchRequest:
         request = LaunchRequest(problem='unreadable options')
     if request.problem:
         logger.warning('Local API stays off: %s', request.problem)
+    if request.project_folder is not None:
+        from foamflow.coredb import project_folder
+        project_folder.take(request.project_folder)
     _request = request
     if request.trust_pipe and not request.problem:
         _begin_trust_pipe(request.trust_pipe)
@@ -268,10 +281,13 @@ class LocalApi:
             return False
         loop = self.loop or asyncio.get_event_loop()
         self.loop = loop
+        from foamflow.coredb import project_folder
         info = {'version': build_info.version, 'build': build_info.build, 'commit': build_info.commit,
-                'catalogue_hash': None, 'served_catalogue_hash': None}
+                'catalogue_hash': None, 'served_catalogue_hash': None, 'project_folder': project_folder.text(),
+                'hosted': project_folder.hosted()}
         self.ctx = ApiContext(token=secrets.token_urlsafe(32), bridge=GuiBridge(loop),
-                              runner=CommandRunner(AllowRoots(self.request.allow_roots), session=self._session),
+                              runner=CommandRunner(AllowRoots(self.request.allow_roots + project_folder.roots()),
+                                                   session=self._session),
                               info=info, trust=trust)
         try:
             srv = server_module.LocalApiServer(self.ctx, port=self.request.port,
@@ -478,7 +494,7 @@ def switch(on: bool) -> Optional[LocalApi]:
 
 __all__ = ['LaunchRequest', 'LocalApi', 'parse_flags', 'takeLaunchFlags', 'launchRequest', 'settingEnabled',
            'wanted', 'startAfterWindow', 'switch', 'current', 'ON_FLAGS', 'PORT_FLAG', 'ALLOW_ROOT_FLAG',
-           'DISCOVERY_FLAG', 'TRUST_PIPE_FLAG', 'default_extensions', 'bridgeWorkflowEvents', 'facadeProvider']
+           'DISCOVERY_FLAG', 'TRUST_PIPE_FLAG', 'PROJECT_FOLDER_FLAG', 'default_extensions', 'bridgeWorkflowEvents', 'facadeProvider']
 
 
 def _tell_pipe(self, why: str) -> None:

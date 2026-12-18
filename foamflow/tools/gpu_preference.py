@@ -193,6 +193,9 @@ def earlyCheck(argv: Optional[List[str]] = None, environ=None, *,
             entry['relaunched'] = True
         if not saveState(state, markerFile):
             relaunch = False                                # no marker, no relaunch: loop guard
+        if relaunch and str(environ.get('FOAMFLOW_HOST_WINDOW_FILE', '')).strip():
+            relaunch = False    # hosted: the host knows this process; the preference holds from the next start
+            logger.info('Hosted window: no relaunch for the graphics preference; it applies from the next start')
         if not relaunch:
             return action
         argv = list(argv if argv is not None else getattr(sys, 'orig_argv', sys.argv))

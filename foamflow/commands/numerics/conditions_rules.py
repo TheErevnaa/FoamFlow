@@ -369,15 +369,15 @@ def read(db, f=None) -> dict:
     v['improveStability'] = db.getAttribute(NC + '/highOrderTermRelaxation', 'disabled') == 'false'
     for name, _label in LOOP:
         v[name] = db.getValue(f'{NC}/{name}')
-    v['multiphaseMaxIterationsPerTimeStep'] = db.getValue(_mpn() + '/maxIterationsPerTimeStep')
+    v['multiphaseMaxIterationsPerTimeStep'] = _get(db, _mpn() + '/maxIterationsPerTimeStep', '1')
     fn = (_get(db, _mpn() + '/subCyclesFunction', '') or '').strip()
     if fn:
         v['multiphaseMaxIterationsPerTimeStep'] = fn
-    v['multiphaseNumberOfCorrectors'] = db.getValue(_mpn() + '/numberOfCorrectors')
-    semi = db.getValue(_mpn() + '/useSemiImplicitMules') == 'true'
+    v['multiphaseNumberOfCorrectors'] = _get(db, _mpn() + '/numberOfCorrectors', '1')
+    semi = _get(db, _mpn() + '/useSemiImplicitMules', 'true') == 'true'
     v['mulesSemiImplicit'], v['mullesExplicit'] = semi, not semi
     v['phaseInterfaceCompressionFactor'] = _get(db, _mpn() + '/phaseInterfaceCompressionFactor', '')  # UF-B
-    v['numberOfMulesIterations'] = db.getValue(_mpn() + '/numberOfMulesIterations')
+    v['numberOfMulesIterations'] = _get(db, _mpn() + '/numberOfMulesIterations', '3')
     v['implicitPhasePressure'] = str(_get(db, _mpn() + '/implicitPhasePressure', 'false')).strip().lower() \
         == 'true'
     for leaf, _label in MULES_LEAVES + MULES_EXTRA_LEAVES:
@@ -421,7 +421,7 @@ def context(db, f=None, v=None) -> dict:
     """What the page remembers from its load (see the module text)."""
     f = f or facts(db)
     stored = {l for l, _i in OPTIONAL_SCHEMES if db.exists(f'{NC}/discretizationSchemes/{l}')}
-    semi = db.getValue(_mpn() + '/useSemiImplicitMules') == 'true'    # the stored variant
+    semi = _get(db, _mpn() + '/useSemiImplicitMules', 'true') == 'true'    # the stored variant
     return {'optional_schemes_stored': stored, 'phase_pressure_offered': f['euler'], 'euler': f['euler'],
             'alpha_offered': f['alpha_offered'], 'alpha_edited': set(),
             'mules_auto_offered': f['mules_auto_offered'], 'mules_edited': False, 'mules_stored': semi}
@@ -1765,3 +1765,33 @@ def transient_factor_texts():
         return None
     db = coredb.CoreDB()
     return {control: transientRelaxationFactor(db, leaf) for control, leaf, _label in URF}
+
+
+# 1.1.2 (demo fix): a case with no region yet (no mesh, or an import still loading) has no
+# regions/region/multiphase, so the per-region multiphase numerics (FF-0841) have nowhere to go. The
+# save wrote them anyway and failed ("numberOfAlphaSpreadIterations could not be written ...
+# region[name=""]"), refusing the whole page. They are skipped until the region exists; every other
+# item is written as before. Appended so no register-cited line moves.
+import re as _re_mp  # noqa: E402
+
+_REGION_MULTIPHASE = _re_mp.compile(r'^(/regions/region\[name="[^"]*"\]/multiphase)(/|$)')
+
+
+def _missing_region_multiphase(xpath) -> bool:
+    m = _REGION_MULTIPHASE.match(str(xpath or ''))
+    if not m:
+        return False
+    from foamflow.coredb import coredb
+    try:
+        return not coredb.CoreDB().exists(m.group(1))
+    except Exception:
+        return False
+
+
+_queue_before_region_check = queue
+
+
+def queue(writer, items):  # noqa: F811
+    """``queue`` without the items that target a region's multiphase block that does not exist yet."""
+    return _queue_before_region_check(writer, [i for i in items if not (
+        len(i) > 1 and isinstance(i[1], str) and _missing_region_multiphase(i[1]))])

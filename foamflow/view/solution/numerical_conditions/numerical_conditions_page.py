@@ -973,7 +973,7 @@ class NumericalConditionsPage(ContentPage):
         self._ui.numberOfNonOrthogonalCorrectors.setText(db.getValue(self._xpath + '/numberOfNonOrthogonalCorrectors'))
 
         self._ui.multiphaseMaxIterationsPerTimeStep.setText(
-            db.getValue(self._mpXPath() + '/maxIterationsPerTimeStep'))
+            _mpValue(db, self._mpXPath() + '/maxIterationsPerTimeStep', '1'))
         try:  # GG-103: a stored Function1 count shows in place of the integer
             _fn = (db.getValue(self._mpXPath() + '/subCyclesFunction') or '').strip()
         except LookupError:
@@ -981,15 +981,15 @@ class NumericalConditionsPage(ContentPage):
         if _fn:
             self._ui.multiphaseMaxIterationsPerTimeStep.setText(_fn)
         self._ui.multiphaseNumberOfCorrectors.setText(
-            db.getValue(self._mpXPath() + '/numberOfCorrectors'))
-        if db.getValue(self._mpXPath() + '/useSemiImplicitMules') == 'true':
+            _mpValue(db, self._mpXPath() + '/numberOfCorrectors', '1'))
+        if _mpValue(db, self._mpXPath() + '/useSemiImplicitMules', 'true') == 'true':
             self._ui.mulesSemiImplicit.setChecked(True)
         else:
             self._ui.mullesExplicit.setChecked(True)
         self._ui.phaseInterfaceCompressionFactor.setText(
-            db.getValue(self._mpXPath() + '/phaseInterfaceCompressionFactor'))
+            _mpValue(db, self._mpXPath() + '/phaseInterfaceCompressionFactor', '1'))
         self._ui.numberOfMulesIterations.setText(
-            db.getValue(self._mpXPath() + '/numberOfMulesIterations')); self._phasePressure.load(db); self._mules.load(db); self._extras.load(db); self._writeSwitches.load(db)
+            _mpValue(db, self._mpXPath() + '/numberOfMulesIterations', '3')); self._phasePressure.load(db); self._mules.load(db); self._extras.load(db); self._writeSwitches.load(db)
         self._applyAlphaKeyVisibility()
 
         self._ui.absolutePressure.setText(db.getValue(self._xpath + '/convergenceCriteria/pressure/absolute'))
@@ -1079,21 +1079,25 @@ class NumericalConditionsPage(ContentPage):
         if not _route.routed():
             return False
         params = {'values': self._ruleValues(), 'context': _route.page_context(self._ruleContext()), **_mrmp_region_param(self)}
+        # 1.1.2: the boxes are non-blocking (AsyncMessageBox). A blocking QMessageBox inside this
+        # async save stalled every other task (the WSL keepalive, a Local API call) and crashed it
+        # with "Cannot enter into task".
+        from widgets.async_message_box import AsyncMessageBox
         try:
             result = _route.call('numerics.page.save_shown', params)
         except ValidationFailed as e:
             for _message in e.details.get('messages', ()):
-                QMessageBox.warning(self, self.tr(_message['title']), _message['text'])
+                await AsyncMessageBox().warning(self, self.tr(_message['title']), _message['text'])
             if e.details.get('store_refused'):
-                QMessageBox.critical(self, self.tr('Input Error'), e.message)
+                await AsyncMessageBox().critical(self, self.tr('Input Error'), e.message)
             elif not e.details.get('messages'):
-                QMessageBox.critical(self, self.tr('Input Error'), _route.writer_text(e))
+                await AsyncMessageBox().critical(self, self.tr('Input Error'), _route.writer_text(e))
             return False
         except CommandError as e:
-            QMessageBox.critical(self, self.tr('Input Error'), e.message)
+            await AsyncMessageBox().critical(self, self.tr('Input Error'), e.message)
             return False
         for _message in result['messages']:
-            QMessageBox.warning(self, self.tr(_message['title']), _message['text'])
+            await AsyncMessageBox().warning(self, self.tr(_message['title']), _message['text'])
         return True
         #
         #
@@ -3852,3 +3856,12 @@ def _load_ff1119a(self, *args, **kwargs):
 
 _load_ff1119a.__wrapped__ = _load_before_ff1119a
 NumericalConditionsPage._load = _load_ff1119a
+
+
+def _mpValue(db, xpath, fallback):
+    """1.1.2: a region's multiphase numerics, or the new-region default while the case has no region yet
+    (no mesh, or an import still loading); the load no longer fails on the missing element."""
+    try:
+        return db.getValue(xpath)
+    except LookupError:
+        return fallback

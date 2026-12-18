@@ -372,7 +372,7 @@ class WSLExecutor(OpenFOAMExecutor):
 
             # Check user is not root (UID 0) to avoid dynamic compilation security aborts
             cmd_id = self._bash_wrapper('id -u')
-            rc_id, stdout_id, stderr_id = await self._run_probe(
+            rc_id, stdout_id, stderr_id = await _run_probe_until_ok(self, 
                 "WSL user probe (id -u)", cmd_id, timeout=90
             )
             if rc_id != 0:
@@ -419,7 +419,7 @@ class WSLExecutor(OpenFOAMExecutor):
                 pass
 
             cmd = self._bash_wrapper('echo "WM_PROJECT_VERSION=$WM_PROJECT_VERSION"')
-            rc, stdout, stderr = await self._run_probe(
+            rc, stdout, stderr = await _run_probe_until_ok(self, 
                 "OpenFOAM environment probe (WM_PROJECT_VERSION)", cmd, timeout=90
             )
             if rc != 0:
@@ -1098,3 +1098,84 @@ def _solverWhenStaged(build):
 
 for _executorClass in (WSLExecutor, NativeExecutor):
     _executorClass.build_utility_command = _solverWhenStaged(_executorClass.build_utility_command)
+
+
+# ---------------------------------------------------------------------------
+# A case folder whose path holds a space (hosted-window handover item 3, foamflow_core/case_link.py): OpenFOAM
+# gets ``-case`` through a link without the space and works in the link folder (``env -C``), and the command
+# makes that link first. Not for a staged run
+# (the solver works in the staging folder) and not for programs that are not OpenFOAM's.
+from foamflow_core import case_link as _case_link  # noqa: E402
+
+
+def _seenPath(executor, case_path) -> str:
+    if isinstance(executor, WSLExecutor):
+        return executor.translate_case_path(case_path)
+    return Path(case_path).as_posix()
+
+
+def _seenArgs(executor, args) -> list:
+    return executor._translate_args(list(args)) if isinstance(executor, WSLExecutor) else [str(a) for a in args]
+
+
+def _linked(command: list, links: dict) -> list:
+    command = list(command)
+    command[-1] = f'{_case_link.prelude(links)} && {command[-1]}'
+    return command
+
+
+def _solverThroughLink(build):
+    def build_solver_command(self, solver_args, case_path):
+        if _workingFolder.get() or not solver_args or not _case_link.isOpenFoamProgram(solver_args[0]):
+            return build(self, solver_args, case_path)
+        links, case, args = _case_link.plan(_seenPath(self, case_path), _seenArgs(self, solver_args))
+        if not links:
+            return build(self, solver_args, case_path)
+        return _linked(build(self, _case_link.command(args, case), case_path), links)
+    build_solver_command.__doc__ = build.__doc__
+    build_solver_command.__wrapped__ = build
+    return build_solver_command
+
+
+def _utilityThroughLink(build):
+    def build_utility_command(self, utility, args, case_path):
+        if _workingFolder.get() or not _case_link.isOpenFoamProgram(utility):
+            return build(self, utility, args, case_path)
+        links, case, seen = _case_link.plan(_seenPath(self, case_path), _seenArgs(self, args))
+        if not links:
+            return build(self, utility, args, case_path)
+        return _linked(build(self, 'env', _case_link.command([utility, *seen], case)[1:], case_path), links)
+    build_utility_command.__doc__ = build.__doc__
+    build_utility_command.__wrapped__ = build
+    return build_utility_command
+
+
+def _parallelThroughLink(build):
+    def build_parallel_command(self, solver_args, case_path, np, hostfile=None):
+        if _workingFolder.get() or not solver_args or not _case_link.isOpenFoamProgram(solver_args[0]):
+            return build(self, solver_args, case_path, np, hostfile)
+        links, case, args = _case_link.plan(_seenPath(self, case_path), _seenArgs(self, solver_args))
+        if not links:
+            return build(self, solver_args, case_path, np, hostfile)
+        return _linked(build(self, _case_link.command(args, case), case_path, np, hostfile), links)
+    build_parallel_command.__doc__ = build.__doc__
+    build_parallel_command.__wrapped__ = build
+    return build_parallel_command
+
+
+for _executorClass in (WSLExecutor, NativeExecutor):
+    _executorClass.build_solver_command = _solverThroughLink(_executorClass.build_solver_command)
+    _executorClass.build_utility_command = _utilityThroughLink(_executorClass.build_utility_command)
+    _executorClass.build_parallel_command = _parallelThroughLink(_executorClass.build_parallel_command)
+
+
+async def _run_probe_until_ok(executor, label, cmd, timeout):
+    """wsl.exe now and then exits non-zero with no output while another wsl.exe call starts at the same
+    moment (a keepalive ping, a parallel probe); a silent failure is tried twice more before it counts."""
+    result = await executor._run_probe(label, cmd, timeout=timeout)
+    for _ in range(2):
+        if result[0] == 0 or (result[1] + result[2]).strip():
+            break
+        await asyncio.sleep(2)
+        result = await executor._run_probe(label, cmd, timeout=timeout)
+    return result

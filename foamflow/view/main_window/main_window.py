@@ -1982,11 +1982,11 @@ class MainWindow(TitleRowMixin, QMainWindow, DialogManagerMixin):
                 await loader.loadMesh()
 
             ParallelWorkspaceService.invalidate(self.tr('Mesh was loaded or replaced.'))
-            if Project.instance().np > 1:
-                result = await ParallelWorkspaceService.refresh()
-                if not result.success:
-                    raise RuntimeError(result.message)
             loaded = True
+            # np > 1: the workspace is prepared here; a fresh import has no time folder yet, so a failed
+            # preparation no longer fails the load (that deleted the new mesh and greyed Boundary
+            # Conditions); Run prepares it again.
+            await _prepareParallelAfterMeshLoad()
         except Exception as ex:
             progressDialog.finish(self.tr('Error occurred:\n' + str(ex)))
 
@@ -3096,11 +3096,11 @@ async def _loadMeshVF4(self) -> bool:
         await _meshStepAsyncVF4('mesh.import.load', {'loader': loader})
 
         ParallelWorkspaceService.invalidate(self.tr('Mesh was loaded or replaced.'))
-        if Project.instance().np > 1:
-            result = await ParallelWorkspaceService.refresh()
-            if not result.success:
-                raise RuntimeError(result.message)
         loaded = True
+        # np > 1: the workspace is prepared here; a fresh import has no time folder yet, so a failed
+        # preparation no longer fails the load (that deleted the new mesh and greyed Boundary
+        # Conditions); Run prepares it again.
+        await _prepareParallelAfterMeshLoad()
     except Exception as ex:
         progressDialog.finish(self.tr('Error occurred:\n' + str(ex)))
 
@@ -3922,3 +3922,21 @@ def _showFieldNoticesNonModal(self):
 
 
 MainWindow._showFieldNotices = _showFieldNoticesNonModal
+
+
+async def _prepareParallelAfterMeshLoad():
+    """With np > 1 the local MPI workspace is prepared after a mesh load. A fresh import has no time folder
+    yet (the fields come at Initialize), so the decomposition cannot be verified then; a failed preparation
+    no longer fails the load (that deleted the new mesh and left Boundary Conditions greyed). The workspace
+    stays stale and Run prepares it again."""
+    if Project.instance().np <= 1:
+        return
+    try:
+        result = await ParallelWorkspaceService.refresh()
+    except Exception:
+        logger.exception('Parallel workspace preparation after the mesh load failed; Run prepares it again')
+        return
+    if not result.success:
+        logger.warning('Parallel workspace not prepared after the mesh load (%s); Run prepares it again',
+                       result.message)
+        ParallelWorkspaceService.invalidate('Mesh was loaded; the parallel workspace is prepared at Run.')

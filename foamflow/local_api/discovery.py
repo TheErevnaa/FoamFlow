@@ -15,7 +15,12 @@ Content (``format`` 1)::
     {"format": 1, "api": "v1", "endpoint": "http://127.0.0.1:<port>",
      "host": "127.0.0.1", "port": <int>, "token": "<pairing token>",
      "pid": <int>, "version": "...", "build": <int>, "commit": "...",
+     "project_folder": "<--project-folder>" | null, "hosted": <bool>,
      "started_utc": "2026-11-17T10:00:00Z", "started_epoch": <float>}
+
+``pid`` is always this window's own process id, so a host that recorded the
+pid of the window it shows (``FOAMFLOW_HOST_WINDOW_FILE``; ``hosted`` is then
+true) can tell its window from one started by hand.
 
 Each file is written to a temporary name and renamed into place (atomic on
 the same volume), created with mode 0600. On Windows the mode cannot narrow
@@ -160,6 +165,7 @@ class Discovery:
         return {'format': FORMAT, 'api': 'v1', 'endpoint': f'http://127.0.0.1:{port}', 'host': '127.0.0.1',
                 'port': int(port), 'token': token, 'pid': self.pid,
                 'version': info.get('version'), 'build': info.get('build'), 'commit': info.get('commit'),
+                'project_folder': info.get('project_folder'), 'hosted': bool(info.get('hosted')),
                 'started_utc': datetime.fromtimestamp(now, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
                 'started_epoch': round(now, 3)}
 

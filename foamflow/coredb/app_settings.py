@@ -232,6 +232,9 @@ class AppSettings:
 
     @classmethod
     def getRecentLocation(cls):
+        from foamflow.coredb import project_folder      # --project-folder: dialogs start in the host's project
+        if project_folder.get() is not None:
+            return str(project_folder.get())
         return cls._get(SettingKey.RECENT_DIRECTORY, str(Path.home()))
 
     @classmethod

@@ -72,6 +72,9 @@ READ_MANIFEST_VERSIONS = (1, 2)
 OPENFOAM_ROOT = 'openfoam'
 SU2_ROOT = 'su2'
 MESH_ROOTS = (OPENFOAM_ROOT, SU2_ROOT)
+#: What is read from a project's 'mesh' part (zip root); the first four must be there.
+MESH_PART_FILES = ('constant/polyMesh/boundary', 'constant/polyMesh/faces', 'constant/polyMesh/owner',
+                   'constant/polyMesh/points', 'constant/polyMesh/neighbour')
 
 #: Decrypted chunks kept at once: the zip directory and the entry in hand.
 _CACHED_CHUNKS = 4
@@ -217,6 +220,7 @@ class FoamMeshFile:
         self._zip = None
         self._prefix = ''              # container 2: what stands before every hand-off entry name
         self._entries: dict = {}       # hand-off entry name -> ZipInfo
+        self.from_mesh_part = False    # container 2 without a hand-off: the mesh came from the 'mesh' part
 
     # ------------------------------------------------------------------ opening
     @classmethod
@@ -244,12 +248,15 @@ class FoamMeshFile:
             from foamflow.openfoam.polymesh import foammesh_project_file as project
             if version == project.PROJECT_CONTAINER:
                 self._stream = project.handoff_part(self._stream, name, keys)
-                self._prefix = project.HANDOFF_PREFIX
+                self.from_mesh_part = getattr(self._stream, 'kind', project.HANDOFF_PART) == project.MESH_PART
+                self._prefix = '' if self.from_mesh_part else project.HANDOFF_PREFIX
                 header = self._stream.read(HEADER_BYTES)
                 body = self._stream.length - HEADER_BYTES
             _magic, version, self.flags, self.key_id, prefix, chunk_bytes = HEADER.unpack(header)
             if self._prefix:
                 self.flags |= project_flags & FLAG_FROM_FOAMCAD
+            elif self.from_mesh_part:
+                self.flags = project_flags & FLAG_FROM_FOAMCAD
             if version != CONTAINER_VERSION:
                 raise FoamMeshFileError(
                     'unsupported_container',
@@ -276,6 +283,13 @@ class FoamMeshFile:
             except (zipfile.BadZipFile, EOFError, ValueError) as error:
                 raise FoamMeshFileError('damaged', DAMAGED) from error
             self._checkEntryNames()
+            if self.from_mesh_part:
+                self._entries = {f'{OPENFOAM_ROOT}/{i.filename}': i for i in self._zip.infolist()
+                                 if i.filename in MESH_PART_FILES}
+                if not all(f in self._zip.NameToInfo for f in MESH_PART_FILES[:4]):
+                    raise FoamMeshFileError('no_handoff', project.no_handoff_reason(name))
+                self._synthesizeManifest()
+                return self
             self._entries = {i.filename[len(self._prefix):]: i for i in self._zip.infolist()
                              if i.filename.startswith(self._prefix)}
             if self._prefix and not self.names():
@@ -353,6 +367,16 @@ class FoamMeshFile:
         if PROVENANCE_ENTRY in self._entries:
             provenance = self._readJson(PROVENANCE_ENTRY)
             self.provenance = provenance if isinstance(provenance, dict) else None
+
+    def _synthesizeManifest(self) -> None:
+        """A minimal manifest for a project's 'mesh' part, which carries none: the polyMesh files only, with
+        no checksums (the container's tags authenticate them), no patches, regions or setup. Patch names and
+        types come from the polyMesh boundary file as for any mesh."""
+        self.manifest = {'schema': SCHEMA_NAME, 'schemaVersion': 2,
+                         'mesh': {'root': OPENFOAM_ROOT, 'format': OPENFOAM_ROOT, 'files': {}},
+                         'source': 'foammesh-project-mesh-part'}
+        self.mesh_root = OPENFOAM_ROOT
+        self.provenance = None
 
     def _changed(self, relative: str) -> str:
         return (f'{relative} in {self.path.name} is not the file its manifest describes (its checksum or size '

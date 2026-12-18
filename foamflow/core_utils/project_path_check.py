@@ -7,7 +7,9 @@ What breaks, and why (read from the code that hands paths to OpenFOAM):
   and ``fileName`` drops whitespace and the quote characters ``'`` and ``"``
   (``fileName::stripInvalid``). A case in ``D:\\My cases\\pipe`` is looked
   for in ``/mnt/d/Mycases/pipe`` and the run stops with "cannot find
-  system/controlDict".
+  system/controlDict". A space is a warning only now: every OpenFOAM
+  command reaches such a folder through a link without the space
+  (``foamflow_core/case_link.py``). Quotes stay refused.
 - Shell characters ``& ( ) ; | $ ` ! < > * ? [ ] { }``. Most commands are
   quoted before they reach ``bash -c`` (``environment_manager``), but some
   are not (``wsl_smoke_test_runner`` ``cd {wsl_case}``, the Linux terminal
@@ -36,6 +38,8 @@ from typing import List, Optional, Union
 
 ERROR = 'error'
 WARNING = 'warning'
+# Hosted-window handover item 3: a space is no longer blocking (foamflow_core/case_link.py).
+SPACE_SEVERITY = WARNING
 
 # The project folder may be at most this long, so that the deepest files the
 # case writes below it stay under the 260-character Windows limit.
@@ -93,12 +97,13 @@ def checkProjectPath(path: Union[str, Path, None]) -> List[PathIssue]:
             continue
         if any(c.isspace() for c in part):
             issues.append(PathIssue(
-                ERROR, part,
+                SPACE_SEVERITY, part,
                 'The folder "{0}" contains a space. OpenFOAM cannot use paths '
-                'with spaces. Choose another folder or rename it, for example '
-                '"{1}".'.format(part, re.sub(r'\s+', '_', part.strip()))))
-            continue
-        bad = sorted({c for c in part if c in _QUOTES or c in _SHELL_CHARACTERS})
+                'with spaces, so FoamFlow runs it through a link without them '
+                '(the case stays here). A name such as "{1}" avoids the link.'.format(
+                    part, re.sub(r'\s+', '_', part.strip()))))
+            # no continue: a space warns only, so the same folder's quotes and shell characters must still block
+        bad =sorted({c for c in part if c in _QUOTES or c in _SHELL_CHARACTERS})
         if bad:
             issues.append(PathIssue(
                 ERROR, part,

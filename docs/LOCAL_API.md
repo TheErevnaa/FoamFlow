@@ -30,6 +30,7 @@ Other options (they matter only when the API is on):
 | `--api-allow-root DIR` | a folder path parameters may name (repeatable; the open project is always allowed) |
 | `--api-discovery FILE` | write the discovery file here instead of the settings folder |
 | `--api-trust-pipe NAME` | the launching program hands over a per-launch key (see below); implies `--api` |
+| `--project-folder DIR` | the project the window was opened for (a host such as Erevnaa.AI passes it). New projects, Open and Save As start there, path parameters may name it, and `/v1/health` and the discovery file report it as `project_folder`. It does not switch the API on; a folder that does not exist or cannot be written is ignored with a warning. |
 
 A malformed option keeps the API off for that launch; the window still starts.
 
@@ -49,9 +50,16 @@ Under the settings folder (`~/.FoamFlow`):
 
 ```json
 {"format": 1, "api": "v1", "endpoint": "http://127.0.0.1:<port>", "host": "127.0.0.1",
- "port": 0, "token": "<pairing token>", "pid": 0, "version": "1.1.1", "build": 1,
- "commit": "<sha>", "started_utc": "2026-11-17T10:00:00Z", "started_epoch": 0.0}
+ "port": 0, "token": "<pairing token>", "pid": 0, "version": "1.1.2", "build": 1,
+ "commit": "<sha>", "project_folder": null, "hosted": false,
+ "started_utc": "2026-11-17T10:00:00Z", "started_epoch": 0.0}
 ```
+
+`pid` is always the process id of the window that wrote the file. A host
+that shows FoamFlow in a tab sets `FOAMFLOW_HOST_WINDOW_FILE` and records
+the pid of its window there; `hosted` is then `true`, and the host compares
+`pid` with its record, so a window started by hand is never taken for the
+tab's window.
 
 The files are written atomically, removed when the window exits, and stale
 ones (a process that no longer runs) are removed by the next start. On
@@ -106,9 +114,12 @@ The fixed answers:
 
 The keys a build trusts are the constant `TRUSTED_CLIENT_KEYS` in
 `foamflow/local_api/client_trust.py`: key id to the raw 32-byte Ed25519
-public key, base64. **It ships empty.** With the list empty and no per-launch
-key, no handshake can succeed and every route but `/v1/health` is refused.
-That is the safe default.
+public key, base64. Since 1.1.2 it holds one key: Erevnaa.AI's
+(`erevnaa-foamflow-2026-11`), so the window Erevnaa.AI shows in its tab
+(started with `--api-attach`) accepts its signed handshake through the
+discovery file. Every other client is refused as before. With an empty list
+and no per-launch key, no handshake can succeed and every route but
+`/v1/health` is refused.
 
 To drive your own build with your own client, make a key pair, keep the
 private half to yourself, add the public half under a key id of your choice,
