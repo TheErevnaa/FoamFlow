@@ -373,7 +373,7 @@ class TitleBar(QWidget):
     def button_rect(self, button: str) -> QRect:
         """The button's rectangle in global (logical) coordinates."""
         widget = self._button(button)
-        return QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
+        return QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size()) if not widget.isHidden() else QRect()
 
     def set_native_button_state(self, button: str | None, state: str) -> None:
         """Draw ``button`` in ``state`` ('normal', 'hover' or 'pressed') and
@@ -390,7 +390,7 @@ class TitleBar(QWidget):
         self._button(button)
         window = self._window
         if button == 'minimize':
-            window.showMinimized()
+            _minimise(self, window)
         elif button == 'maximize':
             self.toggle_maximized()
         else:
@@ -587,7 +587,7 @@ class TitleBar(QWidget):
         region = self.region_at(event.globalPosition().toPoint())
         if region == 'icon':
             event.accept()
-            self._window.close()
+            _closeFromIcon(self)
             return
         if region == 'caption' and not self._native_caption:
             event.accept()
@@ -628,7 +628,7 @@ class TitleBar(QWidget):
         if meters is None or meters.isHidden():
             return
         room = (self.width() - ICON_CELL_WIDTH - self.menubar.width()
-                - TITLE_GAP - TRAILING_GAP - len(BUTTONS) * BUTTON_WIDTH)
+                - TITLE_GAP - TRAILING_GAP - _shownButtons(self) * BUTTON_WIDTH)
         name = QFontMetrics(self._title.font()).horizontalAdvance(self._title.text())
         fit(room, name, meters)
 
@@ -726,3 +726,66 @@ class MenuRowCorner(QWidget):
                  if previous is not None and not previous.isHidden() else 0)
         fit(self._window.width() - max(titles, default=0) - 2 * GAP_SECTION - taken,
             0, meters)
+
+
+# -- inside an Erevnaa.AI tab (handover "one tab behaviour", 2026-12-19) ----- #
+# Module tail, so no line above moves (FF-H712). With EREVNAA_HOSTED set the
+# row keeps only maximise/restore: the tab has its own close and minimise means
+# nothing inside a tab. A hidden button is not in region_at (it skips hidden
+# buttons), button_rect gives an empty rectangle for it and fit() counts only
+# the buttons shown. Without the variable nothing changes.
+
+#: The buttons hidden inside an Erevnaa.AI tab.
+HOSTED_HIDDEN = ('minimize', 'close')
+
+
+def _shownButtons(bar) -> int:
+    """How many window buttons the row shows."""
+    buttons = getattr(bar, '_buttons', {})
+    return sum(1 for button in buttons.values() if not button.isHidden())
+
+
+def _minimise(bar, window) -> None:
+    if not bar.hosted():
+        window.showMinimized()
+
+
+def _closeFromIcon(bar) -> None:
+    """A double-click on the icon closes the window, as on Windows; not
+    inside a tab, where closing is the tab's (File > Exit still works)."""
+    if not bar.hosted():
+        bar._window.close()
+
+
+def _set_hosted(self, on: bool) -> None:
+    """Inside an Erevnaa.AI tab (*on*) only maximise/restore is shown."""
+    self._hosted = bool(on)
+    for kind in HOSTED_HIDDEN:
+        self._buttons[kind].setHidden(self._hosted)
+    self._arrange()
+
+
+def _hosted(self) -> bool:
+    return bool(getattr(self, '_hosted', False))
+
+
+def _visible_buttons(self) -> tuple:
+    """The kinds of the buttons the row shows, left to right."""
+    return tuple(kind for kind in BUTTONS if not self._buttons[kind].isHidden())
+
+
+_TitleBar_init_unhosted = TitleBar.__init__
+
+
+def _TitleBar_init(self, window, menubar, parent=None):
+    _TitleBar_init_unhosted(self, window, menubar, parent)
+    from foamflow.core_utils.hosting import isHosted
+    if isHosted():
+        self.set_hosted(True)
+
+
+_TitleBar_init.__wrapped__ = _TitleBar_init_unhosted
+TitleBar.__init__ = _TitleBar_init
+TitleBar.set_hosted = _set_hosted
+TitleBar.hosted = _hosted
+TitleBar.visible_buttons = _visible_buttons

@@ -3966,3 +3966,64 @@ def _resourceMetersOf(self):
 _initWithResourceMeters.__wrapped__ = _initWithoutResourceMeters
 MainWindow.__init__ = _initWithResourceMeters
 MainWindow.resourceMeters = _resourceMetersOf
+
+
+# Inside an Erevnaa.AI tab (handover "one tab behaviour", 2026-12-19; module tail, no cited line moves):
+# with EREVNAA_HOSTED set the window starts neither minimised nor maximised, on the tab's rectangle
+# (EREVNAA_HOST_RECT) or at the default size on the primary screen, never at the saved standalone
+# geometry; closing stores no rectangle and no maximised state (the standalone ones stay as they were),
+# the splitter sizes still. Without the variable nothing changes.
+#: The size a hosted window starts at when the tab's rectangle is not known (the settings' default).
+HOSTED_DEFAULT_SIZE = (1280, 770)
+
+
+def hostedStartGeometry(window) -> None:
+    """Drop the saved maximised state and put the window on the tab (or centred on the primary screen)."""
+    from PySide6.QtCore import QRect
+    from foamflow.core_utils import hosting
+    window.setWindowState(window.windowState()
+                          & ~(Qt.WindowState.WindowMaximized | Qt.WindowState.WindowMinimized))
+    found = hosting.hostAreaLogical()
+    if found is None:
+        return
+    area, screen = found
+    if hosting.hostRect() is not None:
+        window.setGeometry(area)
+        return
+    display = screen.availableGeometry() if screen is not None else area
+    width = min(HOSTED_DEFAULT_SIZE[0], display.width())
+    height = min(HOSTED_DEFAULT_SIZE[1], display.height())
+    x, y = hosting.centredTopLeft((display.x(), display.y(), display.width(), display.height()),
+                                  (width, height))
+    window.setGeometry(QRect(x, y, width, height))
+
+
+_initUnhosted = MainWindow.__init__
+
+
+def _initHosted(self, *args, **kwargs):
+    _initUnhosted(self, *args, **kwargs)
+    from foamflow.core_utils.hosting import isHosted
+    if isHosted():
+        try:
+            hostedStartGeometry(self)
+        except Exception:  # noqa: BLE001 - Erevnaa.AI sizes the window into its tab anyway
+            logger.exception('the hosted start geometry was not set')
+
+
+_windowLayoutSetUnhosted = _windowLayoutSetFF0462
+
+
+def _windowLayoutSetFF0462(values, quiet=False):  # noqa: F811
+    """As before; inside an Erevnaa.AI tab without the window's rectangle and maximised state."""
+    from foamflow.core_utils.hosting import isHosted
+    if isHosted():
+        values = {k: v for k, v in dict(values).items() if k not in ('geometry', 'maximized')}
+        if not values:
+            return None
+    return _windowLayoutSetUnhosted(values, quiet=quiet)
+
+
+_initHosted.__wrapped__ = _initUnhosted
+_windowLayoutSetFF0462.__wrapped__ = _windowLayoutSetUnhosted
+MainWindow.__init__ = _initHosted

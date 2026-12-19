@@ -413,3 +413,28 @@ class GenericChrome:
         finally:
             painter.end()
         return True
+
+
+# --- inside an Erevnaa.AI tab (handover "one tab behaviour", 2026-12-19) ---
+# Module tail, so no line above moves (FF-H712). With EREVNAA_HOSTED set the
+# window menu has no Minimise and no Close (the tab closes the app; File > Exit
+# still works).
+_system_menu_unhosted = GenericChrome.system_menu
+
+
+def _system_menu(self):
+    menu = _system_menu_unhosted(self)
+    try:
+        from foamflow.core_utils.hosting import isHosted
+        hosted = isHosted()
+    except Exception:                                    # noqa: BLE001
+        hosted = False
+    if hosted:
+        for action in list(menu.actions()):
+            if action.text() in ('Minimise', 'Close'):
+                menu.removeAction(action)
+    return menu
+
+
+_system_menu.__wrapped__ = _system_menu_unhosted
+GenericChrome.system_menu = _system_menu

@@ -771,11 +771,34 @@ class WindowsChrome:
         enable(SC_RESTORE, not normal)
         enable(SC_MOVE, normal)
         enable(SC_SIZE, normal)
-        enable(SC_MINIMIZE, not minimized)
+        enable(SC_MINIMIZE, not minimized and not _hosted_now())
         enable(SC_MAXIMIZE, not maximized)
-        enable(SC_CLOSE, True)
-        api.SetMenuDefaultItem(menu, SC_CLOSE, False)
+        enable(SC_CLOSE, not _hosted_now())
+        api.SetMenuDefaultItem(menu, _default_item(maximized), False)
         command = api.TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
                                      x, y, 0, hwnd, None)
         if command:
             api.PostMessageW(hwnd, WM_SYSCOMMAND, command, 0)
+
+
+# --- inside an Erevnaa.AI tab (handover "one tab behaviour", 2026-12-19) ---
+# Module tail, so no line above moves (FF-H712). With EREVNAA_HOSTED set the
+# system menu (the icon's click, a right-click on the caption) greys Minimize
+# and Close: the tab has its own close and minimise means nothing inside it.
+# File > Exit is untouched. The hit test needs nothing: the bar's region_at
+# never reports a hidden button.
+
+def _hosted_now() -> bool:
+    try:
+        from foamflow.core_utils.hosting import isHosted
+        return isHosted()
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def _default_item(maximized: bool) -> int:
+    """The system menu's bold item: Close, as Windows has it; inside a tab,
+    where Close is greyed, Restore or Maximize."""
+    if not _hosted_now():
+        return SC_CLOSE
+    return SC_RESTORE if maximized else SC_MAXIMIZE

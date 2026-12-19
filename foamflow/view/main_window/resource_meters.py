@@ -324,7 +324,6 @@ def install(window, *, meter=None) -> 'ResourceMeters | None':
 
 
 def _installAction(window, meters) -> None:
-    from foamflow.coredb.app_settings import AppSettings
     menu = window._ui.menuView
     action = menu.addAction(window.tr('Show resource &usage'))
     action.setObjectName('actionShowResourceUsage')
@@ -334,8 +333,7 @@ def _installAction(window, meters) -> None:
     action.setChecked(not meters.isHidden())
 
     def toggled(checked):
-        meters.setVisible(bool(checked))
-        AppSettings.setResourceMeters(bool(checked))
+        _showChosen(window, bool(checked))
     action.toggled.connect(toggled)
     window._resourceAction = action
 
@@ -378,18 +376,33 @@ def unplace(window) -> None:
 
 
 class ResourceMetersMixin:
-    """``window.resource_usage`` (``foamflow/commands/window/ops.py``,
-    ``WindowCommandHost.resource_usage``); ``_window()`` is the main window."""
+    """``window.resource_usage`` lives in the command layer
+    (:func:`foamflow.commands.window.resource_meters.resource_usage`)."""
 
-    def resource_usage(self, shown=None) -> dict:
-        """The meters as shown; *shown* ticks View > Show resource usage."""
-        window = self._window()
-        getter = getattr(window, 'resourceMeters', None)
-        meters = getter() if callable(getter) else None
-        if meters is None:
-            from foamflow.commands.errors import PreconditionFailed
-            raise PreconditionFailed('this window does not show the CPU and RAM use',
-                                     reason='no_meters')
-        if shown is not None:
-            window._resourceAction.setChecked(bool(shown))
-        return {'shown': not meters.isHidden(), **meters.readout()}
+    from foamflow.commands.window.resource_meters import resource_usage  # noqa: E402
+
+
+
+def _showChosen(window, shown: bool) -> None:
+    """The View menu choice: through ``window.resource_usage`` when this is the attached project window
+    (as the theme menu does), else straight to the command layer's keeper."""
+    try:
+        from foamflow.commands import execute, session
+        from foamflow.commands.shell import host
+        from foamflow.coredb import coredb
+        provider = host.attached('project_window')
+        routed = bool(coredb.loaded()) and not session().depth and provider is not None and provider.owns(window)
+    except Exception:       # noqa: BLE001 - no command layer yet (start-up, tests)
+        routed = False
+    if routed:
+        res = execute('window.resource_usage', {'shown': shown})
+        if res.get('ok'):
+            return
+        logger.info('window.resource_usage refused (%s); applied directly', res.get('error'))
+    _showChosenLocal(window, shown)
+
+
+def _showChosenLocal(window, shown: bool) -> None:
+    """The window body of View > Show resource usage, when no operation runs it."""
+    from foamflow.commands.window.resource_meters import show
+    show(window, shown)

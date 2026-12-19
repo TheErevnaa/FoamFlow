@@ -235,3 +235,59 @@ def _unplaceResourceMeters(window) -> None:
         return
     from foamflow.view.main_window import resource_meters
     resource_meters.unplace(window)
+
+
+# Inside an Erevnaa.AI tab (handover "one tab behaviour", 2026-12-19; module tail): with EREVNAA_HOSTED
+# set nothing minimises the window. showMinimized() does nothing, a Windows minimise command (the system
+# menu, Win+Down) is swallowed, and a minimise that happens anyway is undone (the maximised state kept).
+# Without the variable nothing changes.
+WM_SYSCOMMAND = 0x0112
+SC_MINIMIZE = 0xF020
+
+
+def _hostedNow() -> bool:
+    from foamflow.core_utils.hosting import isHosted
+    return isHosted()
+
+
+def _showMinimized(self) -> None:
+    if _hostedNow():
+        logger.debug('minimise ignored inside an Erevnaa.AI tab')
+        return
+    super(TitleRowMixin, self).showMinimized()
+
+
+def _isMinimiseCommand(eventType, message) -> bool:
+    """A Windows WM_SYSCOMMAND / SC_MINIMIZE message."""
+    try:
+        if bytes(eventType) != b'windows_generic_MSG':
+            return False
+        from ctypes import wintypes
+        msg = wintypes.MSG.from_address(int(message))
+        return msg.message == WM_SYSCOMMAND and (int(msg.wParam or 0) & 0xFFF0) == SC_MINIMIZE
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+_nativeEventUnhosted = TitleRowMixin.nativeEvent
+
+
+def _nativeEvent(self, eventType, message):
+    if _hostedNow() and _isMinimiseCommand(eventType, message):
+        return True, 0
+    return _nativeEventUnhosted(self, eventType, message)
+
+
+def _changeEvent(self, event):
+    super(TitleRowMixin, self).changeEvent(event)
+    from PySide6.QtCore import QEvent, Qt, QTimer
+    if (event.type() == QEvent.Type.WindowStateChange and _hostedNow()
+            and self.windowState() & Qt.WindowState.WindowMinimized):
+        QTimer.singleShot(0, self, lambda: self.setWindowState(
+            self.windowState() & ~Qt.WindowState.WindowMinimized))
+
+
+_nativeEvent.__wrapped__ = _nativeEventUnhosted
+TitleRowMixin.showMinimized = _showMinimized
+TitleRowMixin.nativeEvent = _nativeEvent
+TitleRowMixin.changeEvent = _changeEvent

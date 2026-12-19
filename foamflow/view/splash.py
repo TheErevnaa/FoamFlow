@@ -67,7 +67,7 @@ class StartupSplash(QObject):
         self._text = ''
         self._closed = False
 
-        self._splash = QSplashScreen(self._render())
+        self._splash = _SplashScreen(self._render())
         self._splash.setObjectName('startupSplash')
         application.installEventFilter(self)
 
@@ -217,3 +217,36 @@ def createSplash(application: QApplication, title: str, version: str,
     except Exception:
         logger.warning('Start-up splash not shown', exc_info=True)
         return None
+
+
+# Inside an Erevnaa.AI tab (handover "one tab behaviour", 2026-12-19; module tail, so no line above
+# moves): with EREVNAA_HOSTED set the splash is centred on EREVNAA_HOST_RECT (the tab, in physical
+# pixels, turned into the logical pixels of the screen holding most of it) before it is first shown,
+# and again after each step (QSplashScreen.setPixmap centres it on its own screen). An empty or
+# malformed rectangle: the primary screen. Without the variable QSplashScreen places it as before.
+class _SplashScreen(QSplashScreen):
+    def __init__(self, pixmap):
+        super().__init__(pixmap)
+        self.placeOnHost()
+
+    def setPixmap(self, pixmap) -> None:
+        super().setPixmap(pixmap)
+        self.placeOnHost()
+
+    def placeOnHost(self) -> bool:
+        """Centre on the Erevnaa.AI tab; False when not hosted (left as it is)."""
+        try:
+            from foamflow.core_utils.hosting import centredTopLeft, hostAreaLogical
+            found = hostAreaLogical()
+            if found is None:
+                return False
+            area, screen = found
+            if screen is not None and self.screen() is not screen:
+                self.setScreen(screen)
+            x, y = centredTopLeft((area.x(), area.y(), area.width(), area.height()),
+                                  (self.width(), self.height()))
+            self.move(x, y)
+            return True
+        except Exception:  # noqa: BLE001 - the splash shows where Qt put it
+            logger.debug('splash not centred on the Erevnaa.AI tab', exc_info=True)
+            return False
