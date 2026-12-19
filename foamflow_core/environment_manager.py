@@ -371,7 +371,7 @@ class WSLExecutor(OpenFOAMExecutor):
                 return distro_error
 
             # Check user is not root (UID 0) to avoid dynamic compilation security aborts
-            cmd_id = self._bash_wrapper('id -u')
+            cmd_id = userIdCommand(self)  # R11.24 S: no OpenFOAM bashrc for `id -u` (module end)
             rc_id, stdout_id, stderr_id = await _run_probe_until_ok(self, 
                 "WSL user probe (id -u)", cmd_id, timeout=90
             )
@@ -404,7 +404,7 @@ class WSLExecutor(OpenFOAMExecutor):
                 cases_dir = Path(AppSettings.casesPath())
                 wsl_cases_dir = self.translate_case_path(cases_dir)
                 test_file = f"{wsl_cases_dir}/.foamflow_write_test"
-                cmd_write = self._bash_wrapper(f'touch {shlex.quote(test_file)} && rm -f {shlex.quote(test_file)}')
+                cmd_write = plainShellCommand(self, f'touch {shlex.quote(test_file)} && rm -f {shlex.quote(test_file)}')
                 rc_write, _stdout_write, stderr_write = await self._run_probe(
                     "WSL case-directory write probe", cmd_write, timeout=45
                 )
@@ -1322,3 +1322,32 @@ WSLExecutor._validate_configured_distro_registered = _distroRegisteredAndStarted
 # Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
 # the name is looked up when a launch runs.
 from foamflow_core.no_window import no_window_kwargs  # noqa: E402
+
+
+# ---------------------------------------------------------------------------
+# R11.24 S (start-up WSL user probe): `id -u` and the case-folder write test need no OpenFOAM.
+#
+# Both ran through _bash_wrapper, i.e. `bash -c 'source /opt/openfoam13/etc/bashrc && id -u'`. Sourcing
+# the bashrc runs foamCleanPath over every PATH entry, and WSL interop appends the whole Windows PATH
+# (71 entries on the test PC, most under /mnt/c, read over 9P): 2.5-2.9 s on a warm distro, 5.9 s on a
+# cold one, longer still while other programs (FoamMesh's own bashrc probes, a solver) load the same
+# distro -- the "WSL user probe (id -u)" that was seen still running at start-up. Measured on the same
+# distro: `wsl.exe -d <d> -u <u> -e id -u` takes 0.22 s warm and 1.7 s cold. Both probes now run
+# without the bashrc; the probes that need OpenFOAM (WM_PROJECT_VERSION, foamRun -help) still source
+# it. Appended so no register-cited line moves (FF-H712).
+def userIdCommand(executor) -> List[str]:
+    """argv printing the uid that runs OpenFOAM commands for ``executor``, without the OpenFOAM bashrc."""
+    if isinstance(executor, WSLExecutor):
+        return executor._wsl_prefix() + ['id', '-u']
+    if isinstance(executor, NativeExecutor):
+        return ['id', '-u']
+    return executor._bash_wrapper('id -u')
+
+
+def plainShellCommand(executor, inner_cmd: str) -> List[str]:
+    """argv running ``inner_cmd`` in a plain POSIX shell of ``executor`` (the OpenFOAM bashrc not sourced)."""
+    if isinstance(executor, WSLExecutor):
+        return executor._wsl_prefix() + ['sh', '-c', inner_cmd]
+    if isinstance(executor, NativeExecutor):
+        return ['sh', '-c', inner_cmd]
+    return executor._bash_wrapper(inner_cmd)

@@ -198,10 +198,10 @@ MANIFEST_UID_TIMEOUT = 5
 
 
 async def _manifestUid(default: int = 1000) -> int:
-    from foamflow_core.environment_manager import trackedCommunicate
+    from foamflow_core.environment_manager import trackedCommunicate, userIdCommand
     try:
         executor = EnvironmentManager.instance().get_executor()
-        _rc, stdout_id, _err = await trackedCommunicate(executor._bash_wrapper('id -u'), MANIFEST_UID_TIMEOUT)
+        _rc, stdout_id, _err = await trackedCommunicate(userIdCommand(executor), MANIFEST_UID_TIMEOUT)
         return int(stdout_id.decode('utf-8', errors='replace').strip())
     except Exception:
         _lintLogger.debug('manifest uid probe failed; uid %s', default, exc_info=True)

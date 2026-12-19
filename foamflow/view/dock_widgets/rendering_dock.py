@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtCore import QCoreApplication, QEvent, QTimer
 
 from PySide6QtAds import CDockWidget
 
@@ -13,7 +13,7 @@ class RenderingDock(CDockWidget):
         super().__init__(*(() if dockManager is None else (dockManager,)), self._title())
         self.setObjectName('regionC.mesh')
         self._widget = GraphicsViewportHost(persistent=True)
-        self._widget.ensureView()
+        QTimer.singleShot(30, self._widget, self._widget.ensureView)  # R11.24 S: after this turn (below)
         self.setWidget(self._widget)
 
         # The canonical 3D tab cannot be closed, floated or auto-hidden.

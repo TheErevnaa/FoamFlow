@@ -117,3 +117,21 @@ def wait(timeout: float | None = None) -> bool:
         return True
     _thread.join(timeout)
     return not _thread.is_alive()
+
+
+# R11.24 S (start-up "Not Responding"): the configuration schema the first CoreDB compiles.
+# createDB on the GUI thread compiled foamflow.cfg.xsd with xmlschema (1.5 s measured, GIL-bound pure
+# Python that the GUI thread could not interleave with anything), and the first chart id written while
+# the main window is built walked the same XSD for the child orders (0.35 s). Both are the module's own
+# cached answers (coredb._sharedXsdSchema is locked: a GUI call that comes first, or meanwhile, builds or
+# waits for the one schema; _xsd_child_orders is a pure function of the file, so a race only builds the
+# same tables twice). They are built first, before the registry, because createDB needs them first.
+# Appended so no register-cited line moves (FF-H712).
+def _coredbSchema() -> None:
+    from foamflow.coredb import coredb
+    from resources import resource
+    coredb._sharedXsdSchema(resource.file(coredb._CoreDB.XSD_PATH))
+    coredb._xsd_child_orders()
+
+
+STEPS = (('coredb_schema', _coredbSchema),) + STEPS

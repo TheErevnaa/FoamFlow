@@ -118,7 +118,7 @@ class FoamFlowApp(QObject):
                 None, self.tr('Recover unsaved project'),
                 self.tr('The unsaved project could not be opened.\n\n{0}').format(str(e)))
             return False
-        app.openMainWindow()
+        await app.openMainWindowStaged()  # R11.24 S: app.openMainWindow() in its own loop turn (foamflow/app.py)
         return True
 
     async def _createTempProject(self):
@@ -144,7 +144,7 @@ class FoamFlowApp(QObject):
                 temp_dir.resolve(), ProjectOpenType.NEW, prepareCoreDB=coredb.createDB)
             openedProject.markAsTempProject()
             self._cleanupPendingTempDir()
-            app.openMainWindow()
+            await app.openMainWindowStaged()  # R11.24 S: app.openMainWindow() in its own loop turn (foamflow/app.py)
             return
 
         # 2. Initialize CoreDB with safe defaults
@@ -157,7 +157,7 @@ class FoamFlowApp(QObject):
         openedProject.markAsTempProject()
 
         # 5. Open main window directly
-        app.openMainWindow()
+        await app.openMainWindowStaged()  # R11.24 S: app.openMainWindow() in its own loop turn (foamflow/app.py)
 
     async def _reportAlreadyRunning(self):
         await AsyncMessageBox().warning(
@@ -291,7 +291,7 @@ class FoamFlowApp(QObject):
             return False
 
         self._cleanupPendingTempDir()
-        app.openMainWindow()
+        await app.openMainWindowStaged()  # R11.24 S: app.openMainWindow() in its own loop turn (foamflow/app.py)
         showRecoveredNotice(app.window, openedProject.recoveredFrom)
         return True
 
@@ -413,7 +413,7 @@ class FoamFlowApp(QObject):
 
         if inPlace:
             self._cleanupPendingTempDir()
-        app.openMainWindow()
+        await app.openMainWindowStaged()  # R11.24 S: app.openMainWindow() in its own loop turn (foamflow/app.py)
 
     def _resolveProjectDirectory(self, directory: Path):
         return resolveProjectDirectory(directory)

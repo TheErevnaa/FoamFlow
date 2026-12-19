@@ -891,3 +891,51 @@ RenderingWidget.keepPicture = _keepPicture
 RenderingWidget.isPictureHeld = _pictureHeld
 RenderingWidget.firstDrawStager = lambda self: self._stager
 # ==== end of the R11.14 A2.5 block ==========================================
+
+
+# ==== R11.24 S: no 2 s render-window probe per view ==========================
+# Appended so no register-cited line above moves (FF-H712).
+#
+# VTK 9.6's vtkRenderWindow() goes through the object factory, which on Windows
+# tries the OpenGL window before it hands it out: it enumerates the driver's
+# pixel formats (772 on the NVIDIA + AMD test PC). Measured 2.2-2.5 s per call,
+# with the GIL held, on the GUI thread -- every viewport paid it once more on
+# top of its own Initialize(), and the first one was most of the start-up
+# "FoamFlow (Not Responding)". The class it hands out on a Windows desktop is
+# vtkWin32OpenGLRenderWindow; constructing that class directly takes 0.00 s
+# and gives the same window. FoamFlow's own OpenGL start-up gate
+# (foamflow.base.render.gl_check) has already checked the driver in a child
+# process. A VTK_DEFAULT_OPENGL_WINDOW override, a windowless Qt platform or a
+# non-Windows system keeps the factory.
+import os as _os  # noqa: E402
+
+_RenderWindowInteractorInitFactory = RenderWindowInteractor.__init__
+
+
+def directRenderWindow(platformName: str):
+    """A vtkWin32OpenGLRenderWindow made without the factory's probe, or None
+    when the factory should choose (not Windows, a windowless Qt platform, an
+    explicit VTK_DEFAULT_OPENGL_WINDOW)."""
+    if platform.system() != 'Windows' or _os.environ.get('VTK_DEFAULT_OPENGL_WINDOW'):
+        return None
+    if (platformName or '').lower() != 'windows':
+        return None
+    cls = getattr(vtkmodules.vtkRenderingOpenGL2, 'vtkWin32OpenGLRenderWindow', None)
+    return cls() if cls is not None else None
+
+
+def _renderWindowInteractorInitDirect(self, parent=None, **kw):
+    if kw.get('rw') is None:
+        try:
+            rw = directRenderWindow(QApplication.platformName())
+        except Exception:  # noqa: BLE001 - the factory makes the window as before
+            logger.debug('direct render window not made; the VTK factory makes it', exc_info=True)
+            rw = None
+        if rw is not None:
+            kw['rw'] = rw
+    _RenderWindowInteractorInitFactory(self, parent, **kw)
+
+
+_renderWindowInteractorInitDirect.__wrapped__ = _RenderWindowInteractorInitFactory
+RenderWindowInteractor.__init__ = _renderWindowInteractorInitDirect
+# ==== end of the R11.24 S block ===============================================

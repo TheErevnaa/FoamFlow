@@ -95,7 +95,7 @@ async def createProjectAt(app_, path: Path) -> bool:
         await AsyncMessageBox().warning(None, 'Project Create Error',
                                         f'The project could not be created in {path}.\n\n{ex}')
         return False
-    app.openMainWindow()
+    await app.openMainWindowStaged()  # R11.24 S: app.openMainWindow() in its own loop turn (foamflow/app.py)
     return True
 
 

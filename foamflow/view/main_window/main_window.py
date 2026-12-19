@@ -340,7 +340,7 @@ class MainWindow(TitleRowMixin, QMainWindow, DialogManagerMixin):
         else:
             # QtAds restored a Classic state; put the outputs where the
             # active layout wants them (I-11).
-            self._shell.apply(self._shell.state())
+            QTimer.singleShot(30, self, lambda: _applyShellThenFocus(self))  # R11.24 S: own turn (module end)
         # Shell restoration also runs on the no-project launch screen.  Querying
         # CaseManager.isRunning() before a case exists dereferences None.
         if (self._caseManager.currentCaseName() is not None
@@ -4027,3 +4027,18 @@ def _windowLayoutSetFF0462(values, quiet=False):  # noqa: F811
 _initHosted.__wrapped__ = _initUnhosted
 _windowLayoutSetFF0462.__wrapped__ = _windowLayoutSetUnhosted
 MainWindow.__init__ = _initHosted
+
+
+# R11.24 S (start-up "Not Responding"), at the tail so no cited line moves (FF-H712): in a
+# non-Classic layout _restoreShellLayout restored the QtAds state (1.5 s measured) and then
+# re-placed the Region-C outputs with ShellController.apply (1.5-2.3 s) in the same timer
+# callback, a 3-4 s stretch with no window message pumped. apply now runs in its own turn,
+# 30 ms later, and the Region-C focus (residuals while a case runs, else the mesh view) is
+# set again after it, as it was when both ran together.
+def _applyShellThenFocus(window):
+    window._shell.apply(window._shell.state())
+    if (window._caseManager.currentCaseName() is not None
+            and window._caseManager.isRunning()):
+        window.showResiduals()
+    else:
+        window.showRendering()

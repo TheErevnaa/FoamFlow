@@ -232,3 +232,27 @@ def _setupApplicationGuiThreadGc(self, properties):
 
 _setupApplicationGuiThreadGc.__doc__ = _setupApplicationWithoutGc.__doc__
 App.setupApplication = _setupApplicationGuiThreadGc
+
+
+# --------------------------------------------------------------------------- #
+# R11.24 S (start-up "FoamFlow (Not Responding)"): the first main window is built
+# in its own event-loop turn. The start coroutine created the CoreDB, opened the
+# temp project and built, loaded and showed the window in one asyncio step: the
+# GUI thread pumped no window message for 6-9 s (measured with a heartbeat timer
+# and IsHungAppWindow), and Windows marked the splash and the new window as not
+# responding. The callers await this instead of openMainWindow(); a short real
+# wait (a timer message, not a zero timer) lets the queued messages and paints run
+# between the project open and the window build. With a window already there it
+# is openMainWindow() unchanged (the in-place reload). Appended (FF-H712).
+# --------------------------------------------------------------------------- #
+OPEN_WINDOW_PUMP_S = 0.03
+
+
+async def _openMainWindowStaged(self):
+    if self._window is None:
+        import asyncio
+        await asyncio.sleep(OPEN_WINDOW_PUMP_S)
+    self.openMainWindow()
+
+
+App.openMainWindowStaged = _openMainWindowStaged
