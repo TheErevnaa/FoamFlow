@@ -48,7 +48,7 @@ def _wsl_available() -> bool:
     try:
         result = subprocess.run(
             ['wsl', '--list', '--quiet'],
-            capture_output=True, timeout=10,
+            capture_output=True, timeout=10, **no_window_kwargs(),
         )
         return result.returncode == 0
     except (FileNotFoundError, subprocess.TimeoutExpired):
@@ -68,7 +68,7 @@ def _openfoam_wsl_path() -> Optional[str]:
         try:
             result = subprocess.run(
                 ['wsl', 'test', '-f', candidate],
-                capture_output=True, timeout=10,
+                capture_output=True, timeout=10, **no_window_kwargs(),
             )
         except (FileNotFoundError, subprocess.TimeoutExpired):
             _log.debug('WSL did not respond while probing %s', candidate, exc_info=True)
@@ -190,7 +190,7 @@ class WslSmokeTestRunner:
         try:  # the deadline is enforced INSIDE WSL; a Windows timeout kills only wsl.exe
             result = subprocess.run(  # GNU timeout: TERM its process group, KILL 10 s later
                 ['wsl', 'timeout', '--kill-after=10s', f'{max(1, int(self.timeout_s))}s', 'bash', '-lc', script],
-                capture_output=True, text=True,
+                capture_output=True, text=True, **no_window_kwargs(),
                 timeout=max(1, int(self.timeout_s)) + 40,  # Windows-side backstop only
             )
             if result.returncode in (124, 137): raise subprocess.TimeoutExpired(result.args, self.timeout_s)
@@ -245,3 +245,8 @@ def copy_tutorial_to_temp(rel_path: str) -> Optional[Path]:
     dest = tmp / src.name
     shutil.copytree(str(src), str(dest))
     return dest
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

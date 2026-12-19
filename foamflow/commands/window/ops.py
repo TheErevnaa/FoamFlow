@@ -167,3 +167,40 @@ def operations() -> list:
 
 
 operations.__wrapped__ = _operationsWithoutMeshOnly
+
+
+# The CPU and RAM meters (2026-12-19; module tail, FF-H712): window.resource_usage reads the title-bar meters
+# (view/main_window/resource_meters.py) and ticks View > Show resource usage.
+_RESOURCE_READING = {'type': ['object', 'null'], 'properties': {
+    'source': {'type': 'string', 'enum': ['wsl', 'wsl_off', 'computer']},
+    'cpu': {'type': ['number', 'null']}, 'ram': {'type': ['number', 'null']},
+    'ram_used': {'type': 'integer'}, 'ram_total': {'type': 'integer'}, 'cores': {'type': 'integer'},
+    'inside': {'type': 'boolean'}, 'distribution': {'type': 'string'}, 'process': {'type': 'integer'},
+    'free': {'type': 'integer'}, 'short': {'type': 'boolean'}, 'running': {'type': 'boolean'}}}
+_RESOURCE_USAGE = {'type': 'object', 'required': ['shown', 'text', 'level', 'bars', 'fits', 'tooltip', 'reading'],
+                   'properties': {
+                       'shown': {'type': 'boolean'}, 'text': {'type': 'string'},
+                       'level': {'type': 'string', 'enum': ['normal', 'amber', 'red']},
+                       'bars': {'type': 'boolean'}, 'fits': {'type': 'boolean'}, 'tooltip': {'type': 'string'},
+                       'reading': _RESOURCE_READING}}
+RESOURCE_USAGE = Operation(
+    'window.resource_usage', FAMILY, _call('resource_usage'),
+    (Param('shown', 'boolean', required=False, default=None, nullable=True,
+           description='View > Show resource usage: true shows the meters, false hides them (remembered); '
+           'omitted leaves them as they are'),),
+    result='object', result_schema=_RESOURCE_USAGE, needs_case=False,
+    errors=('precondition_failed', 'validation_failed'),
+    description='the CPU and RAM meters left of the window buttons: whether they are shown, their text, level '
+    '(normal; amber when less than 10 % of the RAM is free; red at 95 % RAM), bars and fits (a narrow window '
+    'drops the bars, then the meters), the tooltip and the reading behind them. reading.source is wsl, wsl_off or '
+    'computer, the place the solver runs in (Settings > Solver Environment); inside says WSL was read from '
+    'inside, as it is while a FoamFlow job runs (running)',
+    source='view.main_window.resource_meters.ResourceMeters')
+_operationsWithoutResourceUsage = operations
+
+
+def operations() -> list:   # noqa: F811
+    return [*_operationsWithoutResourceUsage(), RESOURCE_USAGE]
+
+
+operations.__wrapped__ = _operationsWithoutResourceUsage

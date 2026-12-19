@@ -164,7 +164,7 @@ class SolverEnvironmentWidget(QWidget):
             proc = await asyncio.create_subprocess_exec(
                 'wsl.exe', '--list', '--quiet',
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
             )
             stdout, stderr = await proc.communicate()
             if proc.returncode != 0:
@@ -491,3 +491,8 @@ def _errorShown(self, text: str) -> str:
         return text[:120]
     self._ui.statusLabel.setWordWrap(True)
     return text
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

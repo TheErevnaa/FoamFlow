@@ -131,7 +131,7 @@ class OpenFOAMExecutor(ABC):
                 *cmd,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
             output = (
@@ -291,7 +291,7 @@ class WSLExecutor(OpenFOAMExecutor):
             *cmd,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
+            stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
         )
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
@@ -528,7 +528,7 @@ class NativeExecutor(OpenFOAMExecutor):
                 *cmd,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
             output = stdout.decode('utf-8', errors='replace').strip()
@@ -550,7 +550,7 @@ class NativeExecutor(OpenFOAMExecutor):
                 *cmd_help,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
             )
             stdout_help, stderr_help = await asyncio.wait_for(proc_help.communicate(), timeout=30)
             output_help = stdout_help.decode('utf-8', errors='replace')
@@ -562,7 +562,7 @@ class NativeExecutor(OpenFOAMExecutor):
                 *cmd_fallback,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
             )
             stdout_fb, _ = await asyncio.wait_for(proc_fb.communicate(), timeout=30)
             output_fb = stdout_fb.decode('utf-8', errors='replace')
@@ -645,7 +645,7 @@ class ContainerExecutor(OpenFOAMExecutor):
                 *cmd,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
             output = stdout.decode('utf-8', errors='replace').strip()
@@ -664,7 +664,7 @@ class ContainerExecutor(OpenFOAMExecutor):
 
             cmd_help = self._container_prefix(temp_path) + ['foamRun', '-help']
             proc_help = await asyncio.create_subprocess_exec(
-                *cmd_help,
+                *cmd_help, **no_window_kwargs(),
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
@@ -679,7 +679,7 @@ class ContainerExecutor(OpenFOAMExecutor):
                 *cmd_fb,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
             )
             stdout_fb, _ = await asyncio.wait_for(proc_fb.communicate(), timeout=30)
             output_fb = stdout_fb.decode('utf-8', errors='replace')
@@ -782,7 +782,7 @@ async def _runProbeTracked(self, label: str, cmd: List[str], timeout: int) -> Tu
         *cmd,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
+        stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
     )
     _inFlightProbes.add(proc)
     try:
@@ -851,7 +851,7 @@ async def trackedCommunicate(cmd: List[str], timeout: float, **kwargs):
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        **kwargs
+        **no_window_kwargs(kwargs.pop('creationflags', 0)), **kwargs
     )
     _inFlightProbes.add(proc)
     try:
@@ -1179,3 +1179,146 @@ async def _run_probe_until_ok(executor, label, cmd, timeout):
         await asyncio.sleep(2)
         result = await executor._run_probe(label, cmd, timeout=timeout)
     return result
+
+
+# ---------------------------------------------------------------------------
+# Hosted-window handover item 6: a cold WSL is started, not reported as missing. When the configured
+# distribution is registered but stopped (or the WSL machine has idled out so `wsl --list` fails), it is
+# started with `wsl -d <distro> -- true` and waited for (bounded, polled) before a check decides. Runtime
+# plumbing only: no OpenFOAM setting is touched. One helper for the validate check, the run preflight
+# (foamflow.services.local_parallel_service), the parallel-workspace refresh and the decomposition
+# (foamflow.openfoam.redistribution_task).
+WSL_START_TIMEOUT = 60.0        # s, the whole start (start command plus polling)
+WSL_START_POLL = 2.0            # s between tries
+WSL_STARTING_MESSAGE = "WSL is starting ('{distro}'), please wait..."
+NOT_REGISTERED = 'is not registered'
+
+
+def _onWindows() -> bool:
+    return os.name == 'nt'
+
+
+def _hiddenWindow() -> dict:
+    return no_window_kwargs()
+
+
+async def _wslCall(label: str, cmd: List[str], timeout: float) -> Tuple[int, str, str]:
+    """(returncode, stdout, stderr) of a wsl.exe call, decoded (wsl.exe writes UTF-16); tracked so quitting
+    ends it. Raises TimeoutError when it does not answer in ``timeout`` seconds."""
+    try:
+        rc, out, err = await trackedCommunicate(cmd, timeout, **_hiddenWindow())
+    except asyncio.TimeoutError:
+        raise TimeoutError(f'{label} timed out after {timeout:.0f}s.')
+    return rc, _decode_process_output(out or b''), _decode_process_output(err or b'')
+
+
+async def _wslDistros(running: bool, timeout: float, runner) -> Optional[List[str]]:
+    """The registered (or running) distributions; None when wsl.exe could not list them."""
+    cmd = ['wsl.exe', '--list'] + (['--running'] if running else []) + ['--quiet']
+    label = 'WSL running-distribution list' if running else 'WSL distribution list'
+    try:
+        rc, out, _err = await runner(label, cmd, timeout)
+    except (TimeoutError, asyncio.TimeoutError, OSError):
+        return None
+    if rc != 0:
+        # `wsl -l --running` exits non-zero with "There are no running distributions."
+        return [] if running else None
+    return WSLExecutor._parse_wsl_distro_list(out)
+
+
+def _defaultStatus(message: str) -> None:
+    logging.getLogger(__name__).info('%s', message)
+    try:
+        from foamflow.services.environment_warmup import EnvironmentWarmup
+        EnvironmentWarmup.instance().banner.emit(message)     # the main window's console line
+    except Exception:  # noqa: BLE001 - no GUI (tests, CLI): the log line is the status
+        pass
+
+
+async def ensure_wsl_running(distro: str, *, status=None, timeout: float = None, poll: float = None,
+                             runner=None) -> Tuple[bool, str]:
+    """Make sure WSL distribution ``distro`` is running; (ok, reason when not ok).
+
+    Running already: returns at once. Registered (or WSL not answering the list) but stopped: says "WSL is
+    starting" through ``status`` (default: the log and the console banner), runs ``wsl -d <distro> -- true``
+    and tries again every ``poll`` s until it succeeds or ``timeout`` s have passed. Not registered: says so.
+    ``runner(label, cmd, timeout) -> (rc, stdout, stderr)`` replaces the wsl.exe call (tests)."""
+    distro = (distro or '').strip()
+    if not distro:
+        return True, ''
+    timeout = WSL_START_TIMEOUT if timeout is None else timeout
+    poll = WSL_START_POLL if poll is None else poll
+    runner = runner or _wslCall
+    status = status or _defaultStatus
+    log = logging.getLogger(__name__)
+
+    running = await _wslDistros(True, 15, runner)
+    if running and distro in running:
+        return True, ''
+    registered = await _wslDistros(False, 30, runner)
+    if registered is not None and distro not in registered:
+        listed = ', '.join(registered) or 'none'
+        return False, f"WSL distro '{distro}' {NOT_REGISTERED} (registered: {listed})."
+
+    status(WSL_STARTING_MESSAGE.format(distro=distro))
+    loop = asyncio.get_event_loop()
+    deadline = loop.time() + timeout
+    reason = ''
+    while True:
+        left = deadline - loop.time()
+        if left <= 0:
+            break
+        try:
+            rc, out, err = await runner(f"WSL start of '{distro}'", ['wsl.exe', '-d', distro, '--', 'true'], left)
+            if rc == 0:
+                log.info("WSL distro '%s' started", distro)
+                return True, ''
+            reason = (out + err).strip() or f'wsl.exe exited with code {rc}'
+        except (TimeoutError, asyncio.TimeoutError) as e:
+            reason = str(e) or 'the start command did not answer'
+            break
+        except OSError as e:
+            return False, f"WSL could not be started: {e}"
+        log.info("WSL start of '%s' not ready yet: %s", distro, reason)
+        if deadline - loop.time() <= poll:
+            break
+        await asyncio.sleep(poll)
+    return False, (f"WSL distro '{distro}' did not start within {timeout:.0f} s"
+                   + (f': {reason}' if reason else '.'))
+
+
+async def ensureWslRunningFor(executor, *, status=None) -> Tuple[bool, str]:
+    """ensure_wsl_running for ``executor`` when it is a WSL executor with a distro; (True, '') otherwise."""
+    if not isinstance(executor, WSLExecutor) or not _onWindows():
+        return True, ''
+    distro = (getattr(getattr(executor, '_config', None), 'wsl_distro', '') or '').strip()
+    if not distro:
+        return True, ''
+    ok, reason = await ensure_wsl_running(distro, status=status)
+    if not ok and NOT_REGISTERED in reason:
+        return True, ''         # nothing to start: OpenFOAM validation names it with its own advice
+    return ok, reason
+
+
+_distroRegisteredOnly = WSLExecutor._validate_configured_distro_registered
+
+
+async def _distroRegisteredAndStarted(self) -> Optional[ValidationResult]:
+    result = await _distroRegisteredOnly(self)
+    distro = (self._config.wsl_distro or '').strip()
+    if result is None or not distro or not (result.error_message or '').startswith('WSL is not ready'):
+        return result
+    ok, reason = await ensure_wsl_running(distro)
+    if not ok:
+        return ValidationResult(valid=False, error_message=f'{result.error_message} {reason}'.strip())
+    return await _distroRegisteredOnly(self)
+
+
+_distroRegisteredAndStarted.__doc__ = _distroRegisteredOnly.__doc__
+_distroRegisteredAndStarted.__wrapped__ = _distroRegisteredOnly
+WSLExecutor._validate_configured_distro_registered = _distroRegisteredAndStarted
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

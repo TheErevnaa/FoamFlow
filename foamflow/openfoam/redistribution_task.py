@@ -400,3 +400,31 @@ def _withLoadBalancer(arguments: dict, case_root) -> dict:
         if pattern.search(re.sub(r'//[^\n]*', '', text)):
             return {**arguments, 'distributor': 'zoltan'}
     return arguments
+
+
+# Hosted-window handover item 6: decomposePar (and the reconstructPar before it) runs in WSL; a WSL that has
+# idled out since the preflight is started first (foamflow_core.environment_manager.ensure_wsl_running), with
+# "WSL is starting" in this task's progress and the console. A failed or timed-out start stops the task with
+# the reason before anything is moved.
+_redistributeOnWarmWsl = RedistributionTask.redistribute
+
+
+async def _redistributeStartingWsl(self):
+    from foamflow_core.environment_manager import EnvironmentManager, ensureWslRunningFor, _defaultStatus
+    try:
+        executor = EnvironmentManager.instance().get_executor()
+    except Exception:  # noqa: BLE001 - the utilities report an unconfigured executor themselves
+        executor = None
+    if executor is not None and parallel.getNP() > 1:
+        def status(message):
+            self.progress.emit(message)
+            _defaultStatus(message)
+        ok, reason = await ensureWslRunningFor(executor, status=status)
+        if not ok:
+            raise RuntimeError(f'WSL is not ready for decomposePar: {reason}')
+    return await _redistributeOnWarmWsl(self)
+
+
+_redistributeStartingWsl.__doc__ = _redistributeOnWarmWsl.__doc__
+_redistributeStartingWsl.__wrapped__ = _redistributeOnWarmWsl
+RedistributionTask.redistribute = _redistributeStartingWsl

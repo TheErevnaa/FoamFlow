@@ -3940,3 +3940,29 @@ async def _prepareParallelAfterMeshLoad():
         logger.warning('Parallel workspace not prepared after the mesh load (%s); Run prepares it again',
                        result.message)
         ParallelWorkspaceService.invalidate('Mesh was loaded; the parallel workspace is prepared at Run.')
+
+
+# The CPU and RAM meters (2026-12-19; module tail, FF-H712, so no cited line moves): FoamMesh's title-bar
+# meters, ported. MainWindow builds them at the end of __init__ (view/main_window/resource_meters.py) with
+# View > Show resource usage; the title row places them left of the minimise button, or under the native
+# caption in the menu bar's right-hand corner. The local API reads them through window.resource_usage.
+_initWithoutResourceMeters = MainWindow.__init__
+
+
+def _initWithResourceMeters(self, *args, **kwargs):
+    _initWithoutResourceMeters(self, *args, **kwargs)
+    try:
+        from foamflow.view.main_window import resource_meters as _resourceMeters
+        _resourceMeters.install(self)
+    except Exception:  # noqa: BLE001 - the window works without its meters
+        logger.exception('the CPU and RAM meters were not installed')
+
+
+def _resourceMetersOf(self):
+    """The CPU and RAM meters, or None."""
+    return getattr(self, '_resourceMeters', None)
+
+
+_initWithResourceMeters.__wrapped__ = _initWithoutResourceMeters
+MainWindow.__init__ = _initWithResourceMeters
+MainWindow.resourceMeters = _resourceMetersOf

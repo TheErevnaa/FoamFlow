@@ -72,7 +72,7 @@ async def runExternalCommand(program: str, *args, cwd=None, stdout=asyncio.subpr
 
     proc = await asyncio.create_subprocess_exec(program, *args,
                                                 env=ENV, cwd=cwd,
-                                                creationflags=creationflags,
+                                                creationflags=no_window_flags(creationflags),
                                                 startupinfo=startupinfo,
                                                 stdout=stdout,
                                                 stderr=stderr)
@@ -198,7 +198,12 @@ class RunExternalScript(RunSubprocess):
 
         self._proc = await asyncio.create_subprocess_exec(self._program, *self._args,
                                                           env=env, cwd=str(self._cwd),
-                                                          creationflags=creationflags,
+                                                          creationflags=no_window_flags(creationflags),
                                                           startupinfo=startupinfo,
                                                           stdout=asyncio.subprocess.PIPE,
                                                           stderr=asyncio.subprocess.PIPE)
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_flags  # noqa: E402

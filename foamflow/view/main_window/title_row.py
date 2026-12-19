@@ -77,6 +77,7 @@ class TitleRowMixin:
             except Exception:                            # noqa: BLE001
                 logger.exception('title row not installed; the native caption stays')
                 self._dropTitleBar()
+            _placeResourceMeters(self)
         super().setVisible(visible)
 
     def _installTitleRow(self) -> None:
@@ -128,6 +129,7 @@ class TitleRowMixin:
         corner = menubar.cornerWidget()
         if corner is not None and corner.objectName() == 'shell.menubar.title':
             corner.show()
+        _unplaceResourceMeters(self)    # the meters leave the row before it goes
         self.setMenuBar(menubar)        # deletes the row it replaces
         menubar.show()
 
@@ -214,3 +216,22 @@ class TitleRowMixin:
             finally:
                 self._inNormalGeometry = False
         return super().normalGeometry()
+
+
+# The CPU and RAM meters (2026-12-19; module tail): placed in the row once it is built, or under the
+# native caption in the menu bar's right-hand corner (view/main_window/resource_meters.py).
+def _placeResourceMeters(window) -> None:
+    if getattr(window, '_resourceMeters', None) is None:
+        return
+    try:
+        from foamflow.view.main_window import resource_meters
+        resource_meters.place(window)
+    except Exception:                                    # noqa: BLE001
+        logger.exception('the CPU and RAM meters were not placed')
+
+
+def _unplaceResourceMeters(window) -> None:
+    if getattr(window, '_resourceMeters', None) is None:
+        return
+    from foamflow.view.main_window import resource_meters
+    resource_meters.unplace(window)

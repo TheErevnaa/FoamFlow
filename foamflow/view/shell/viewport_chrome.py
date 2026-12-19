@@ -1494,7 +1494,7 @@ class ViewportChrome(QObject):
 
     @qtGuard(False)
     def eventFilter(self, obj, event) -> bool:
-        if self._dead:
+        if self._dead or not _bothAlive(obj, self._frame):  # a window closing (CFloatingDockContainer) is gone
             return False
         et = event.type()
         if et == QEvent.Type.MouseMove and isinstance(obj, QWidget) and self._frame.isVisible():
@@ -1727,3 +1727,14 @@ def _viaCommand(chrome, op: str, params: dict, local):
     built on its own, as the shell tests do)."""
     from foamflow.view.shell.viewport_tools import viaCommand
     return viaCommand(op, params, local, owner=chrome)
+
+
+def _bothAlive(obj, frame) -> bool:
+    """False when ``obj`` or ``frame`` is a Qt object whose C++ side is already deleted. The application-wide
+    filter sees the events of windows being torn down at close (an ADS CFloatingDockContainer); touching them
+    raised "Internal C++ object ... already deleted" (hosted-window handover, log of 2026-12-18)."""
+    try:
+        import shiboken6
+        return bool(shiboken6.isValid(obj)) and (frame is None or bool(shiboken6.isValid(frame)))
+    except TypeError:          # not a shiboken object (tests)
+        return True

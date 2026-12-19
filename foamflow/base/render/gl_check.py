@@ -546,7 +546,7 @@ class ViewportGate:
             spawn = self.spawn or subprocess.Popen
             self._t0 = time.perf_counter()
             self.proc = spawn(self.command, stdin=subprocess.DEVNULL, stdout=self._out,
-                              stderr=subprocess.STDOUT, env=self.environ, creationflags=flags)
+                              stderr=subprocess.STDOUT, env=self.environ, creationflags=no_window_flags(flags))
             _registerGateCleanup(self)
         except Exception as exc:
             logger.warning('Viewport gate could not start its probe; continuing', exc_info=True)
@@ -679,3 +679,8 @@ def detachFromWindowlessPlatform(renderWindow, platformName: str) -> bool:
         logger.warning('Could not switch the viewport to off-screen rendering', exc_info=True)
         return False
     return True
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_flags  # noqa: E402

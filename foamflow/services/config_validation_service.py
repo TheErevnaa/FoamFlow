@@ -300,7 +300,7 @@ class ConfigValidationService:
                         *check_cmd,
                         stdin=asyncio.subprocess.DEVNULL,
                         stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.PIPE
+                        stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
                     )
                     stdout_check, stderr_check = await asyncio.wait_for(proc_check.communicate(), timeout=15)
                     if proc_check.returncode != 0:
@@ -481,7 +481,7 @@ class ConfigValidationService:
                                 prefix += ['-d', executor._config.wsl_distro]
                             import subprocess as _sp
                             _sp.run(prefix + ['kill', '-9', str(inner_pid)],
-                                    stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
+                                    stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, **no_window_kwargs())
                         cleanup_solver_pid_files(root)
             except Exception as e:
                 logger.error(f"WSL validation inner-PID cleanup failed: {e}")
@@ -808,3 +808,8 @@ async def _validate_l2_ff0906(cls) -> ValidationResult:
 ConfigValidationService.validate_l0 = classmethod(_validate_l0_ff0906)
 ConfigValidationService.validate_l1 = classmethod(_validate_l1_ff0906)
 ConfigValidationService.validate_l2 = classmethod(_validate_l2_ff0906)
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

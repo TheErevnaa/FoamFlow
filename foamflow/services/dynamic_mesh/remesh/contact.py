@@ -367,11 +367,11 @@ def ensure_library(executor=None, workdir: str = None, timeout: float = 600.0) -
         fh.write(_CHECK)
     try:
         r = subprocess.run(['wsl', '-d', distro, '-u', user, 'bash', to_wsl_path(ck), bashrc, to_wsl_path(SOURCE_DIR)],
-                           capture_output=True, text=True, timeout=120, env=env)
+                           capture_output=True, text=True, timeout=120, env=env, **no_window_kwargs())
         if 'present' in (r.stdout or ''):
             return True, 'library present'
         r = subprocess.run(['wsl', '-d', distro, '-u', user, 'bash', to_wsl_path(sh), bashrc, to_wsl_path(SOURCE_DIR)],
-                           capture_output=True, text=True, timeout=timeout, env=env)
+                           capture_output=True, text=True, timeout=timeout, env=env, **no_window_kwargs())
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, f'could not build {LIB_NAME}: {e}'
     out = (r.stdout or '') + (r.stderr or '')
@@ -503,3 +503,8 @@ def predicted_body_gaps(case_dir: str, n_steps: int):
         for y in range(x + 1, len(bands)):
             out[(bands[x].name, bands[y].name)] = pair_gaps(pts[x], shifts[x], pts[y], shifts[y])
     return out
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

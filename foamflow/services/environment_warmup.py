@@ -24,6 +24,7 @@ import subprocess
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from foamflow.core_utils import tasks
+from foamflow_core.no_window import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -156,11 +157,8 @@ class EnvironmentWarmup(QObject):
 
 
 def _no_window_kwargs() -> dict:
-    if platform.system() == 'Windows':
-        return {
-            'creationflags': subprocess.CREATE_NO_WINDOW,
-        }
-    return {}
+    """The shared foamflow_core.no_window helper; kept under this name for the ping launches."""
+    return no_window_kwargs()
 
 
 # ---------------------------------------------------------------------------
@@ -213,12 +211,12 @@ async def _pingTracked(self):
             _killTree(proc.pid)
         raise
     except Exception as e:
-        logger.debug('WSL keepalive ping failed: %s', e)
+        logger.info('WSL keepalive ping failed: %s', e)
     finally:
         if proc is not None:
             _inFlightProbes.discard(proc)
         _warmupTasks.discard(task)
-        self._pinging = False
+        _clearPing(self, task)
 
 
 async def _shutdown(self, timeout: float = 5.0) -> None:
@@ -270,3 +268,93 @@ async def _warmUpAfterMarker(self):
 
 _warmUpAfterMarker.__doc__ = _warmUpUntracked.__doc__
 EnvironmentWarmup._warmUp = _warmUpAfterMarker
+
+
+# --------------------------------------------------------------------------- #
+# Hosted-window handover item 5: the keepalive never stops for good.
+#
+# The tick used to spawn the ping task straight from the QTimer. When that timer fired inside a nested Qt
+# event loop run by another asyncio task (a modal dialog awaited in a coroutine), qasync refused to step the
+# new task ("Cannot enter into task ... while another task ... is being executed"): the ping coroutine never
+# ran, its ``finally`` never cleared ``_pinging``, and no ping was sent again in that session.
+#
+# Now the tick (1) treats a flag older than the ping timeout (or whose task is done) as stale and clears it,
+# (2) starts the ping from ``loop.call_soon`` and only when no other task is executing, and (3) clears the
+# flag from the task's done-callback however the task ends. A skipped tick and a failed ping log at INFO.
+# --------------------------------------------------------------------------- #
+import time as _time  # noqa: E402
+
+_PING_TIMEOUT_S = 15.0                      # _pingTracked's wait_for timeout
+_STALE_AFTER_S = _PING_TIMEOUT_S + 5.0      # a ping flag older than this has lost its task
+
+
+def _clearPing(self, task=None) -> None:
+    """Clear the ping flag; with ``task``, only when it is still the current ping's (a late stale task
+    must not clear a newer ping's flag)."""
+    if task is not None and getattr(self, '_pingTask', None) not in (None, task):
+        return
+    self._pinging = False
+    self._pingTask = None
+    self._pingSince = None
+
+
+def _onPingDone(self, task) -> None:
+    if task.cancelled():
+        logger.info('WSL keepalive ping was cancelled')
+    else:
+        exc = task.exception()
+        if exc is not None:
+            logger.info('WSL keepalive ping failed: %s', exc)
+    _clearPing(self, task)
+
+
+def _keepaliveTickWatched(self):
+    now = _time.monotonic()
+    if self._pinging:
+        task = getattr(self, '_pingTask', None)
+        since = getattr(self, '_pingSince', None)
+        stale = since is None or now - since > _STALE_AFTER_S or (task is not None and task.done())
+        if not stale:
+            logger.info('WSL keepalive tick skipped: the previous ping is still running (%.0f s)', now - since)
+            return
+        logger.info('WSL keepalive: the previous ping never finished; its flag is cleared and a new ping sent')
+        if task is not None and not task.done():
+            task.cancel()
+        _clearPing(self)
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError as e:
+        logger.info('WSL keepalive tick skipped: no event loop (%s)', e)
+        return
+    self._pinging = True
+    self._pingTask = None
+    self._pingSince = now
+    try:
+        loop.call_soon(_startPing, self)
+    except RuntimeError as e:          # loop closed
+        logger.info('WSL keepalive tick skipped: %s', e)
+        _clearPing(self)
+
+
+def _startPing(self):
+    """Spawn the ping from a plain loop callback, never inside another running task."""
+    try:
+        busy = asyncio.current_task()
+    except RuntimeError:
+        busy = None
+    if busy is not None:
+        logger.info('WSL keepalive tick skipped: another task (%s) is executing; the next tick pings',
+                    busy.get_name() if hasattr(busy, 'get_name') else busy)
+        _clearPing(self)
+        return
+    try:
+        task = tasks.spawn(self._ping(), owner=self, name='WSL keepalive ping', report=False)
+    except Exception as e:  # noqa: BLE001 - the keepalive must survive a refused start
+        logger.info('WSL keepalive ping could not start: %s', e)
+        _clearPing(self)
+        return
+    self._pingTask = task
+    task.add_done_callback(lambda t, s=self: _onPingDone(s, t))
+
+
+EnvironmentWarmup._onKeepaliveTick = _keepaliveTickWatched

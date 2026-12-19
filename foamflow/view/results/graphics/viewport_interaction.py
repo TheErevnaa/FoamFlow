@@ -800,8 +800,9 @@ class ViewportTools(QObject):
         tr = self.tr
         views = None
         for action in menu.actions():
-            if action.menu() is not None and action.text() == tr('Views'):
-                views = action.menu()
+            sub = _liveMenu(action)
+            if sub is not None and action.text() == tr('Views'):
+                views = sub
         if views is None:
             views = menu.addMenu(tr('Views'))
         views.addSeparator()
@@ -922,11 +923,36 @@ def toolsOf(view):
     return getattr(view, '_viewportTools', None)
 
 
+def _isAlive(obj) -> bool:
+    """False for None or a Qt object whose C++ side is already deleted."""
+    if obj is None:
+        return False
+    try:
+        import shiboken6
+        return bool(shiboken6.isValid(obj))
+    except Exception:  # noqa: BLE001 - not a shiboken object
+        return True
+
+
+def _liveMenu(action):
+    """``action.menu()`` when it is a live QMenu, else None (a submenu already deleted, as seen on
+    2026-12-18: "(PySide6.QtWidgets.QMenu) already deleted" when the tools menu opened)."""
+    try:
+        if not _isAlive(action):
+            return None
+        sub = action.menu()
+    except RuntimeError:
+        return None
+    return sub if _isAlive(sub) else None
+
+
 def extendSceneMenu(view, menu):
     tools = toolsOf(view)
-    if tools is not None:
+    if tools is not None and _isAlive(menu) and _isAlive(tools):
         try:
             tools.extendSceneMenu(menu)
+        except RuntimeError as e:      # a Qt object of the menu went away while it was built
+            logger.info('viewport tools menu not extended: %s', e)
         except Exception:
             logger.exception('viewport tools menu failed')
 

@@ -792,7 +792,7 @@ def _reveal(path) -> bool:
     if sys.platform == 'win32' and path.exists():
         import subprocess
         try:
-            subprocess.Popen(['explorer', '/select,', str(path)])
+            subprocess.Popen(['explorer', '/select,', str(path)], **no_window_kwargs())
             return True
         except OSError:
             logger.debug('animations: explorer failed', exc_info=True)
@@ -2794,3 +2794,8 @@ _animationsInitGw6.__qualname__ = 'AnimationsPage.__init__'
 _animationsInitGw6.__wrapped__ = _AnimationsInitNoGw6
 from functools import update_wrapper; update_wrapper(_animationsInitGw6, _AnimationsInitNoGw6)   # keep annotations (FF-0770)
 AnimationsPage.__init__ = _animationsInitGw6
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

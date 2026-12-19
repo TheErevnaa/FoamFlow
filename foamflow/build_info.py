@@ -10,6 +10,8 @@ checkout the values come from APP_VERSION, BUILD_NUMBER and ``git rev-parse``.
 import subprocess
 from pathlib import Path
 
+from foamflow_core.no_window import no_window_kwargs
+
 _APP_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -31,7 +33,7 @@ def _fromSource():
 
     commit = None
     try:
-        out = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=_APP_ROOT, capture_output=True, text=True, timeout=5)
+        out = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=_APP_ROOT, capture_output=True, text=True, timeout=5, **no_window_kwargs())
         if out.returncode == 0 and out.stdout.strip():
             commit = out.stdout.strip()
     except (OSError, subprocess.SubprocessError):

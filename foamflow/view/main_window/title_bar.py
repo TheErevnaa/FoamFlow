@@ -596,3 +596,133 @@ class TitleBar(QWidget):
             self.toggle_maximized()
             return
         super().mouseDoubleClickEvent(event)
+
+    # -- the CPU and RAM meters (ported from FoamMesh, 2026-12-19) ---------- #
+    # Appended at the end of the class so no line above moves (FF-H712).
+
+    def setMeters(self, widget: QWidget) -> None:
+        """The CPU and RAM meters, just left of the window buttons. *widget*
+        has ``widthAt`` and ``setLevel`` (view/main_window/resource_meters.py).
+        It is a child of the bar, so :meth:`region_at` reads it as 'client'
+        and a press on it never moves the window."""
+        layout = self.layout()
+        if layout.indexOf(widget) < 0:
+            hidden = widget.isHidden()
+            widget.setParent(self)
+            index = layout.indexOf(self._buttons[BUTTONS[0]])
+            layout.insertWidget(index, widget, 0, Qt.AlignmentFlag.AlignVCenter)
+            layout.insertSpacing(index + 1, TRAILING_GAP)
+            widget.setHidden(hidden)
+        self._meters = widget
+        self._arrange()
+
+    def meters(self) -> QWidget | None:
+        """The meters placed in the row, or None."""
+        widget = getattr(self, '_meters', None)
+        return widget if widget is not None and widget.parent() is self else None
+
+    def _arrange(self) -> None:
+        """Share the width out between the name and the meters (:func:`fit`):
+        the meters' bars go first, then the name is elided."""
+        meters = self.meters()
+        if meters is None or meters.isHidden():
+            return
+        room = (self.width() - ICON_CELL_WIDTH - self.menubar.width()
+                - TITLE_GAP - TRAILING_GAP - len(BUTTONS) * BUTTON_WIDTH)
+        name = QFontMetrics(self._title.font()).horizontalAdvance(self._title.text())
+        fit(room, name, meters)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._arrange()
+
+    def event(self, event) -> bool:
+        done = super().event(event)
+        # the meters were shown or hidden, or ask for another width
+        if event.type() == QEvent.Type.LayoutRequest:
+            self._arrange()
+        return done
+
+
+#: The gap between the meters and the window buttons.
+TRAILING_GAP = 8
+#: While the name is cut shorter than this, the meters give way to it.
+NAME_MINIMUM = 56
+#: The gap between the menu titles and the corner under the native caption.
+GAP_SECTION = 12
+
+
+def fit(room: int, name: int, meters) -> None:
+    """The meters' level for *room*: with their bars while the *name* has its
+    whole width beside them; then without bars; the name then gives what is
+    still missing, down to :data:`NAME_MINIMUM`; below that there is no room
+    for the meters. *meters* may be None."""
+    if meters is None:
+        return
+    if name + meters.widthAt(0) <= room:
+        level = 0
+    elif min(name, NAME_MINIMUM) + meters.widthAt(1) <= room:
+        level = 1
+    else:
+        level = 2
+    meters.setLevel(level)
+
+
+class MenuRowCorner(QWidget):
+    """The meters at the right end of the menu row, under the window
+    system's own title bar (``FOAMFLOW_NATIVE_TITLE_BAR=1``), beside the
+    corner widget the menu bar had (the case's name)."""
+
+    def __init__(self, window: QMainWindow, previous: QWidget | None,
+                 meters: QWidget | None):
+        super().__init__(window)
+        self.setObjectName('menuRowCorner')
+        self._window = window
+        self._previous = previous
+        self._meters = meters
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(GAP_SECTION)
+        for widget in (previous, meters):
+            if widget is not None:
+                hidden = widget.isHidden()
+                layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
+                widget.setHidden(hidden)
+        window.installEventFilter(self)
+
+    def previous(self) -> QWidget | None:
+        return self._previous
+
+    def release(self) -> None:
+        """Give the corner widget it held and the meters back to the window
+        (the corner is about to go)."""
+        self._window.removeEventFilter(self)
+        for widget in (self._previous, self._meters):
+            if widget is not None and widget.parent() is self:
+                hidden = widget.isHidden()
+                widget.setParent(self._window)
+                widget.setHidden(hidden)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self._window and event.type() == QEvent.Type.Resize:
+            self.arrange()
+        return False
+
+    def event(self, event) -> bool:
+        done = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:
+            self.arrange()
+        return done
+
+    def arrange(self) -> None:
+        meters = self._meters
+        if meters is None or meters.isHidden():
+            return
+        menubar = self._window.menuBar()
+        titles = [menubar.actionGeometry(action).right()
+                  for action in menubar.actions() if action.isVisible()]
+        previous = self._previous
+        taken = (previous.sizeHint().width() + GAP_SECTION
+                 if previous is not None and not previous.isHidden() else 0)
+        fit(self._window.width() - max(titles, default=0) - 2 * GAP_SECTION - taken,
+            0, meters)

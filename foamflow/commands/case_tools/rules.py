@@ -86,9 +86,9 @@ def open_folder(root: Path) -> str:
         os.startfile(str(root))
         return 'startfile'
     if platform.system() == 'Darwin':
-        subprocess.Popen(['open', str(root)])
+        subprocess.Popen(['open', str(root)], **no_window_kwargs())
         return 'open'
-    subprocess.Popen(['xdg-open', str(root)])
+    subprocess.Popen(['xdg-open', str(root)], **no_window_kwargs())
     return 'xdg-open'
 
 
@@ -172,3 +172,8 @@ def preview_text(path: Path) -> str:
         except Exception as e:
             return f'Error reading file: {e}'
     return f'Directory: {path}'
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

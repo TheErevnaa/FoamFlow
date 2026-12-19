@@ -196,7 +196,7 @@ class WslExecutor:
                *[str(a) for a in argv]]
         t0 = time.perf_counter()
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 60, env=env)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 60, env=env, **no_window_kwargs())
             code, timed = r.returncode, code_is_timeout(r.returncode)
         except subprocess.TimeoutExpired:
             code, timed = 124, True
@@ -210,7 +210,7 @@ def code_is_timeout(code: int) -> bool:
 def wsl_available(distro: str = DEFAULT_DISTRO, user: str = DEFAULT_USER) -> bool:
     try:
         r = subprocess.run(['wsl', '-d', distro, '-u', user, 'test', '-d', '/opt/openfoam13'],
-                           capture_output=True, timeout=60)
+                           capture_output=True, timeout=60, **no_window_kwargs())
         return r.returncode == 0
     except Exception:
         return False
@@ -644,10 +644,15 @@ def wsl_available(distro: Optional[str] = None, user: Optional[str] = None) -> b
         return _wsl_available_own(distro, user)
     try:
         return subprocess.run(['wsl', '-d', distro, '-u', user, 'test', '-f', machine[2]],
-                              capture_output=True, timeout=60).returncode == 0
+                              capture_output=True, timeout=60, **no_window_kwargs()).returncode == 0
     except Exception:  # noqa: BLE001 - as the runtime's own test: no answer is "not there"
         return False
 
 
 wsl_available.__doc__ = _wsl_available_own.__doc__
 WslExecutor.__init__ = _executor_init_session
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

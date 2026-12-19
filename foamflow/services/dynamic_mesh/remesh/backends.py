@@ -135,7 +135,7 @@ def run_wsl(script_text: str, cwd: str, timeout: float = DEFAULT_TIMEOUT, name: 
     try:
         r = subprocess.run(['wsl', '-d', _machine()[0], '-u', _machine()[1], 'bash', wsl_path(script)],
                            capture_output=True, text=True, timeout=timeout, env=env,
-                           encoding='utf-8', errors='replace')
+                           encoding='utf-8', errors='replace', **no_window_kwargs())
     except subprocess.TimeoutExpired as e:
         out = e.stdout if isinstance(e.stdout, str) else ''
         return RunResult(returncode=RC_TIMEOUT, timed_out=True, output=out or '')
@@ -147,7 +147,7 @@ def run_wsl(script_text: str, cwd: str, timeout: float = DEFAULT_TIMEOUT, name: 
 def wsl_available() -> bool:
     try:
         r = subprocess.run(['wsl', '-d', _machine()[0], '-u', _machine()[1], *_machine_test()],
-                           capture_output=True, timeout=60)
+                           capture_output=True, timeout=60, **no_window_kwargs())
         return r.returncode == 0
     except Exception:
         return False
@@ -1757,3 +1757,8 @@ def _machine() -> tuple:
 def _machine_test() -> list:
     bashrc = _machine()[2]
     return ['test', '-d', '/opt/openfoam13'] if bashrc == OPENFOAM_BASHRC else ['test', '-f', bashrc]
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

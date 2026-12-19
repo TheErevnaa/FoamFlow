@@ -664,7 +664,7 @@ def ffmpegEncoders(exe: Optional[str]) -> frozenset:
         names = set()
         try:
             out = subprocess.run([exe, '-hide_banner', '-encoders'], capture_output=True,
-                                 text=True, timeout=20).stdout
+                                 text=True, timeout=20, **no_window_kwargs()).stdout
         except (OSError, subprocess.SubprocessError):
             out = ''
         for line in out.splitlines():
@@ -697,3 +697,8 @@ def webmCodec(exe: Optional[str] = None) -> str:
         if codec in encoders:
             return codec
     return 'libvpx-vp9'
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

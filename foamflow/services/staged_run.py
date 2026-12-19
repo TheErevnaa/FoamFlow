@@ -227,7 +227,7 @@ def _machineRun(copy: StagedCopy, action: str, orig: str, running: bool = False)
                '1' if running else '0', '1' if copy.made_post_processing else '0']
     script = _SCRIPT.replace('@MOUNTED@', _MOUNTED_DRIVES).replace('\r\n', '\n')
     try:
-        done = subprocess.run(command, input=script.encode('utf-8'), capture_output=True, **options)
+        done = subprocess.run(command, input=script.encode('utf-8'), capture_output=True, **no_window_kwargs(options.pop('creationflags', 0)), **options)
     except OSError as e:
         raise StagedRunError(f'the machine could not be reached: {e}') from e
     answer = {'skipped': []}
@@ -486,3 +486,8 @@ async def runBatchSolver(program, *args, parallel, cwd: Path = None, **streams):
         await asyncio.to_thread(finish, cwd)
         raise
     return _StagedProcess(process, cwd)
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

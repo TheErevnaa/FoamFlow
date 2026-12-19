@@ -645,3 +645,10 @@ WindowCommandHost.meshOnlyAnswered = _meshOnlyAnswered
 WindowCommandHost.answerNextQuestion = _answerNextQuestion
 WindowCommandHost.switchEnded = _switchEndedMeshOnly
 # ==== end of the R11.9 FF-0986 block ======================================================================
+
+
+# The CPU and RAM meters (2026-12-19; module tail, FF-H712): window.resource_usage reads the title-bar
+# meters and ticks View > Show resource usage (view/main_window/resource_meters.py).
+from foamflow.view.main_window.resource_meters import ResourceMetersMixin as _ResourceMetersMixin  # noqa: E402
+
+WindowCommandHost.resource_usage = _ResourceMetersMixin.resource_usage

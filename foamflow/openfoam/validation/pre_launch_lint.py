@@ -129,7 +129,7 @@ async def write_case_manifest(spec: CaseSpec, case_dir: Path):
             subprocess.check_output,
             ["git", "rev-parse", "HEAD"],
             cwd=os.path.dirname(__file__),
-            text=True
+            text=True, **no_window_kwargs()
         )).strip()
     except Exception:
         commit = "unknown"  # no git: an installed build
@@ -143,7 +143,7 @@ async def write_case_manifest(spec: CaseSpec, case_dir: Path):
             *cmd_id,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
+            stderr=asyncio.subprocess.PIPE, **no_window_kwargs()
         )
         stdout_id, _ = await asyncio.wait_for(proc_id.communicate(), timeout=5)
         uid = int(stdout_id.decode('utf-8', errors='replace').strip())
@@ -218,7 +218,7 @@ async def write_case_manifest(spec: CaseSpec, case_dir: Path):
             subprocess.check_output,
             ["git", "rev-parse", "HEAD"],
             cwd=os.path.dirname(__file__),
-            text=True
+            text=True, **no_window_kwargs()
         )).strip()
     except Exception:
         _lintLogger.debug('manifest commit not resolvable', exc_info=True)
@@ -290,3 +290,8 @@ def _check_mover_user_time_ff0903() -> List[str]:
 
 _check_mover_user_time_ff0903.__wrapped__ = _check_mover_user_time_before_ff0903
 _check_mover_user_time = _check_mover_user_time_ff0903
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

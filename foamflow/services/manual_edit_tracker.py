@@ -464,7 +464,7 @@ class ManualEditTracker:
                 os.startfile(root)
             else:
                 import subprocess
-                subprocess.run(['xdg-open', str(root)])
+                subprocess.run(['xdg-open', str(root)], **no_window_kwargs())
 
     @staticmethod
     async def open_wsl_terminal():
@@ -472,3 +472,8 @@ class ManualEditTracker:
         if root:
             from foamflow_core.run import openTerminal
             await openTerminal(root)
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

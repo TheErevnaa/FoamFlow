@@ -180,7 +180,7 @@ def reap_orphan_solver(case_path: Path):
                            ],
                            stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=5)
+                           timeout=5, **no_window_kwargs())
             logger.warning("Reaped orphan WSL solver PID %s before new launch", inner_pid)
         cleanup_solver_pid_files(case_path)
     except Exception as e:
@@ -245,7 +245,7 @@ def openSolverProcess(cmd, casePath):
         p = subprocess.Popen(cmd,
                              env=ENV, cwd=casePath,
                              stdout=stdout, stderr=stderr,
-                             creationflags=creationflags,
+                             creationflags=no_window_flags(creationflags),
                              startupinfo=startupinfo)
     finally:
         stdout.close()
@@ -363,7 +363,7 @@ def launchSolver(solver: Union[str, 'SolverCommand'], casePath: Path, uuid,
                 popen_options['start_new_session'] = True
             p = subprocess.Popen(cmd, env=executor.get_env(), cwd=casePath,
                                  stdout=stdout, stderr=stderr,
-                                 creationflags=cflags,
+                                 creationflags=no_window_flags(cflags),
                                  startupinfo=sinfo, **popen_options)
         finally:
             stdout.close()
@@ -401,7 +401,7 @@ async def runUtility(program: str, *args, cwd=None, stdout=asyncio.subprocess.DE
             process_options['start_new_session'] = True
         proc = await asyncio.create_subprocess_exec(
             *cmd, env=executor.get_env(), cwd=cwd,
-            creationflags=cflags, startupinfo=sinfo,
+            creationflags=no_window_flags(cflags), startupinfo=sinfo,
             stdout=stdout, stderr=stderr, **process_options
         )
         return proc
@@ -419,7 +419,7 @@ async def runUtility(program: str, *args, cwd=None, stdout=asyncio.subprocess.DE
         resolved = _resolve_solver_args(program, args)
         proc = await asyncio.create_subprocess_exec(OPENFOAM/'bin'/resolved[0], *resolved[1:],
                                                     env=ENV, cwd=cwd,
-                                                    creationflags=local_creationflags,
+                                                    creationflags=no_window_flags(local_creationflags),
                                                     startupinfo=local_startupinfo,
                                                     stdout=stdout,
                                                     stderr=stderr)
@@ -459,7 +459,7 @@ class RunUtility(RunSubprocess):
                 *cmd,
                 env=executor.get_env(),
                 cwd=self._cwd,
-                creationflags=cflags,
+                creationflags=no_window_flags(cflags),
                 startupinfo=sinfo,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
@@ -469,19 +469,19 @@ class RunUtility(RunSubprocess):
             if self._parallel is None:
                 self._proc = await asyncio.create_subprocess_exec(OPENFOAM/'bin'/resolved[0], *resolved[1:],
                                                                   env=ENV, cwd=self._cwd,
-                                                                  creationflags=cflags,
+                                                                  creationflags=no_window_flags(cflags),
                                                                   startupinfo=sinfo,
                                                                   stdout=asyncio.subprocess.PIPE,
                                                                   stderr=asyncio.subprocess.PIPE)
             elif self._parallel.np() <= 1:
                 self._proc = await asyncio.create_subprocess_exec(
                     OPENFOAM/'bin'/resolved[0], *resolved[1:], env=ENV, cwd=self._cwd,
-                    creationflags=cflags, startupinfo=sinfo,
+                    creationflags=no_window_flags(cflags), startupinfo=sinfo,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             else:
                 self._proc = await asyncio.create_subprocess_exec(
                     *self._parallel.makeCommand(OPENFOAM / 'bin' / resolved[0], *resolved[1:], cwd=self._cwd, options=MPI_OPTIONS),
-                    env=ENV, cwd=self._cwd, creationflags=cflags, startupinfo=sinfo, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    env=ENV, cwd=self._cwd, creationflags=no_window_flags(cflags), startupinfo=sinfo, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
 
 
 async def runParallelUtility(program: str, *args, parallel: ParallelEnvironment, cwd: Path = None,
@@ -511,7 +511,7 @@ async def runParallelUtility(program: str, *args, parallel: ParallelEnvironment,
             process_options['start_new_session'] = True
         proc = await asyncio.create_subprocess_exec(
             *cmd, env=executor.get_env(), cwd=cwd,
-            creationflags=cflags, startupinfo=sinfo,
+            creationflags=no_window_flags(cflags), startupinfo=sinfo,
             stdout=stdout, stderr=stderr, **process_options
         )
         return proc
@@ -536,7 +536,7 @@ async def runParallelUtility(program: str, *args, parallel: ParallelEnvironment,
         if platform.system() != 'Windows':
             process_options['start_new_session'] = True
         proc = await asyncio.create_subprocess_exec(
-            *command, env=ENV, cwd=cwd, creationflags=local_creationflags,
+            *command, env=ENV, cwd=cwd, creationflags=no_window_flags(local_creationflags),
             startupinfo=local_startupinfo, stdout=stdout, stderr=stderr,
             **process_options)
 
@@ -1051,3 +1051,7 @@ def read_inner_solver_pid(case_path: Path, timeout: float = 5.0, not_before: flo
 
 read_inner_solver_pid.__wrapped__ = _readInnerSolverPidOwn
 
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_flags, no_window_kwargs  # noqa: E402

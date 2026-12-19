@@ -93,7 +93,7 @@ class LocalProcessJob(ExecutionJob):
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=self._stdout_stream,
                 stderr=self._stderr_stream,
-                **options,
+                **no_window_kwargs(options.pop('creationflags', 0)), **options,
             )
             self._state = ExecutionJobState.RUNNING
         except Exception:
@@ -178,3 +178,7 @@ class LocalProcessJob(ExecutionJob):
             if stream is not None and not stream.closed:
                 stream.close()
 
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

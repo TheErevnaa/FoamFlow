@@ -764,3 +764,13 @@ QMessageBox QLabel#qt_msgbox_informativelabel {
 QMessageBox QPushButton {
     min-width: 72px;
 }
+/* the CPU and RAM meters left of the window buttons (view/main_window/resource_meters.py,
+   ported from FoamMesh 2026-12-19); amber: less than 10 % of the RAM free, red: 95 % RAM */
+QWidget#resourceMeters {
+    font-size: {{font.size.sm}};
+    qproperty-textColor: {{color.text.muted}};
+    qproperty-trackColor: {{color.border}};
+    qproperty-fillColor: {{color.accent}};
+    qproperty-amberColor: {{color.status.warning.text}};
+    qproperty-redColor: {{color.status.danger.text}};
+}

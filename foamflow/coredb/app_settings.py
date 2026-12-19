@@ -874,3 +874,24 @@ _getV13WslDistroEffective.__wrapped__ = _getV13WslDistroAsStored
 _getV13WslUserEffective.__wrapped__ = _getV13WslUserAsStored
 AppSettings.getV13WslDistro = classmethod(_getV13WslDistroEffective)
 AppSettings.getV13WslUser = classmethod(_getV13WslUserEffective)
+
+
+# The CPU and RAM meters in the title bar (2026-12-19; module tail, FF-H712): View > Show resource usage,
+# on unless the person turned it off.
+RESOURCE_METERS_KEY = 'resource_meters_shown_v1'
+
+
+def _getResourceMeters(cls) -> bool:
+    return cls._load().get(RESOURCE_METERS_KEY, True) is not False
+
+
+def _setResourceMeters(cls, shown: bool) -> None:
+    settings = cls._load()
+    settings[RESOURCE_METERS_KEY] = bool(shown)
+    cls._save(settings)
+
+
+_getResourceMeters.__name__ = _getResourceMeters.__qualname__ = 'getResourceMeters'
+_setResourceMeters.__name__ = _setResourceMeters.__qualname__ = 'setResourceMeters'
+AppSettings.getResourceMeters = classmethod(_getResourceMeters)
+AppSettings.setResourceMeters = classmethod(_setResourceMeters)

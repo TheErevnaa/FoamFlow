@@ -93,7 +93,7 @@ class SolverProcess:
 def _no_window_kwargs() -> dict:
     if platform.system() == 'Windows':
         return {
-            'creationflags': subprocess.CREATE_NO_WINDOW,
+            **no_window_kwargs(),
             'startupinfo': subprocess.STARTUPINFO(
                 dwFlags=subprocess.STARTF_USESHOWWINDOW,
                 wShowWindow=subprocess.SW_HIDE,
@@ -303,3 +303,7 @@ async def makeSolverProcessAsync(pid, startTime, case_path: Path = None) -> Solv
 
 makeSolverProcessAsync.__wrapped__ = _makeSolverProcessAsyncOwn
 
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

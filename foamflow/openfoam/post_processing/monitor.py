@@ -760,3 +760,37 @@ def _keepConfigUuid(cls):
 for _cls in (ForceMonitor, PointMonitor, SurfaceMonitor, VolumeMonitor):
     _keepConfigUuid(_cls)
 del _cls
+
+
+# Hosted-window handover, log of 2026-12-18: "QObject::killTimer: Timers cannot be stopped from another thread"
+# when a run ended. The worker's 500 ms QTimer lives in the worker thread; when quit() ended that thread before
+# the queued stopMonitor ran, the timer was still active and _stopAfterFinalRead dropped it on the GUI thread
+# (worker._timer = None), so its destructor stopped it from the wrong thread. The timer is now stopped in its
+# own thread, from QThread.finished (emitted in the finishing thread; a direct connection runs there). The
+# final read above still runs, as the timer reference stays until it does.
+def _stopTimerInWorkerThread(worker):
+    timer = getattr(worker, '_timer', None)
+    if timer is not None:
+        try:
+            timer.stop()
+        except RuntimeError:      # already deleted
+            pass
+
+
+_stopLeavingTimerActive = Monitor.stop
+
+
+def _stopWithTimerOnItsThread(self):
+    import functools
+    thread, worker = self._thread, self._worker
+    if thread is not None and worker is not None:
+        try:
+            thread.finished.connect(functools.partial(_stopTimerInWorkerThread, worker),
+                                    Qt.ConnectionType.DirectConnection)
+        except (RuntimeError, TypeError):
+            logger.debug('Monitor %s: worker timer not hooked to its thread end', self._name, exc_info=True)
+    return _stopLeavingTimerActive(self)
+
+
+_stopWithTimerOnItsThread.__wrapped__ = _stopLeavingTimerActive
+Monitor.stop = _stopWithTimerOnItsThread

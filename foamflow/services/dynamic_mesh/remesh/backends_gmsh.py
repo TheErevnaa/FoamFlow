@@ -125,7 +125,7 @@ Runner = Callable[[Sequence[str], float], RunResult]
 def subprocess_runner(argv: Sequence[str], timeout: float) -> RunResult:
     """Default runner: a plain subprocess, output decoded as UTF-8."""
     try:
-        p = subprocess.run(list(argv), capture_output=True, timeout=timeout)
+        p = subprocess.run(list(argv), capture_output=True, timeout=timeout, **no_window_kwargs())
     except subprocess.TimeoutExpired:
         return RunResult(124, '', f'timed out after {timeout:.0f} s')
     except OSError as exc:
@@ -372,3 +372,8 @@ def _session_machine(defaults: GmshRuntime) -> tuple:
     """Host environment: the machine and user of this session (the FOAMFLOW_GMSH_* variables still override)."""
     from foamflow.services.dynamic_mesh.remesh.wsl_runner import DEFAULT_BASHRC, session_machine
     return session_machine((defaults.wsl_distro, defaults.wsl_user, DEFAULT_BASHRC))
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

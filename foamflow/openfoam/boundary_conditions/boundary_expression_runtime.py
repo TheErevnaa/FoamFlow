@@ -401,7 +401,7 @@ def executor_runner(executor) -> Callable:
         argv = executor.build_utility_command(utility, [str(a) for a in args], Path(case_dir))
         with open(log_path, 'wb') as log:
             proc = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                    env=executor.get_env())
+                                    env=executor.get_env(), **no_window_kwargs())
             if on_process is not None:
                 on_process(proc)
             try:
@@ -604,3 +604,8 @@ __all__ = ['splice_patch_entry', 'splice_patch_entry_bytes', 'patch_entry_text',
 def _evaluate_command(region: str):
     """(application, arguments) of the one-step evaluation run."""
     return ('foamMultiRun' if region else 'foamRun'), ['-noFunctionObjects']
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

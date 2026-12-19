@@ -395,7 +395,7 @@ def launch(case_dir, np_: int = 1) -> tuple:
             open(os.path.join(case_dir, 'stderr.log'), 'w', encoding='utf-8') as se:
         so.write('moving-body remeshing run\n')
         so.flush()
-        p = subprocess.Popen(cmd, cwd=app_root, env=env, stdout=so, stderr=se, stdin=subprocess.DEVNULL, **kwargs)
+        p = subprocess.Popen(cmd, cwd=app_root, env=env, stdout=so, stderr=se, stdin=subprocess.DEVNULL, **no_window_kwargs(kwargs.pop('creationflags', 0)), **kwargs)
     ps = psutil.Process(p.pid)
     return ps.pid, ps.create_time()
 
@@ -427,6 +427,12 @@ def enabled_in_coredb() -> bool:
         return any((s := region_remesh(root, r)) is not None and s.enabled for r in regions)
     except Exception:
         logger.warning('Remesh setting could not be read; the remesh run gate checks the case', exc_info=True); return _project_open()  # noqa: E702 FA-A64-6: never a silent plain solver
+
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402
 
 
 if __name__ == '__main__':

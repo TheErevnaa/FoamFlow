@@ -122,7 +122,7 @@ class LocalParallelService:
             cwd=case_path,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE, **no_window_kwargs(),
         )
         try:
             stdout, stderr = await asyncio.wait_for(
@@ -336,3 +336,40 @@ async def _preflightOfSession(cls, ranks, case_path=None, required_tools=(), sol
 _preflightOfSession.__doc__ = _preflightOwn.__doc__
 _preflightOfSession.__wrapped__ = _preflightOwn
 LocalParallelService.preflight = classmethod(_preflightOfSession)
+
+
+# --------------------------------------------------------------------------- #
+# Hosted-window handover item 6: a cold WSL is started before the preflight decides (the run, Parallel >
+# Environment Apply and the parallel-workspace refresh all come here). "WSL is starting" goes to the log and
+# the console; not ready is reported only when the start fails or runs out of time, with the reason.
+# --------------------------------------------------------------------------- #
+_preflightOnWarmWsl = LocalParallelService.preflight.__func__
+
+
+async def _preflightStartingWsl(cls, ranks, case_path=None, required_tools=(), solver_args=None):
+    from foamflow_core.environment_manager import ensureWslRunningFor
+    try:
+        executor = EnvironmentManager.instance().get_executor()
+    except Exception:  # noqa: BLE001 - the preflight itself reports an unconfigured executor
+        executor = None
+    if executor is not None:
+        ok, reason = await ensureWslRunningFor(executor)
+        if not ok:
+            try:
+                ranks = int(ranks)
+            except (TypeError, ValueError):
+                ranks = 0
+            return LocalParallelPreflightResult(
+                False, ranks, 0, cls._environment_name(executor),
+                checks=(PreflightCheck('wsl', False, f'WSL is not ready: {reason}'),))
+    return await _preflightOnWarmWsl(cls, ranks, case_path, required_tools, solver_args)
+
+
+_preflightStartingWsl.__doc__ = _preflightOnWarmWsl.__doc__
+_preflightStartingWsl.__wrapped__ = _preflightOnWarmWsl
+LocalParallelService.preflight = classmethod(_preflightStartingWsl)
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_kwargs  # noqa: E402

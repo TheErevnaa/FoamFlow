@@ -136,7 +136,7 @@ class DataServerClient:
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
         proc = subprocess.Popen([self.python, '-m', 'foamflow.services.data_server'],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                cwd=str(root), env=env, creationflags=flags, bufsize=0)
+                                cwd=str(root), env=env, creationflags=no_window_flags(flags), bufsize=0)
         self._generation += 1
         generation = self._generation
         self._proc = proc
@@ -513,3 +513,8 @@ class DataServerClient:
 
 async def _yield():
     await asyncio.sleep(0)
+
+# No console window for background child processes (FoamFlow.exe is a windowed build).
+# Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
+# the name is looked up when a launch runs.
+from foamflow_core.no_window import no_window_flags  # noqa: E402
