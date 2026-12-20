@@ -4042,3 +4042,25 @@ def _applyShellThenFocus(window):
         window.showResiduals()
     else:
         window.showRendering()
+
+
+# Show the steps a connected program makes (2026-12-20; module tail, FF-H712, so no cited line moves):
+# planning/MCP_SHOW_STEPS_PLAN_2026-12-20.md. MainWindow installs the show-steps controller the local API's
+# runner hands its calls to (view/main_window/show_steps/controller.py) and View > Show steps made by a connected
+# program (show_steps/menu.py) at the end of __init__.
+_initWithoutShowSteps = MainWindow.__init__
+
+
+def _initWithShowSteps(self, *args, **kwargs):
+    _initWithoutShowSteps(self, *args, **kwargs)
+    try:
+        from foamflow.view.main_window.show_steps import controller as _showStepsController
+        from foamflow.view.main_window.show_steps import menu as _showStepsMenu
+        _showStepsController.install(self)
+        _showStepsMenu.install(self)
+    except Exception:  # noqa: BLE001 - the window works without the show
+        logger.exception('the show-steps controller was not installed')
+
+
+_initWithShowSteps.__wrapped__ = _initWithoutShowSteps
+MainWindow.__init__ = _initWithShowSteps

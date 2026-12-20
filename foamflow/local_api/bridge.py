@@ -261,3 +261,128 @@ def _catalogue_hashes(self) -> dict:
 
 CommandRunner.served_catalogue_hash = _served_catalogue_hash
 CommandRunner.catalogue_hashes = _catalogue_hashes
+
+
+# Show the steps a connected program makes (2026-12-20, planning/MCP_SHOW_STEPS_PLAN_2026-12-20.md section 3.3;
+# module tail, FF-H712).
+#
+# 1. The time limit of a call can grow while it runs: the GUI side calls ``extend_deadline(seconds)`` (the
+#    show-steps controller does, before it shows and holds), and the server side keeps waiting until the limit
+#    plus every extension has passed. ``GuiTimeout.limit`` is the limit that ran out.
+# 2. ``CommandRunner.run`` hands a change to the window's ``ShowStepsController`` when one is installed and wants
+#    to show it (``plan`` answers None otherwise: hold 0, no visible window, a read, a refused call). The shown
+#    path is a coroutine (``GuiBridge._on_gui`` awaits it); the unshown path is the plain synchronous run, as
+#    before. The controller is found through ``sys.modules`` only, so this module still imports no Qt.
+import contextvars as _contextvars  # noqa: E402
+
+_CURRENT_CALL: '_contextvars.ContextVar[Optional[dict]]' = _contextvars.ContextVar('foamflow_api_call',
+                                                                                    default=None)
+
+
+def extend_deadline(seconds: float) -> bool:
+    """Give the call now running on the GUI thread ``seconds`` more before it times out. False when no
+    bridged call is running (an in-process call, a test)."""
+    state = _CURRENT_CALL.get()
+    if state is None:
+        return False
+    try:
+        more = float(seconds)
+    except (TypeError, ValueError):
+        return False
+    if more > 0:
+        state['extra'] = float(state.get('extra', 0.0)) + more
+    return True
+
+
+_on_gui_untracked = GuiBridge._on_gui
+
+
+async def _on_gui_tracked(self, fn, args, state):
+    token = _CURRENT_CALL.set(state)
+    try:
+        return await _on_gui_untracked(self, fn, args, state)
+    finally:
+        _CURRENT_CALL.reset(token)
+
+
+async def _call_extendable(self, fn, *args, timeout: float = 30.0):
+    """From a coroutine on the server thread's own loop. As before, plus: the limit grows by what the GUI side
+    adds with :func:`extend_deadline` while the call runs."""
+    if self.on_gui_thread():
+        raise RuntimeError('GuiBridge.call is for the server thread')
+    state = {'started': False, 'extra': 0.0}
+    future = asyncio.run_coroutine_threadsafe(self._on_gui(fn, args, state), self.loop)
+    waited = asyncio.wrap_future(future)
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    while True:
+        limit = float(timeout) + float(state.get('extra', 0.0))
+        remaining = start + limit - loop.time()
+        if remaining <= 0:
+            future.cancel()
+            late = GuiTimeout(state['started'])
+            late.limit = limit
+            raise late from None
+        try:
+            return await asyncio.wait_for(asyncio.shield(waited), remaining)
+        except (TimeoutError, asyncio.TimeoutError):
+            continue                        # the limit is read again: it may have grown
+
+
+_on_gui_tracked.__wrapped__ = _on_gui_untracked
+_call_extendable.__wrapped__ = GuiBridge.call
+GuiBridge._on_gui = _on_gui_tracked
+GuiBridge.call = _call_extendable
+GuiTimeout.limit = None                     # the limit that ran out, when the bridge knows it
+
+_CONTROLLER_MODULE = 'foamflow.view.main_window.show_steps.controller'
+_run_unshown = CommandRunner.run
+
+
+def _show_steps_controller():
+    module = sys.modules.get(_CONTROLLER_MODULE)
+    active = getattr(module, 'active', None)
+    try:
+        return active() if callable(active) else None
+    except Exception:                       # noqa: BLE001 - never refuse a call over the show
+        return None
+
+
+def _run_showing_steps(self, op_id: str, params: Optional[dict]):
+    """``(envelope, accepted)`` as before; a coroutine answering it when the window shows the step."""
+    controller = _show_steps_controller()
+    if controller is None:
+        return _run_unshown(self, op_id, params)
+    try:
+        plan = controller.plan(self.session().registry, op_id, params, allow_roots=self.allow_roots)
+    except Exception:                       # noqa: BLE001 - the plain run answers it
+        plan = None
+    if plan is None:
+        return _run_unshown(self, op_id, params)
+    if self._modal_probe():                 # a dialog is open: the plain run answers busy
+        return _run_unshown(self, op_id, params)
+    return _run_shown(self, controller, plan, op_id, params)
+
+
+async def _run_shown(self, controller, plan, op_id, params):
+    out = {}
+
+    async def run_op():
+        if 'answer' not in out:
+            out['answer'] = _run_unshown(self, op_id, params)
+        return out['answer'][0]
+
+    extend_deadline(plan.extra_seconds)
+    try:
+        await controller.run(plan.op, plan.params, run_op, plan=plan)
+    except Exception:                       # noqa: BLE001 - the show failed: the change still runs once
+        import logging
+        logging.getLogger(__name__).exception('showing %s failed; it ran unshown', op_id)
+    if 'answer' not in out:
+        out['answer'] = _run_unshown(self, op_id, params)
+    return out['answer']
+
+
+_run_showing_steps.__wrapped__ = _run_unshown
+CommandRunner.run = _run_showing_steps
+__all__ = [*__all__, 'extend_deadline']

@@ -213,8 +213,8 @@ async def _pingTracked(self):
     except Exception as e:
         logger.info('WSL keepalive ping failed: %s', e)
     finally:
-        if proc is not None:
-            _inFlightProbes.discard(proc)
+        if proc is not None:   # a ping that timed out (WSL hung) is ended: it must not pile up, one per tick
+            (_killTree(proc.pid) if proc.returncode is None else None); _inFlightProbes.discard(proc)
         _warmupTasks.discard(task)
         _clearPing(self, task)
 

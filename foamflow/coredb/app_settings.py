@@ -895,3 +895,48 @@ _getResourceMeters.__name__ = _getResourceMeters.__qualname__ = 'getResourceMete
 _setResourceMeters.__name__ = _setResourceMeters.__qualname__ = 'setResourceMeters'
 AppSettings.getResourceMeters = classmethod(_getResourceMeters)
 AppSettings.setResourceMeters = classmethod(_setResourceMeters)
+
+
+# Show the steps a connected program makes (2026-12-20, planning/MCP_SHOW_STEPS_PLAN_2026-12-20.md section 3.1;
+# module tail, FF-H712): the seconds each step made over the local API is held on screen. 0 = off; 0.25-10 in
+# steps of 0.25; 1 unless the person or a program chose otherwise. Read live by the show-steps controller.
+SHOW_STEPS_KEY = 'show_steps_seconds_v1'
+SHOW_STEPS_DEFAULT = 1.0
+SHOW_STEPS_MIN = 0.25
+SHOW_STEPS_MAX = 10.0
+SHOW_STEPS_STEP = 0.25
+
+
+def showStepsSecondsValid(value) -> bool:
+    """0, or 0.25-10 in steps of 0.25 (a bool is not a number here)."""
+    if isinstance(value, bool):
+        return False
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return False
+    if seconds != seconds:              # NaN
+        return False
+    if seconds == 0:
+        return True
+    return (SHOW_STEPS_MIN <= seconds <= SHOW_STEPS_MAX
+            and abs(seconds / SHOW_STEPS_STEP - round(seconds / SHOW_STEPS_STEP)) < 1e-9)
+
+
+def _getShowSteps(cls) -> float:
+    value = cls._load().get(SHOW_STEPS_KEY, SHOW_STEPS_DEFAULT)
+    return float(value) if showStepsSecondsValid(value) else SHOW_STEPS_DEFAULT
+
+
+def _setShowSteps(cls, seconds) -> None:
+    if not showStepsSecondsValid(seconds):
+        raise ValueError(f'{seconds!r} is not 0 or 0.25-10 s in steps of 0.25 s')
+    settings = cls._load()
+    settings[SHOW_STEPS_KEY] = float(seconds)
+    cls._save(settings)
+
+
+_getShowSteps.__name__ = _getShowSteps.__qualname__ = 'getShowSteps'
+_setShowSteps.__name__ = _setShowSteps.__qualname__ = 'setShowSteps'
+AppSettings.getShowSteps = classmethod(_getShowSteps)
+AppSettings.setShowSteps = classmethod(_setShowSteps)

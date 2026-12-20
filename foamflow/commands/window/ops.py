@@ -204,3 +204,38 @@ def operations() -> list:   # noqa: F811
 
 
 operations.__wrapped__ = _operationsWithoutResourceUsage
+
+
+# Show the steps a connected program makes (2026-12-20; module tail, FF-H712): window.show_steps reads or sets
+# the seconds each step made over the local API is held on screen (View > Show steps made by a connected program;
+# body: commands/window/show_steps.py). Needs no window: the value lives in the settings file.
+def _showSteps(seconds=None):
+    from .show_steps import show_steps
+    return show_steps(seconds=seconds)
+
+
+_showSteps.__name__ = 'show_steps'
+_SHOW_STEPS = {'type': 'object', 'required': ['seconds', 'on', 'min', 'max', 'step', 'default'], 'properties': {
+    'seconds': {'type': 'number'}, 'on': {'type': 'boolean'}, 'min': {'type': 'number'},
+    'max': {'type': 'number'}, 'step': {'type': 'number'}, 'default': {'type': 'number'}}}
+SHOW_STEPS = Operation(
+    'window.show_steps', FAMILY, _showSteps,
+    (Param('seconds', 'number', required=False, default=None, nullable=True,
+           description='the seconds each step a connected program makes is held on screen: 0 turns the show '
+           'off, else 0.25-10 in steps of 0.25 (kept in the settings file; applies from the next step); '
+           'omitted reads the setting'),),
+    result='object', result_schema=_SHOW_STEPS, needs_case=False,
+    errors=('validation_failed',),
+    description='View > Show steps made by a connected program: while a program drives the window over the local '
+    'API, each page it changes opens, each field is shown and its value entered visibly, and the step is held '
+    'for the set seconds (default 1; 0 = off). Steps a person makes are never held. A minimised standalone '
+    'window shows and holds nothing',
+    source='view.main_window.show_steps.menu')
+_operationsWithoutShowSteps = operations
+
+
+def operations() -> list:   # noqa: F811
+    return [*_operationsWithoutShowSteps(), SHOW_STEPS]
+
+
+operations.__wrapped__ = _operationsWithoutShowSteps

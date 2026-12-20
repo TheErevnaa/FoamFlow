@@ -192,8 +192,8 @@ async def run_command(ctx: ApiContext, op_id: str, params: dict) -> Response:
         body, accepted = await ctx.bridge.call(ctx.runner.run, op_id, params, timeout=ctx.call_timeout)
     except GuiTimeout as late:
         status, body = envelope.transport_error(
-            'timeout', f'the window did not answer within {ctx.call_timeout:g} s',
-            {'started': late.started, 'limit_s': ctx.call_timeout}, op=op_id)
+            'timeout', f'the window did not answer within {late.limit or ctx.call_timeout:g} s',
+            {'started': late.started, 'limit_s': late.limit or ctx.call_timeout}, op=op_id)
         return respond(body, status)
     return respond(body, envelope.status_of(body, accepted=accepted))
 
