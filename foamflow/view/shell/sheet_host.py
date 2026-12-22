@@ -480,7 +480,7 @@ class SheetHost(QWidget):
         from foamflow.view.shell.backdrop import smoothRoundedEdges
         smoothRoundedEdges(self, lambda w: panelRadius(w._mode == 'float'), fill='bg.elevated')
         # mockup `.pin`: a pin glyph, muted; `.pin.on`: the same in the accent
-        # (the same PIN polygon the toolbox draws)
+        # (the same PIN polygon the toolbar draws)
         try:
             from foamflow.view.shell.viewport_chrome import _pinIcon
             self._pinButton.setIcon(_pinIcon())

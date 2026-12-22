@@ -19,7 +19,7 @@ from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
 from foamflow.app import app
 from foamflow.core_utils import tasks
 from foamflow.coredb import coredb
-from foamflow.mesh import cell_locator_cache
+from foamflow.mesh import cell_locator_cache, first_view
 from foamflow.openfoam import parallel
 from foamflow.openfoam.file_system import FileSystem
 from foamflow.openfoam.system.fv_schemes import FvSchemes
@@ -536,7 +536,7 @@ class MeshModel(RenderingModel):
                     if self._modelVisible:
                         self._view.addActor(actor)
 
-            self._view.fitCamera()
+            first_view.showFirst(self._view, self._actorInfos) or self._view.fitCamera()
             self._activation = True
 
     def deactivate(self):

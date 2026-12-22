@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (QInputDialog, QMenu, QToolButton,
 from foamflow.view.widgets.narrow_widgets import WrapRowLayout, chevronInText
 
 from .results_object import ResultsCategory
-from .scaffold_actions import NEW_SURFACE_KINDS, SCAFFOLD_MENU, SURFACE_NEW_MENU
+from .scaffold_actions import NEW_SURFACE_KINDS, SCAFFOLD_MENU, SURFACE_NEW_MENU, addTitledSection, orderedSections
 
 logger = logging.getLogger(__name__)
 
@@ -189,16 +189,16 @@ class ResultsActionBar(QWidget):
             old.deleteLater()
         if category is ResultsCategory.SURFACES:
             for section, items in _SURFACE_SECTIONS:
-                menu.addSection(self.tr(section))
+                addTitledSection(menu, self.tr(section))
                 self._addSurfaceEntries(menu, items)
         elif category is ResultsCategory.GRAPHICS:
             self._addGraphicsPageEntries(menu)
         else:
-            menu.addSection(self.tr('Surfaces'))
+            addTitledSection(menu, self.tr('Surfaces'))
             self._addSurfaceEntries(menu, _GENERIC_SURFACES)
-            menu.addSection(self.tr('Graphics'))
+            addTitledSection(menu, self.tr('Graphics'))
             self._addGraphicEntries(menu, _GENERIC_GRAPHICS)
-            menu.addSection(self.tr('Data'))
+            addTitledSection(menu, self.tr('Data'))
             self._addDataMenu(_subMenu(menu, self.tr('Report…')), '_reportButton',
                               'new.data.report', self.tr('New Report Definition'))
             self._addDataMenu(_subMenu(menu, self.tr('Plot…')), '_plotButton',
@@ -209,7 +209,7 @@ class ResultsActionBar(QWidget):
             menu = button.menu()
             menu.clear()
             for section, items in spec:
-                menu.addSection(self.tr(section))
+                addTitledSection(menu, self.tr(section))
                 for key, label, attr in items:
                     self._addButtonEntry(menu, f'{prefix}.{key}', label, attr)
 
@@ -229,7 +229,7 @@ class ResultsActionBar(QWidget):
             actions = None
         if actions is None:
             for section, items in _GRAPHIC_SECTIONS:
-                menu.addSection(self.tr(section))
+                addTitledSection(menu, self.tr(section))
                 self._addGraphicEntries(menu, items)
         else:
             for action in actions:
@@ -444,6 +444,7 @@ class ResultsActionBar(QWidget):
             enabled = target is not None and (
                 target.isEnabled() if hasattr(target, 'isEnabled') else True)
             action.setEnabled(enabled)
+        _nameRecordEntry(self)
         from .graphic_custom import syncNewGraphicEntries
         syncNewGraphicEntries(list(self._entries.values()))   # OLD-P3-D4: hide entries without data
 
@@ -460,7 +461,7 @@ class ResultsActionBar(QWidget):
 # (the tree's grouped menu adds the same section).
 from .surface_editor_derived import DERIVED_NEW_MENU as _P4_DERIVED_NEW_MENU  # noqa: E402
 
-_SURFACE_SECTIONS = tuple(SURFACE_NEW_MENU) + tuple(_P4_DERIVED_NEW_MENU)
+_SURFACE_SECTIONS = orderedSections(SURFACE_NEW_MENU, _P4_DERIVED_NEW_MENU)    # RG-112
 _P4SurfSurfaceAction = ResultsActionBar._surfaceAction
 
 
@@ -607,3 +608,13 @@ def hostActionBarTrigger(host, entry, type=None) -> dict:
     with _WindowOp(page):
         ResultsActionBar._runLocal(bar, resolve)
     return {'entry': entry, 'ran': True}
+
+
+def _nameRecordEntry(bar) -> None:
+    """RG-139: Capture > Record reads "Stop recording" while the view records."""
+    from .results_workspace_page import _recordWord
+    for key, action in bar._entries.items():
+        if key.rsplit('.', 1)[-1] == 'Record':
+            idle = action.property('idleText') or action.text()
+            action.setProperty('idleText', idle)
+            action.setText(_recordWord(bar._workspace, idle))

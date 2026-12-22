@@ -114,6 +114,7 @@ QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off {
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
 QAbstractSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus, QPushButton:focus,
 QTreeView:focus, QListView:focus, QTableView:focus {
+    outline: none;
     border: 1px solid {{color.border.focus}};
 }
 
@@ -172,6 +173,11 @@ QTreeView, QListView, QTableView {
 }
 QTreeView::item:hover, QListView::item:hover, QTableView::item:hover {
     background: {{color.bg.hover}};
+}
+/* after the hover rule: the row that is both selected and under the pointer stays selected-coloured */
+QTreeView::item:selected, QListView::item:selected, QTableView::item:selected {
+    background: {{color.selection.bg}};
+    color: {{color.selection.text}};
 }
 
 /* mockup `.mb` / `.mi`: a 28 px bar, items 3 px 9 px (radius.sm; the mockup has 5 px) */
@@ -235,7 +241,7 @@ QMenu {
     padding: 5px;
 }
 QMenu::item {
-    padding: 5px 10px 5px 8px;
+    padding: 5px 22px 5px 8px;
     border-radius: {{radius.sm}};
 }
 QMenu::item:selected {
@@ -342,6 +348,24 @@ QGroupBox::indicator:disabled {
     background: {{color.bg.base}};
 }
 
+/* a ticked row of a list keeps its box, like every other tick box */
+QListView::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid {{color.border}};
+    border-radius: {{radius.sm}};
+    background: {{color.bg.input}};
+}
+QListView::indicator:checked {
+    background: {{color.accent}};
+    border-color: {{color.accent}};
+    image: url(:/icons/checkmark.svg);
+}
+QListView::indicator:disabled {
+    border-color: {{color.text.disabled}};
+    background: {{color.bg.base}};
+}
+
 QSplitter::handle {
     background: {{color.border.subtle}};
 }
@@ -351,6 +375,14 @@ QSplitter::handle {
  * widgets with the dynamic property focusRing="true"; this rule keys on it. */
 *[focusRing="true"]:focus {
     border: 2px solid {{color.focus.ring}};
+}
+/* RG-199: a tick box marks its focus on the box itself; the ring took the room of its last letter. A scrolled page
+ * showed parts of the ring at its edges after a click. */
+QCheckBox[objectName^="shell."]:focus, QCheckBox[objectName^="results."]:focus,
+QRadioButton[objectName^="shell."]:focus,
+QRadioButton[objectName^="results."]:focus,
+QScrollArea[objectName^="shell."]:focus, QScrollArea[objectName^="results."]:focus {
+    border: none;
 }
 
 /* Navigator / outline (mockup `.nav`): a flat list under small-caps section

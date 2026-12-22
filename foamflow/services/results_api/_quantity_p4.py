@@ -348,7 +348,7 @@ def foWallHeatFluxRate(patches: list, rname: str) -> dict:
 def planHeatRate(options: dict) -> qc.Plan:
     tokens = qc.surfaceTokens(options)
     if not tokens:
-        raise qc.QuantityRefusal('Select Surface.')
+        raise qc.QuantityRefusal('Choose at least one surface.')
     if any(not t.startswith('boundary:') for t in tokens):
         raise qc.QuantityRefusal('The heat-transfer rate is integrated over boundaries; '
                                  'remove the scaffold surfaces.')
@@ -457,7 +457,7 @@ def addDrop(res, tokens):
     res.rows = [r for r in res.rows if r and str(r[0]) != 'Total'] + [[label, drop] + [''] * (len(res.headers) - 2)]
     res.deltaRows = {len(res.rows) - 1}
     unit = res.units[1] if len(res.units) > 1 else ''
-    field = res.lastValue.split(' = ', 1)[0] if ' = ' in res.lastValue else ''
+    field = res.lastValue.split(' = ', 1)[0].split(': ', 1)[0]
     res.lastValue = f'Δ{field} = ' + (f'{qc.fmt(drop)}' + (f' {unit}' if unit else '') if ok else drop)
     if res.series and len(res.seriesHeaders) >= 3:
         h = res.seriesHeaders

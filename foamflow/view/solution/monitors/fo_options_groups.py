@@ -162,6 +162,10 @@ class StreamLineGroup(QGroupBox):
         form.addRow(self.tr('Direction'), self.direction)
         form.addRow(self.writeAge)
         form.addRow(self.outside)
+        from foamflow.view.widgets.xyz_boxes import PointsTable, replaceField
+        for edit in (self.start, self.end, self.centre):
+            replaceField(edit, unit='m', separator=' ')
+        replaceField(self.points, unit='m', make=PointsTable)
         self.seed.currentIndexChanged.connect(self._seedChanged)
         self._seedChanged()
 

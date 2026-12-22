@@ -34,7 +34,7 @@ from foamflow.view.results.graphics import viewport_layers as layers
 from foamflow.view.results.graphics.viewport_tool_styles import (AreaSelectStyle,
                                                                  MeasureStyle,
                                                                  ZoomBoxStyle)
-
+from foamflow.base.render import camera_lens
 logger = logging.getLogger(__name__)
 
 TOOL_ZOOM_BOX = 'zoomBox'
@@ -655,7 +655,7 @@ class ViewportTools(QObject):
 
     def setViewAngle(self, angle):
         angle = max(1.0, min(179.0, float(angle)))
-        self.renderer().GetActiveCamera().SetViewAngle(angle)
+        camera_lens.setUserAngle(self.renderer().GetActiveCamera(), angle)
         self._setOption(layers.VIEW_ANGLE_KEY, None if abs(angle - 30.0) < 1e-9 else repr(angle))
         self.refresh()
 
@@ -683,7 +683,7 @@ class ViewportTools(QObject):
         if owner is not None and self.graphic() is not None and hasattr(owner, '_setParallel'):
             owner._setParallel(on)
         else:
-            camera.SetParallelProjection(1 if on else 0)
+            camera_lens.chooseProjection(camera, on)
             self.refresh()
         return on
 
@@ -788,20 +788,20 @@ class ViewportTools(QObject):
             self._stereo = layers.applyStereo(self.renderWindow(), 'off')
         self.viewCube.setShown(P.getBool(options, layers.VIEW_CUBE_KEY))
         angle = options.get(layers.VIEW_ANGLE_KEY)
-        camera = self.renderer().GetActiveCamera()
-        try:
-            camera.SetViewAngle(max(1.0, min(179.0, float(angle))) if angle else 30.0)
-        except (TypeError, ValueError):
-            camera.SetViewAngle(30.0)
+        if angle:       # R11.26: a graphic without its own angle leaves the lens as it is
+            try:
+                camera_lens.setUserAngle(self.renderer().GetActiveCamera(), max(1.0, min(179.0, float(angle))))
+            except (TypeError, ValueError):
+                logger.debug('the saved view angle is not a number: %r', angle)
 
     # -- scene menu (Classic path) --------------------------------------------------------------
     def extendSceneMenu(self, menu):
         """Add the viewport tools to the view's scene context menu."""
         tr = self.tr
+        from PySide6.QtWidgets import QMenu
         views = None
-        for action in menu.actions():
-            sub = _liveMenu(action)
-            if sub is not None and action.text() == tr('Views'):
+        for sub in menu.children():     # not action.menu(): that can delete the submenu it returns
+            if isinstance(sub, QMenu) and _isAlive(sub) and sub.title() == tr('Views'):
                 views = sub
         if views is None:
             views = menu.addMenu(tr('Views'))
@@ -932,18 +932,6 @@ def _isAlive(obj) -> bool:
         return bool(shiboken6.isValid(obj))
     except Exception:  # noqa: BLE001 - not a shiboken object
         return True
-
-
-def _liveMenu(action):
-    """``action.menu()`` when it is a live QMenu, else None (a submenu already deleted, as seen on
-    2026-12-18: "(PySide6.QtWidgets.QMenu) already deleted" when the tools menu opened)."""
-    try:
-        if not _isAlive(action):
-            return None
-        sub = action.menu()
-    except RuntimeError:
-        return None
-    return sub if _isAlive(sub) else None
 
 
 def extendSceneMenu(view, menu):

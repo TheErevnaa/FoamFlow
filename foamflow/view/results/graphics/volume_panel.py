@@ -31,12 +31,16 @@ class VolumeControls:
     def __init__(self, parent, renderOptions):
         cfg = V.VolumeConfig.fromOptions(renderOptions)
         tr = parent.tr
-        self.on = QCheckBox(tr('Volume render the internal mesh'), parent)
+        # R11.26 RG-116: say which quantity is drawn
+        quantity = getattr(getattr(parent, '_graphic', None), 'fieldDisplayName', '') or ''
+        self.on = QCheckBox(tr('Show {0} inside the whole model').format(quantity) if quantity
+                            else tr('Volume render the internal mesh'), parent)
         self.on.setObjectName('volumeOn')
         self.on.setChecked(cfg.on)
         self.field = QLineEdit(cfg.field, parent)
         self.field.setObjectName('volumeField')
-        self.field.setPlaceholderText(tr('empty = the graphic field'))
+        self.field.setPlaceholderText(tr('{0} (the field of this graphic)').format(quantity) if quantity
+                                      else tr('empty = the graphic field'))
         self.resolution = QSpinBox(parent, minimum=16, maximum=512)
         self.resolution.setObjectName('volumeResolution')
         self.resolution.setValue(cfg.resolution)

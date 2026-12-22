@@ -69,6 +69,10 @@ def repeats(dialog):
     moveRow(form, tr('Sector angle'), dialog._angle)
     moveRow(form, tr('Axis'), dialog._axis)
     moveRow(form, tr('Axis origin'), dialog._axisOrigin)
+    from foamflow.view.widgets.xyz_boxes import replaceField
+    for edit, unit in ((dialog._mirrorOrigin, 'm'), (dialog._mirrorNormal, None), (dialog._axis, None),
+                       (dialog._axisOrigin, 'm')):
+        replaceField(edit, unit)
 
     def sync(*_unused):
         mirror = dialog._mirrorOn.isChecked()
@@ -243,6 +247,7 @@ def screenshot(dialog):
     previewLayout = QVBoxLayout(previewBox)
     dropLabel(dialog._preview)
     previewLayout.addWidget(dialog._preview, 1)
+    dialog._preview.setMinimumWidth(240)    # the width of the picture, else its sides are cut off
 
     left = QVBoxLayout()
     for group in (fileBox, sizeBox, contentBox):
@@ -255,7 +260,7 @@ def screenshot(dialog):
 
     hideWhenDisabled(dialog._quality)
     hideWhenDisabled(dialog._transparent, row=False)
-    dialog.resize(660, dialog.sizeHint().height())
+    dialog.resize(max(660, dialog.sizeHint().width()), dialog.sizeHint().height())
 
 
 # ----------------------------------------------------------- 18 Video settings
@@ -272,6 +277,8 @@ def videoSettings(dialog):
     moveRow(fileForm, tr('Quality'), dialog._quality)
     moveRow(fileForm, tr('Bitrate (kbps)'), dialog._bitrate)
     moveRow(fileForm, '', dialog._loop)
+
+    dialog._path.setMinimumWidth(320)       # the folder is readable, not only the end of the name
 
     rangeBox, rangeForm = box(tr('Recording && time range'), 'videoRangeGroup', dialog)
     moveRow(rangeForm, tr('Frame rate (fps)'), dialog._fps)

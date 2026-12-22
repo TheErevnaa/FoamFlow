@@ -348,17 +348,6 @@ class ColormapExtras:
         self.lockRange.setObjectName('cmapLockRange')
         self.lockRange.setChecked(O.parseRange(props.get(O.LOCKED_RANGE)) is not None)
         form.addRow(self.lockRange)
-        self.linkGroup = QLineEdit(props.get(O.LINK_GROUP, ''))
-        self.linkGroup.setObjectName('cmapLinkGroup')
-        self.linkGroup.setPlaceholderText(tr('empty: own range; a name links graphics'))
-        self.linkGroup.setToolTip(tr('Graphics with the same link name share one colour '
-                                     'range (the union of their ranges).'))
-        form.addRow(tr('Link range with'), self.linkGroup)
-        self.sharedLegend = QCheckBox(tr('Share legend'))
-        self.sharedLegend.setToolTip(tr('Share one legend with the linked graphics'))
-        self.sharedLegend.setObjectName('cmapSharedLegend')
-        self.sharedLegend.setChecked(O.getBool(props, O.SHARED_LEGEND))
-        form.addRow(self.sharedLegend)
         self.histogram = ValueHistogram()
         form.addRow(tr('Values'), self.histogram)
 
@@ -495,14 +484,14 @@ class ColormapExtras:
 
 
     def _exportClicked(self):
-        path, _ = QFileDialog.getSaveFileName(self.dialog, self.dialog.tr('Export Colormap'),
-                                              '', 'ParaView colormap (*.json)')
+        path, _ = QFileDialog.getSaveFileName(self.dialog, self.dialog.tr('Export Colour Map'),
+                                              '', 'ParaView colour map (*.json)')
         if not path:
             return
         try:
             self.exportTo(path)
         except OSError as exc:
-            QMessageBox.warning(self.dialog, self.dialog.tr('Export Colormap'), str(exc))
+            QMessageBox.warning(self.dialog, self.dialog.tr('Export Colour Map'), str(exc))
 
     def currentEntry(self) -> dict:
         d = self.dialog
@@ -614,8 +603,6 @@ class ColormapExtras:
         else:
             props[O.LOCKED_RANGE] = lock
         self._lockedAtOpen = lock
-        keep(props, O.LINK_GROUP, self.linkGroup.text().strip(), '')
-        keep(props, O.SHARED_LEGEND, 'true' if self.sharedLegend.isChecked() else 'false', 'false')
         keep(props, O.UNITS, self.units.text().strip(), '')
         keep(props, O.FONT_FAMILY, self.fontFamily.currentData(), 'default')
         keep(props, O.FONT_SIZE, str(self.fontSize.value()), '0')
@@ -656,8 +643,6 @@ def addEditorRows(editor, f, gate=None) -> bool:
     f.section('Range options', when=g)
     f.row('Visible data', x.rescaleVisible, when=g)
     f.row('Lock', x.lockRange, when=g)
-    f.row('Link range with', x.linkGroup, when=g)
-    f.row('Shared legend', x.sharedLegend, when=g)
     f.row('Values', x.histogram, when=g)
     f.section('Legend text and box', when=g)
     f.row('Units', x.units, when=g)

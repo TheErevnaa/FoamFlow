@@ -36,7 +36,7 @@ from foamflow.core_utils import tasks
 from foamflow.base.graphic.display_item import DisplayItem
 from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
 from foamflow.openfoam.solver_field import getSolverFieldName
-from foamflow.view.results.graphics import busy_overlay
+from foamflow.view.results.graphics import busy_overlay, graphic_eye, legend_units
 from foamflow.view.results.graphics import offthread_jobs as offthread
 
 from foamflow_core.vtk_threads import vtk_run_in_thread
@@ -202,7 +202,7 @@ class DisplayControl(QTreeWidgetItem):
         not touch the data pipeline or call markUpdated()."""
         item = self._displayItem
 
-        self._scaffoldActor.SetVisibility(item.visibility)
+        graphic_eye.sync(self); self._applyLegendVisibility(); self._legendChanged()
 
         opacity = item.opacity
         self._scaffoldActor.GetProperty().SetOpacity(opacity)
@@ -404,7 +404,7 @@ class DisplayControl(QTreeWidgetItem):
     async def setActorVisible(self, visibility):
         self._displayItem.visibility = visibility
 
-        self._scaffoldActor.SetVisibility(visibility)
+        graphic_eye.sync(self); self._legendChanged()
 
         self._updateColorColumn()
 
@@ -483,23 +483,13 @@ class DisplayControl(QTreeWidgetItem):
         visible = bool(visible)
         opacity = float(opacity)
         self._scaffoldActor.GetProperty().SetOpacity(opacity)
-        self._scaffoldActor.SetVisibility(
-            visible and self._displayItem.visibility)
         if self._vectorActor is not None:
             self._vectorActor.GetProperty().SetOpacity(opacity)
-            self._vectorActor.SetVisibility(
-                visible and self._displayItem.vectorsOn)
         if self._streamActor is not None:
             self._streamActor.GetProperty().SetOpacity(opacity)
-            self._streamActor.SetVisibility(
-                visible and self._displayItem.streamlinesOn)
         if self._streamArrowActor is not None:
             self._streamArrowActor.GetProperty().SetOpacity(opacity)
-            self._streamArrowActor.SetVisibility(
-                visible and self._displayItem.streamlinesOn)
-        legend = getattr(self, '_streamLegend', None)
-        if legend is not None:
-            legend.SetVisibility(visible and self._displayItem.streamlinesOn)
+        graphic_eye.sync(self, visible)
 
     async def setActorColor(self, color: QColor):
         self._displayItem.color = color
@@ -1195,7 +1185,7 @@ class DisplayControl(QTreeWidgetItem):
             self._addActor(bar)
         lut.SetTableRange(*self._streamMapper.GetScalarRange())
         bar.SetLookupTable(lut)
-        bar.SetTitle(title + chr(10))   # GH R4T: field [unit], as every legend (no graphic name)
+        bar.SetTitle(title + chr(10)); legend_units.labelFormat(bar, self._graphic)   # GH R4T: field [unit]; RG-154
         self._legendChanged()
 
     def _hideStreamLegend(self):
@@ -1231,10 +1221,8 @@ class DisplayControl(QTreeWidgetItem):
         model where the trace runs (model units, no typed stream.arrowScale)."""
         if props.get('stream.arrowScale') not in (None, ''):
             scale = propsutil.getFloat(props, 'stream.arrowScale', 0.001)
-        elif stream_scale.isModelScaled(self._graphic):
+        else:       # RG-183: the line width in pixels was read as metres
             scale = None
-        else:
-            scale = max(0.001, stream_scale.linePixels(self._graphic) * 0.15)
         return {'vectorField': getSolverFieldName(self._graphic.vectorField),
                 'spacing': max(1, propsutil.getInt(props, 'stream.arrowSpacing', 20)),
                 'scale': scale,
@@ -1257,6 +1245,7 @@ class DisplayControl(QTreeWidgetItem):
         self._streamArrowGlyph.SetInputConnection(
             self._streamArrowMask.GetOutputPort())
         self._streamArrowGlyph.SetVectorModeToUseVector()
+        self._streamArrowGlyph.SetScaleModeToDataScalingOff()     # RG-183: one size; it was multiplied by a field value
         self._streamArrowGlyph.OrientOn()
         self._streamArrowGlyph.SetColorModeToColorByScalar()
 
@@ -1597,7 +1586,7 @@ class DisplayControl(QTreeWidgetItem):
 
         await self._setField(self._graphic.field, self._graphic.useNodeValues)
         await self._applyAllTimesRange()
-        self._applyLegendVisibility()
+        self._applyLegendVisibility(); self._legendChanged()
 
     # ------------------------------------------------------------------ #
     # Interaction LOD (G4-T2)
@@ -1907,7 +1896,7 @@ class DisplayControl(QTreeWidgetItem):
             self._addActor(bar)
         bar.SetLookupTable(lut)
         # A4-07: the numbers in the unit of the title (Pa for kinematic pressure)
-        from foamflow.view.results.graphics import legend_units
+        # (the arrows' own field; the number format is the graphic's, RG-154)
         region = str((getattr(self._graphic, 'renderOptions', None) or {}).get('region', '') or '')
         legend_units.apply(bar, lut, self._graphic, legend_units.fieldDisplay(colorField, region))
         bar.SetTitle(self._legendFieldTitle(colorField) + chr(10))   # GH LX: field [unit], as every legend
@@ -2149,30 +2138,27 @@ class DisplayControl(QTreeWidgetItem):
             return float(text)
         data = self._displayItem.dataSet
         mesh = getattr(self._graphic, 'internalMesh', None) or data
-        try:
-            b = mesh.GetBounds()
-        except Exception:   # noqa: BLE001 - no geometry: keep the stored default
-            return float(text)
-        diag = ((b[1] - b[0]) ** 2 + (b[3] - b[2]) ** 2 + (b[5] - b[4]) ** 2) ** 0.5
-        if not diag > 0.0 or diag == float('inf'):
-            return float(text)
+        diag = _diagonal(mesh) or _diagonal(data)
+        if not diag:        # RG-82: no size known, nothing to draw; never 1 m per unit
+            return 0.0
         length = self.AUTO_VECTOR_SCALE_FRACTION * diag
         if self._graphic.vectorFixedLength or self._scaleByNothing():
             return length
         top = self._vectorTop()
-        return length / top if top > 0.0 else float(text)
+        return length / top if top > 0.0 else length   # RG-82: never 1 m per unit
 
     async def _knowVolumeVectorRange(self, ref) -> None:
         """R11.14 A2.4 P3: the |vector| range of the volume, asked once per
         volume (field.range); the ref keeps it for ``_vectorTop``."""
         name = getSolverFieldName(self._graphic.vectorField)
         comps = max(ref.meta.pointFields.get(name, 0), ref.meta.cellFields.get(name, 0))
-        if ref.knownRange(name, 'magnitude', True) is not None or comps < 2:
+        points = name in ref.meta.pointFields      # RG-82: a field held per cell only has no point range
+        if ref.knownRange(name, 'magnitude', points) is not None or comps < 2:
             return
         try:
             from foamflow import volume_ops
             await volume_ops.request('field.range', {'field': name, 'component': 'magnitude',
-                                                     'points': True}, ref)
+                                                     'points': points}, ref)
         except Exception:   # noqa: BLE001 - the scale then falls back to the stored default
             logger.warning('volume vector range not known for %s', name, exc_info=True)
 
@@ -2182,7 +2168,8 @@ class DisplayControl(QTreeWidgetItem):
         if vector_options.isVolumeGrid(self._displayItem.properties):
             data = getattr(self._graphic, 'internalMesh', None) or data   # GH R4V V-P10
         if flow_ops.isVolumeRef(data):   # R11.14 A2.4 P3: from the volume's known range
-            rng = data.knownRange(getSolverFieldName(self._graphic.vectorField), 'magnitude', True)
+            name = getSolverFieldName(self._graphic.vectorField)
+            rng = data.knownRange(name, 'magnitude', True) or data.knownRange(name, 'magnitude', False)
             return float(rng[1]) if rng is not None and rng[1] == rng[1] else 0.0
         array = None
         if data is not None:
@@ -2229,13 +2216,14 @@ class DisplayControl(QTreeWidgetItem):
         """Colour Range "Automatic · all times" (renderOptions colormap.range
         'global'): the field's min / max over every time directory, on the
         graphic and its lookup table (a custom range still wins)."""
-        from foamflow.view.results.graphics import all_times_range
+        from foamflow.view.results.graphics import all_times_range, time_playback
         graphic = self._graphic
-        if not all_times_range.wantsAllTimes(graphic) or graphic.useCustomRange:
+        held = time_playback.rangeWhilePlaying(graphic)      # RG-97: one range while playing
+        if (held is None and not all_times_range.wantsAllTimes(graphic)) or graphic.useCustomRange:
             return None
         source = getattr(self, '_allTimesSource', None) or {}
         try:
-            rng = await all_times_range.allTimesRange(graphic, **source)
+            rng = held if held is not None else await all_times_range.allTimesRange(graphic, **source)
         except Exception:
             logger.warning('all-times colour range could not be computed', exc_info=True)
             return None
@@ -2305,6 +2293,8 @@ def hasProcessorArray(data) -> bool:
     point or cell array DisplayControl._applyProcessorColoring can colour by."""
     if data is None:
         return False
+    if flow_ops.isVolumeRef(data):   # RG-70: the window holds a handle; it knows the field names
+        return any(n in data.meta.cellFields or n in data.meta.pointFields for n in PROCESSOR_ARRAY_NAMES)
     if hasattr(data, 'GetNumberOfBlocks'):
         return any(hasProcessorArray(data.GetBlock(i)) for i in range(data.GetNumberOfBlocks()))
     for attrs in ('GetPointData', 'GetCellData'):
@@ -2496,3 +2486,103 @@ DisplayControl._scheduleLodProxy = _scheduleLodProxyBounded
 DisplayControl._onInteractionStart = _onInteractionStartSwapped
 DisplayControl._onInteractionEnd = _onInteractionEndSwapped
 # ==== end of the R11.14 A2.5 block ==========================================
+
+
+# ---------------------------------------------------------------------------
+# R11.26: a selected object is framed. The magenta edges of every cell hid the contour that was selected.
+_FRAME_COLOUR = (0.29, 0.62, 1.0)
+
+
+def _frameOn(self) -> None:
+    bounds = self._scaffoldActor.GetBounds()
+    if bounds is None or bounds[0] > bounds[1]:
+        return
+    from vtkmodules.vtkFiltersSources import vtkOutlineSource
+    from vtkmodules.vtkRenderingCore import vtkActor as Actor, vtkPolyDataMapper as Mapper
+    if getattr(self, '_frameActor', None) is None:
+        self._frameSource = vtkOutlineSource()
+        mapper = Mapper()
+        mapper.SetInputConnection(self._frameSource.GetOutputPort())
+        mapper.ScalarVisibilityOff()
+        actor = Actor()
+        actor.SetMapper(mapper)
+        actor.PickableOff()
+        actor.UseBoundsOff()
+        look = actor.GetProperty()
+        look.SetColor(*_FRAME_COLOUR)
+        look.SetLineWidth(2.5)
+        look.LightingOff()
+        self._frameActor = actor
+        self._addActor(actor)
+    self._frameSource.SetBounds(bounds)
+    _syncFrame(self)
+
+
+def _frameOff(self) -> None:
+    actor, self._frameActor = getattr(self, '_frameActor', None), None
+    if actor is not None:
+        self._removeActor(actor)
+
+
+_updateScaffoldInfoUnframed = DisplayControl.updateScaffoldInfo
+_closeUnframed = DisplayControl.close
+
+
+async def _updateScaffoldInfoFramed(self, *args, **kwargs):
+    result = await _updateScaffoldInfoUnframed(self, *args, **kwargs)
+    if self._highlighted and not self._closed:
+        _frameOn(self)       # the surface moved: so does its frame
+    return result
+
+
+def _closeFramed(self, *args, **kwargs):
+    _frameOff(self)
+    return _closeUnframed(self, *args, **kwargs)
+
+
+DisplayControl._highlightOn = _frameOn
+DisplayControl._highlightOff = _frameOff
+DisplayControl.updateScaffoldInfo = _updateScaffoldInfoFramed
+DisplayControl.close = _closeFramed
+
+
+def _diagonal(data) -> float:
+    """The diagonal of ``data``'s bounds; 0.0 when it has none (RG-82)."""
+    try:
+        b = data.GetBounds()
+    except Exception:   # noqa: BLE001 - no geometry
+        return 0.0
+    if b[1] < b[0]:     # VTK's "empty" bounds
+        return 0.0
+    diag = ((b[1] - b[0]) ** 2 + (b[3] - b[2]) ** 2 + (b[5] - b[4]) ** 2) ** 0.5
+    return diag if 0.0 < diag < float('inf') else 0.0
+
+
+# RG-59: the selection frame is on the view only while something of its object is.  It was set once, when made.
+def _syncFrame(self) -> None:
+    frame = getattr(self, '_frameActor', None)
+    if frame is not None:
+        actors = (self._scaffoldActor, self._vectorActor, self._streamActor)
+        frame.SetVisibility(any(a is not None and a.GetVisibility() for a in actors))
+
+
+def _withFrame(name: str) -> None:
+    import inspect
+    plain = getattr(DisplayControl, name)
+    if inspect.iscoroutinefunction(plain):
+        async def run(self, *args, **kwargs):
+            result = await plain(self, *args, **kwargs)
+            _syncFrame(self)
+            return result
+    else:
+        def run(self, *args, **kwargs):
+            result = plain(self, *args, **kwargs)
+            _syncFrame(self)
+            return result
+    run.__name__, run.__wrapped__ = name, plain
+    setattr(DisplayControl, name, run)
+
+
+for _name in ('setActorVisible', 'applySceneDisplay', 'showVectors', 'hideVectors', 'showStreamlines',
+              'hideStreamlines'):
+    _withFrame(_name)

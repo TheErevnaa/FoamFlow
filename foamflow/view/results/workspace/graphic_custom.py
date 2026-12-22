@@ -19,8 +19,8 @@ Load streamLine output     ``SetsVtkSource`` per postProcessing/sets dir
 Mesh-quality fields        ``checkMesh -allGeometry -time <t>`` + ``mesh_quality_fields``
 =========================  ===============================================
 
-A custom kind opens the graphics editor on the graphic shown in the view,
-with the kind's Definition tab (``Definition``).
+A custom kind opens the graphics editor on a NEW graphic (RG-94) with the
+kind's Definition tab (``Definition``); Save draws it and adds it.
 """
 from __future__ import annotations
 
@@ -73,14 +73,14 @@ def populateNewGraphicMenu(menu, workspace) -> list:
     """Fill ``menu`` with the grouped entries; returns the actions in order."""
     actions = []
     for group, entries in NEW_GRAPHIC_MENU:
-        menu.addSection(menu.tr(group))
+        from .scaffold_actions import addTitledSection; addTitledSection(menu, menu.tr(group))  # noqa: E702
         for label, key in entries:
             action = menu.addAction(menu.tr(label))
             action.setObjectName('results.new.graphic.' + key.split(':', 1)[-1])  # W4-GFX: <ck>
             action.setData(key)
             action.triggered.connect(lambda _c=False, k=key: runNewGraphic(workspace, k))
             actions.append(action)
-    menu.aboutToShow.connect(lambda: syncNewGraphicEntries(actions))     # FA-A47-2
+    _gateMenuOnce(menu)     # FA-A47-2; RG-92: the entries are read from the menu when it opens
     syncNewGraphicEntries(actions)
     return actions
 
@@ -121,19 +121,20 @@ def runNewGraphic(workspace, key: str):
         (workspace._quickOnMidPlane(key[3:].lower()) if key.startswith('mid') else workspace._queueNewGraphic(key))
         return None
     ck = key.split(':', 1)[1]
-    graphic = _shownGraphic(workspace)
+    graphic, times = newCustomGraphic(workspace, ck)
     if graphic is None:
-        QMessageBox.information(workspace, workspace.tr('New graphic'),
-                                workspace.tr('Show a graphic in the view first: this one '
-                                             'is drawn into the graphic on screen.'))
+        QMessageBox.warning(workspace, workspace.tr('New graphic'),
+                            workspace.tr('No results to display yet.'))
         return None
     from .graphic_editor import CUSTOM_KINDS, GraphicEditor
     editor = GraphicEditor(workspace)
-    editor.load(graphic, kind='custom', customKind=ck)
-    if hasattr(workspace, '_populate'):
-        editor.saved.connect(lambda *_: workspace._populate())
+    editor.loadNew(graphic, times, kind='custom', customKind=ck)
+    if hasattr(workspace, '_commitGraphicCreated'):
+        editor.saved.connect(lambda g: workspace._startTask(workspace._commitGraphicCreated(g, 'custom', itemsReady=True)))
     if hasattr(workspace, '_showEditor'):
-        workspace._showEditor(editor, workspace.tr(CUSTOM_KINDS[ck]))
+        dialog = workspace._showEditor(editor, workspace.tr(CUSTOM_KINDS[ck]))
+        if dialog is not None and hasattr(dialog, 'finished'):
+            dialog.finished.connect(lambda *_a: _dropUnsaved(workspace, editor))
     return editor
 
 
@@ -296,10 +297,9 @@ class Definition:
         from foamflow.services.results.vortex_fields import Lambda2Error
         try:
             scaffold = await scene_tools.createVortexIsoSurface(
-                self._editor, self._graphic, method,
-                **({} if method == 'Q' else {'value': text}))
+                self._editor, self._graphic, method, **({'value': text} if text or method != 'Q' else {}))
         except Lambda2Error as exc:   # W4-GFX-D9: a typed refusal, not an empty surface
-            self._editor._message.setText(self._editor.tr('λ2: {}').format(exc))
+            self._editor._message.setText(self._editor.tr('{}: {}').format('Q' if method == 'Q' else 'λ2', exc))
             return False
         if scaffold is None:
             return False
@@ -329,7 +329,7 @@ class Definition:
         if graphic.hasScaffold(scaffold.uuid) or getattr(graphic, 'polyMesh', None) is None:
             return
         dataSet = await scaffold.getDataSet(graphic.polyMesh)
-        await _gfx.item_add(graphic, DisplayItem(scaffoldUuid=scaffold.uuid, dataSet=dataSet))   # S6A S6-3
+        await _addAndScale(graphic, DisplayItem(scaffoldUuid=scaffold.uuid, dataSet=dataSet))
 
     async def _apply_oil(self):
         if self._panel._scene is None:
@@ -373,6 +373,10 @@ class Definition:
         scene.addItem(key, item)
         item.setColorField(getSolverFieldName(self._graphic.field),
                            getattr(view, '_lookupTable', None))
+        from foamflow.view.results.graphics import graphic_eye
+        graphic_eye.takeSceneRange(self._graphic, item)
+        if hasattr(view, '_updateLookupTable'):
+            view._updateLookupTable()
         self._graphic.renderOptions['setsVtk.enabled'] = 'true'
         self._graphic.renderOptions[SETS_VTK_DIRS] = setsDir.name    # W4-GFX-G1: the choice persists
         _gfx.save(self._graphic)   # S6A S6-3: results.graphic_edit.save
@@ -503,7 +507,7 @@ async def _headless_vortex(graphic, scene, parent, lookupTable):
     scaffold = vortexScaffoldOf(graphic, method)
     if scaffold is None:
         scaffold = await scene_tools.createVortexIsoSurface(
-            parent, graphic, method, **({} if method == 'Q' else {'value': text}))
+            parent, graphic, method, **({'value': text} if text or method != 'Q' else {}))
         if scaffold is None:
             raise CustomKindError(f'vortex: the {method} field is not available')
         if text and text != scaffold.isoValues:
@@ -526,7 +530,15 @@ async def _drawScaffold(graphic, scaffold):
     if graphic.hasScaffold(scaffold.uuid) or getattr(graphic, 'polyMesh', None) is None:
         return
     dataSet = await scaffold.getDataSet(graphic.polyMesh)
-    await _gfx.item_add(graphic, DisplayItem(scaffoldUuid=scaffold.uuid, dataSet=dataSet))   # S6A S6-3
+    await _addAndScale(graphic, DisplayItem(scaffoldUuid=scaffold.uuid, dataSet=dataSet))
+
+
+async def _addAndScale(graphic, item):
+    """Add the surface, and let the colours cover its values (RG-179: the scale stayed at 0 to 1)."""
+    await _gfx.item_add(graphic, item)   # S6A S6-3
+    if hasattr(graphic, 'getValueRange'):
+        graphic.rangeMin, graphic.rangeMax = graphic.getValueRange(graphic.useNodeValues, graphic.relevantScaffoldsOnly)
+        await _gfx.apply(graphic)
 
 
 async def _headless_oil(graphic, scene, parent, lookupTable):
@@ -726,3 +738,164 @@ DATA_GATED_KEYS = ('particleTracks', 'custom:loadfo', 'custom:zone')
 # S6A (S6-3): the graphic's persists go through the command layer
 # (results.graphic_edit.*).
 from foamflow.commands.results_graphics import client as _gfx  # noqa: E402
+
+
+# --------------------------------------------------------------------------- #
+# RG-92 / RG-94 (Results check 2026-12-21).  RG-92: one New menu is cleared and
+# filled again for every Results page, so a list of its entries kept from the
+# first fill holds deleted objects; the gate reads the menu's own entries each
+# time it opens and is connected once per menu.  RG-94: a New entry of "More
+# graphics" makes a graphic of its own.  The editor creates it (loadNew): Save
+# reads its mesh, shows it (its lines, zones and files are items of the shown
+# view) and runs the kind; a refused Save puts the earlier view back.
+# --------------------------------------------------------------------------- #
+#: name prefix of a new custom graphic
+CUSTOM_NAME_PREFIX = {'vortex': 'vortex-cores', 'oil': 'oil-flow', 'zone': 'zones',
+                      'loadfo': 'streamline-output', 'mqf': 'mesh-quality'}
+
+
+def _gateMenuOnce(menu) -> None:
+    if menu.property('newGraphicGate'):
+        return
+    menu.setProperty('newGraphicGate', True)
+    menu.aboutToShow.connect(lambda: syncNewGraphicEntries(menu.actions()))
+
+
+def newCustomGraphic(workspace, ck: str):
+    """``(graphic, times)``: a new graphic of custom kind ``ck``, not yet in the
+    project, at the time of the shown graphic (else the latest); ``(None, [])``
+    when the case has no results (zones need the mesh only)."""
+    from uuid import uuid4
+
+    from foamflow.base.graphic.graphic import Graphic
+    from foamflow.base.graphic.graphic_kind import stampKind
+    from foamflow.base.graphic.graphics_db import GraphicsDB
+    from foamflow.services.workflow_api_facade import WorkflowAPIFacade
+    times = list(WorkflowAPIFacade.instance().get_times() or ())
+    if not times:
+        if ck != 'zone':
+            return None, []
+        times = ['0']
+    graphic = Graphic(uuid=uuid4(), name=GraphicsDB().getNewGraphicName(CUSTOM_NAME_PREFIX[ck]))
+    shown = str(getattr(_shownGraphic(workspace), 'time', '') or '')
+    graphic.time = shown if shown in times else times[-1]
+    graphic.fieldDisplayName = graphic.getDefaultFieldDisplayName()
+    stampKind(graphic, 'custom', ck)
+    return graphic, times
+
+
+def _viewState(workspace) -> list:
+    """The uids on screen, the shown graphic first."""
+    viewport = getattr(workspace, '_viewport', None)
+    first = getattr(viewport, 'currentGraphicUid', None)
+    uids = list(viewport.activeGraphicUids()) if hasattr(viewport, 'activeGraphicUids') else []
+    return ([first] if first is not None else []) + [u for u in uids if u != first]
+
+
+def _restoreView(workspace, uids) -> None:
+    from foamflow.base.graphic.graphics_db import GraphicsDB
+    viewport = workspace._viewport
+    stored = GraphicsDB().getVisualReports()
+    graphics = [stored[u] for u in uids if u in stored]
+    if not graphics:
+        viewport.clear()
+        return
+    viewport.showGraphic(graphics[0])
+    for graphic in graphics[1:]:
+        viewport.addGraphic(graphic)
+
+
+def _dropUnsaved(workspace, editor) -> None:
+    """The New window closed without a save: nothing of the graphic stays."""
+    editor.discardDraft()
+    graphic = editor.graphic()
+    viewport = getattr(workspace, '_viewport', None)
+    if (graphic is not None and not editor.createdSaved()
+            and getattr(viewport, 'currentGraphicUid', None) == graphic.uuid):
+        _restoreView(workspace, editor.viewBefore or [])
+
+
+async def _surfaceForQuality(workspace, graphic) -> None:
+    """Mesh-quality values need a surface: the chosen or shown one, else the
+    mesh boundaries."""
+    from foamflow.base.graphic.display_item import DisplayItem
+    if graphic.displayItems:
+        return
+    from .quick_graphic import preselectedSurface
+    scaffold = preselectedSurface(workspace)
+    if scaffold is None and hasattr(workspace, '_ensureMeshDisplayScaffold'):
+        scaffold = await workspace._ensureMeshDisplayScaffold()
+    if scaffold is not None:
+        await _gfx.item_add(graphic, DisplayItem(scaffoldUuid=scaffold.uuid, itemType='contour'))
+
+
+async def colourByQuality(graphic, fields) -> bool:
+    """Colour ``graphic`` by the first of ``fields`` the case now has; one that
+    already shows one of them keeps it."""
+    from foamflow.base.graphic.graphic_fields import graphicFields
+    from foamflow.openfoam.solver_field import getSolverFieldName
+    byName = {}
+    try:
+        offered = list(graphicFields(includeCoordinate=False))
+    except Exception:           # noqa: BLE001 - no case database open: nothing to recolour
+        logger.debug('mesh quality: the case fields cannot be read', exc_info=True)
+        return False
+    for field in offered:
+        try:
+            byName.setdefault(getSolverFieldName(field), field)
+        except Exception:       # noqa: BLE001 - a field without a file name colours nothing here
+            continue
+    shown = [n for n in fields if byName.get(n) is not None and byName[n] == graphic.field]
+    if shown:
+        return True
+    field = next((byName[n] for n in fields if n in byName), None)
+    if field is None:
+        return False
+    graphic.field = field
+    graphic.useCustomRange = False
+    graphic.fieldDisplayName = graphic.getDefaultFieldDisplayName()
+    return True
+
+
+_definitionApplyExisting = Definition.apply
+
+
+async def _definitionApplyOrCreate(self) -> bool:
+    editor = self._editor
+    if not getattr(editor, 'creating', lambda: False)():
+        ok = await _definitionApplyExisting(self)
+        if ok and self._ck == 'mqf' and await colourByQuality(self._graphic, self.chosenFields()):
+            await self._graphic.updatePolyMesh()
+        return ok
+    problems = self.inputProblems()
+    if problems:
+        editor._message.setText('; '.join(problems))
+        return False
+    from foamflow.view.results.graphics import graphic_build
+    workspace, graphic = editor.workspace(), self._graphic
+    if editor.viewBefore is None:       # a second Save keeps the first view
+        editor.viewBefore = _viewState(workspace)
+    ok = False
+    try:
+        if self._ck == 'mqf':
+            await _surfaceForQuality(workspace, graphic)
+        await graphic_build.run(graphic.updatePolyMesh(), owner=workspace,
+                                label=editor.tr('Creating {}').format(graphic.name))
+        if not workspace._viewport.showGraphic(graphic):
+            editor._message.setText(editor.tr('The new graphic could not be shown.'))
+            return False
+        if self._panel is not None:     # the zones / oil-flow panel draws in the view just bound
+            self._panel._scene = editor._sceneManager()
+        ok = await _definitionApplyExisting(self)
+        if ok and self._ck == 'mqf' and await colourByQuality(graphic, self.chosenFields()):
+            await graphic.updatePolyMesh()
+        return ok
+    except graphic_build.GraphicBuildCancelled:
+        editor._message.setText(editor.tr('Cancelled. Nothing was created.'))
+        return False
+    finally:
+        if not ok:
+            _restoreView(workspace, editor.viewBefore)
+
+
+Definition.apply = _definitionApplyOrCreate

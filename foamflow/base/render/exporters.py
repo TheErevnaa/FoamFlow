@@ -13,6 +13,7 @@ from vtkmodules.vtkCommonDataModel import vtkPolyData
 from vtkmodules.vtkIOImage import vtkJPEGWriter, vtkPNGWriter, vtkTIFFWriter
 from vtkmodules.vtkIOXML import vtkXMLPolyDataWriter
 from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
+from foamflow.base.render import quality as quality_rules
 from foamflow.base.render.capture_settle import settleBeforeCapture
 
 from foamflow.services.results import capability_inventory as inventory
@@ -66,7 +67,8 @@ def suggestedFileName(prefix: str, ext: str) -> str:
 # ====================================================================== #
 def saveScreenshot(renderWindow, path: Path, magnification: int = 1,
                    transparentBackground: bool = False, quality: int = 95,
-                   samples: int = 0, dpi: int = 0) -> Path:
+                   samples: int = 0, dpi: int = 0, whole: bool = False) -> Path:
+    """``whole``: the picture is of the whole window, not of the part between the panels (RG-164)."""
     path = Path(path)
     spec = inventory.imageFormatForSuffix(path.suffix)
     if spec is None:
@@ -75,7 +77,7 @@ def saveScreenshot(renderWindow, path: Path, magnification: int = 1,
     isTiff = spec.id == 'tiff'
 
     oldSamples = None
-    if samples and hasattr(renderWindow, 'GetMultiSamples'):
+    if samples and hasattr(renderWindow, 'GetMultiSamples') and not quality_rules.keepsOwnSamples(renderWindow):
         try:
             oldSamples = renderWindow.GetMultiSamples()
             renderWindow.SetMultiSamples(max(0, int(samples)))
@@ -98,13 +100,17 @@ def saveScreenshot(renderWindow, path: Path, magnification: int = 1,
         settleBeforeCapture()          # GH S11: off-thread overlays in place
         renderWindow.Render()
         w2i.Update()
+        image = w2i.GetOutput()
+        if not whole:
+            from foamflow.base.render.capture_area import cutImage
+            image = cutImage(image, renderWindow.GetSize())
 
         started = time.time()
         if dpi and int(dpi) > 0:
             # W4-GFX-D13: no VTK image writer stores a resolution (VTK 9.5 has
             # no SetDPI), so the dialog's "DPI metadata" was dropped silently.
             # The same pixels are written by PIL, which stores it.
-            failed = not _writeWithDpi(w2i.GetOutput(), path, spec.id, quality, int(dpi))
+            failed = not _writeWithDpi(image, path, spec.id, quality, int(dpi))
         else:
             if isJpeg:
                 writer = vtkJPEGWriter()
@@ -114,7 +120,7 @@ def saveScreenshot(renderWindow, path: Path, magnification: int = 1,
             else:
                 writer = vtkPNGWriter()
             writer.SetFileName(str(path))
-            writer.SetInputConnection(w2i.GetOutputPort())
+            writer.SetInputData(image)
             # GFX-E-23: VTK writers log an unwritable path and return normally.
             writer.Write()
             failed = bool(writer.GetErrorCode())
@@ -278,7 +284,14 @@ class VideoRecorder:
         img = w2i.GetOutput()
         w, h, _ = img.GetDimensions()
         arr = vtk_to_numpy(img.GetPointData().GetScalars())
-        return numpy.flipud(arr.reshape(h, w, -1))
+        return self._shown(numpy.flipud(arr.reshape(h, w, -1)), renderWindow)
+
+    def _shown(self, frame, renderWindow, aspect=None):
+        """RG-164: the part between the panels, the same for the whole film (a panel may open meanwhile)."""
+        from foamflow.base.render import capture_area
+        if not hasattr(self, '_part'):
+            self._part = capture_area.shownPart(renderWindow.GetSize(), aspect)
+        return capture_area.cut(frame, self._part)
 
     def addFrame(self, renderWindow) -> bool:
         """Append one frame. False (and ``truncated``) once maxFrames is hit."""

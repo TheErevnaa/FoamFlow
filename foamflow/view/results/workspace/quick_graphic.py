@@ -329,3 +329,50 @@ _cellSelectionInstall.installQuickGraphic(_sys.modules[__name__])
 # S6A (S6-3): the graphic's persists go through the command layer
 # (results.graphic_edit.*).
 from foamflow.commands.results_graphics import client as _gfx  # noqa: E402
+
+
+def preselectedSurface(page):
+    """The surface a new graphic starts on (RG-63, RG-98): the one selected in the
+    tree, else the first one drawn on screen, else None (the user picks)."""
+    from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
+    from foamflow.view.results.workspace.results_object import ResultsCategory
+    hidden = _meshDisplayName()
+    tree = getattr(page, '_tree', None)
+    ref = tree.selectedRef() if hasattr(tree, 'selectedRef') else None
+    if ref is not None and ref.category is ResultsCategory.SURFACES and ref.payload is not None:
+        return ref.payload if getattr(ref.payload, 'name', '') != hidden else None
+    viewport = getattr(page, '_viewport', None)
+    for uid in (viewport.activeGraphicUids() if hasattr(viewport, 'activeGraphicUids') else ()):
+        graphic = page._resolveGraphic(uid) if hasattr(page, '_resolveGraphic') else None
+        for scaffoldUuid, item in (getattr(graphic, 'displayItems', None) or {}).items():
+            scaffold = ScaffoldsDB().findScaffold(scaffoldUuid)
+            if item.visibility and scaffold is not None and scaffold.name != hidden:
+                return scaffold
+    shown = [s for s in _userSurfaces(hidden) if _isShown(page, s)]
+    surfaces = shown or _userSurfaces(hidden)
+    return surfaces[0] if len(surfaces) == 1 or shown else None
+
+
+def _userSurfaces(hidden) -> list:
+    from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
+    return [s for s in ScaffoldsDB().getScaffolds().values() if s.name != hidden]
+
+
+def _isShown(page, scaffold) -> bool:
+    """The eye of the surface ``scaffold`` is on."""
+    from foamflow.view.results.workspace.results_object import ResultsCategory
+    tree = getattr(page, '_tree', None)
+    if not hasattr(tree, 'refs') or not hasattr(tree, 'visibilityModel'):
+        return False
+    return any(r.uid == scaffold.uuid and tree.visibilityModel().isVisible(r)
+               for r in tree.refs(ResultsCategory.SURFACES))
+
+
+def preselect(page, editor) -> None:
+    """Start the graphic made in ``editor`` on ``preselectedSurface``; the user can take it off again."""
+    data = editor.dataDialog()
+    if data is None or data._selectedScaffolds:
+        return
+    surface = preselectedSurface(page)
+    if surface is not None:
+        data._setScaffolds([surface.uuid])

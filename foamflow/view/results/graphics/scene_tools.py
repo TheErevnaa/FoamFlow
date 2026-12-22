@@ -66,8 +66,7 @@ async def createVortexIsoSurface(parent, graphic, kind: str = 'Q', value=None):
     if kind != 'Q':
         isoValue = await _lambda2IsoValue(graphic, value)
     else:       # FA-RR3-4: 10% of the largest Q, so a weak field still gets a surface
-        from foamflow.services.results import result_files, vortex_fields
-        isoValue = vortex_fields.q_default_iso(result_files.case_root(), graphic.time) or isoValue
+        isoValue = await _qIsoValue(graphic, field, value) or isoValue
 
     # W4-GFX-D14: a second preset used to reuse the name and fail validation
     # ("Surface Name already exists"); the next free <name>-<n> is taken instead.
@@ -85,6 +84,37 @@ async def createVortexIsoSurface(parent, graphic, kind: str = 'Q', value=None):
                           spacing='1')
     await _gclient.surface_add(scaffold)
     return scaffold
+
+
+async def _qIsoValue(graphic, field, value=None):
+    """R11.26 RG-179: Q is computed at the graphic's time when the results do not have it; the iso-value is one the
+    field has (10 % of the largest Q, or ``value``). Raises ``vortex_fields.Lambda2Error`` with the reason instead of
+    leaving an empty surface; None when there is no case to read."""
+    from pathlib import Path
+
+    from foamflow.services.results import result_files, vortex_fields
+    root, time = Path(result_files.case_root() or '.'), str(getattr(graphic, 'time', ''))
+    exists, written = result_files.written_at(root, time, 'Q')
+    if exists:
+        if not written:
+            from foamflow.core_utils.collateral_fields import calculateCollateralField
+            from foamflow.openfoam.openfoam_reader import OpenFOAMReader
+            if await calculateCollateralField([field], [time]) != 0:
+                raise vortex_fields.Lambda2Error(f'Q could not be computed at time {time}; it needs the velocity U')
+            async with OpenFOAMReader():
+                pass
+            await graphic.updatePolyMesh()
+    iso = vortex_fields.q_default_iso(root, time)
+    try:
+        from foamflow.view.results.scaffolds.iso_surface_dialog import _fieldPointRange
+        lo, hi = await _fieldPointRange(float(time), field, None)
+    except Exception:       # noqa: BLE001 - no volume to ask: the value read from the field file stands
+        logger.debug('Q range not available', exc_info=True)
+        return str(value or '').strip() or iso
+    text = str(value or '').strip()
+    if text and not lo <= float(text) <= hi:
+        raise vortex_fields.Lambda2NoSurface(f'{text} is outside the values of Q ({lo:.4g} to {hi:.4g})')
+    return text or repr(vortex_fields.default_iso(lo, hi)) if hi > 0 or text else iso
 
 
 async def _lambda2IsoValue(graphic, value) -> str:
@@ -264,7 +294,7 @@ class ViewportsDialog(QDialog):
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         matrix = self._readMatrix()
         for row, control in enumerate(self._controls):
-            self._table.setItem(row, 0, QTableWidgetItem(control.displayItem.name))
+            self._table.setItem(row, 0, QTableWidgetItem(partName(self._graphic, control.displayItem)))   # RG-116
             key = str(control.displayItem.scaffoldUuid)
             flags = matrix.get(key, [True, True, True, True])
             for col in range(1, 5):
@@ -684,8 +714,9 @@ _temporarilyApplyExportOverlays = _export_overlays.temporarilyApplyExportOverlay
 
 class ScreenshotDialog(QDialog):
     def __init__(self, parent, baseSize=(0, 0), defaultPath: str = '',
-                 previewPixmap=None):
+                 previewPixmap=None, previewFor=None):
         super().__init__(parent)
+        self._previewFor = previewFor   # RG-209: options -> pixmap, so the preview follows the ticks
         self.setWindowTitle(self.tr('Screenshot'))
         self._baseSize = baseSize
         layout = QVBoxLayout(self)
@@ -738,7 +769,7 @@ class ScreenshotDialog(QDialog):
         self._whitePaper = QCheckBox(self.tr('White-paper preset (white bg)'))
         self._whitePaper.setObjectName('whitePaper')
         form.addRow(self._whitePaper)
-        self._legend = QCheckBox(self.tr('Include color legend'))
+        self._legend = QCheckBox(self.tr('Include colour legend'))
         self._legend.setObjectName('screenshotLegend')
         self._legend.setChecked(True)
         form.addRow(self._legend)
@@ -754,6 +785,9 @@ class ScreenshotDialog(QDialog):
         else:
             self._preview.setEnabled(False)
         form.addRow(self.tr('Preview'), self._preview)
+        if previewFor is not None:
+            for box in (self._whitePaper, self._legend, self._annotations):
+                box.toggled.connect(self._refreshPreview)
         # 'form' joined its layout above, while still empty (layout_items.py)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
@@ -762,6 +796,16 @@ class ScreenshotDialog(QDialog):
         layout.addWidget(buttons)
         self._updateResolution()
         self._formatChanged()
+
+    def _refreshPreview(self, *_args):
+        """RG-209: the preview shows what the ticked options will save."""
+        try:
+            pixmap = self._previewFor(self.options())
+        except Exception:   # noqa: BLE001 - a preview never stops the dialog
+            logger.debug('screenshot preview not refreshed', exc_info=True)
+            return
+        if pixmap is not None:
+            self._preview.setPixmap(pixmap)
 
     def _browse(self):
         suffix = self._format.currentData() or '.png'
@@ -812,11 +856,12 @@ def takeScreenshot(parent, renderWindow, sceneManager, refresh):
     from foamflow.base.render.exporters import (defaultMediaDir, suggestedFileName)
     from foamflow.services.results import result_files
 
-    size = tuple(renderWindow.GetSize()) if renderWindow is not None else (0, 0)
+    size = _shownSize(renderWindow)
     mediaDir = defaultMediaDir(result_files.case_root())
     default = str(mediaDir / suggestedFileName('view', 'png')) if mediaDir else ''
     dialog = ScreenshotDialog(parent, baseSize=size, defaultPath=default,
-                              previewPixmap=_previewPixmap(renderWindow))
+                              previewPixmap=_previewPixmap(renderWindow),
+                              previewFor=lambda options: _previewWith(renderWindow, sceneManager, refresh, options))
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return
     options = dialog.options()
@@ -856,6 +901,32 @@ def captureWithOptions(parent, renderWindow, sceneManager, refresh, options):
     return savedPath
 
 
+def _shownSize(renderWindow) -> tuple:
+    """The size of a picture or a film of the window: its part between the panels (RG-164)."""
+    from foamflow.base.render.capture_area import shownSize
+    return shownSize(renderWindow.GetSize()) if renderWindow is not None else (0, 0)
+
+
+def _previewWith(renderWindow, sceneManager, refresh, options):
+    """RG-209: a preview with the export's white paper, legend and annotations, then the view as it was."""
+    background = _snapshotBackground(sceneManager)
+    restoreOverlays = lambda: None  # noqa: E731
+    try:
+        if options.get('whitePaper'):
+            sceneManager.applyBackgroundPreset('white-paper')
+        restoreOverlays = _temporarilyApplyExportOverlays(
+            sceneManager, includeLegend=options.get('includeLegend', True),
+            includeAnnotations=options.get('includeAnnotations', True))
+        refresh()
+        return _previewPixmap(renderWindow)
+    finally:
+        try:
+            restoreOverlays()
+        finally:
+            _restoreBackground(background)
+            refresh()
+
+
 def _previewPixmap(renderWindow, maxWidth: int = 240):
     if renderWindow is None:
         return None
@@ -880,7 +951,10 @@ def _previewPixmap(renderWindow, maxWidth: int = 240):
         if scalars is None:
             return None
         arr = vtk_to_numpy(scalars).reshape(height, width, 3)
-        arr = np.ascontiguousarray(np.flipud(arr))
+        from foamflow.base.render import capture_area
+        arr = np.ascontiguousarray(capture_area.cut(
+            np.flipud(arr), capture_area.shownPart((width, height))))
+        height, width = arr.shape[:2]
         qimage = QImage(arr.data, width, height, width * 3,
                         QImage.Format.Format_RGB888).copy()
         return QPixmap.fromImage(qimage).scaledToWidth(
@@ -981,7 +1055,7 @@ class VideoSettingsDialog(QDialog):
         self._offscreen = QCheckBox(self.tr('Use off-screen rendering when available'))
         self._offscreen.setObjectName('offscreen')
         form.addRow('', self._offscreen)
-        self._legend = QCheckBox(self.tr('Include color legend'))
+        self._legend = QCheckBox(self.tr('Include colour legend'))
         self._legend.setObjectName('videoLegend')
         self._legend.setChecked(True)
         form.addRow('', self._legend)
@@ -1144,8 +1218,7 @@ class VideoRecordingController:
         from foamflow.base.render.video_job import VideoJob
         from foamflow.services.results import result_files
 
-        size = (tuple(self._renderWindow.GetSize())
-                if self._renderWindow is not None else (0, 0))
+        size = _shownSize(self._renderWindow)
         mediaDir = exporters.defaultMediaDir(result_files.case_root())
         default = (str(mediaDir / exporters.suggestedFileName('animation', 'mp4'))
                    if mediaDir else '')
@@ -1357,12 +1430,6 @@ STAMP_KEYS = ('scene.stamp', 'scene.stamp.case', 'scene.stamp.time',
 ANNOTATION_KEYS = ('annotations',) + STAMP_KEYS
 _COLORMAP_FIELDS = ('numberOfLevels', 'useCustomRange', 'customRangeMin',
                     'customRangeMax', 'clipToRange', 'useCustomColorScheme')
-_CORNER_ANCHORS = {
-    'top-left': (0.02, 0.97, 'Left', 'Top'),
-    'top-right': (0.98, 0.97, 'Right', 'Top'),
-    'bottom-left': (0.02, 0.03, 'Left', 'Bottom'),
-    'bottom-right': (0.98, 0.03, 'Right', 'Bottom'),
-}
 STANDARD_VIEW_KEYS = ('+x', '-x', '+y', '-y', '+z', '-z', 'iso')
 
 
@@ -1424,7 +1491,8 @@ def captureMembers(view, uids):
             actor = control._scaffoldActor
             if uid in live or actor is None:
                 continue
-            live[uid] = (bool(actor.GetVisibility()),
+            drawn = [getattr(control, n, None) for n in ('_scaffoldActor', '_vectorActor', '_streamActor')]
+            live[uid] = (any(a is not None and a.GetVisibility() for a in drawn),     # arrows or lines alone count
                          float(actor.GetProperty().GetOpacity()))
         except Exception:
             continue
@@ -1687,6 +1755,8 @@ def parseAnnotationLines(text: str, previous=()) -> list:
         corner = _cornerKey(parts[1]) if len(parts) > 1 else ''
         if corner:
             item['corner'] = corner
+        elif 'at' in before:
+            item['at'] = before['at']
         elif 'x' in before:
             item['x'], item['y'] = before['x'], before.get('y', 40)
         size = before.get('size', 18)
@@ -1712,14 +1782,11 @@ def formatAnnotationLines(items) -> str:
 
 def placeInCorner(actor, corner: str, slot: int = 0, step: float = 0.05) -> None:
     """Anchor a vtkTextActor in a viewport corner (normalised coordinates)."""
-    x, y, horizontal, vertical = _CORNER_ANCHORS.get(
-        corner, _CORNER_ANCHORS['bottom-left'])
-    y = y - slot * step if vertical == 'Top' else y + slot * step
-    actor.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
-    actor.SetPosition(x, y)
-    prop = actor.GetTextProperty()
-    getattr(prop, f'SetJustificationTo{horizontal}')()
-    getattr(prop, f'SetVerticalJustificationTo{vertical}')()
+    from foamflow.view.results.graphics import view_corners
+    # R11.26, RG-115: the corners of the part no panel covers. In the corner of the
+    # whole view the text stood behind the settings panel. It follows when a
+    # panel opens, closes or is resized.
+    view_corners.place(actor, corner, slot, step)
 
 
 def _caseName() -> str:
@@ -1759,7 +1826,12 @@ def _applyAnnotationExtras(graphic, sceneManager, data) -> None:
         for i, item in enumerate(data.get('texts', []) if isinstance(data, dict) else []):
             corner = item.get('corner') if isinstance(item, dict) else None
             actor = actors.get(f'text-{i}')
-            if corner in CORNER_KEYS and actor is not None:
+            at = item.get('at') if isinstance(item, dict) else None
+            if actor is not None and corner not in CORNER_KEYS and isinstance(at, (list, tuple)) and len(at) == 2:
+                actor.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()   # RG-106: the clicked place
+                actor.SetPosition(float(at[0]), float(at[1]))
+            elif actor is not None and (corner in CORNER_KEYS or 'x' not in item):
+                corner = corner if corner in CORNER_KEYS else 'top-left'    # no place given: never behind the panel
                 placeInCorner(actor, corner, slots.get(corner, 0))
                 slots[corner] = slots.get(corner, 0) + 1
         raw = props.get(BACKGROUND_COLORS_KEY)
@@ -1945,17 +2017,12 @@ def _grabIfRecording(view):
 async def runOrbit(view, framesPerTurn: int = 120):
     """Time toolbar > Orbit with the page's frames per turn; every frame is
     grabbed while the view's recorder is recording (as the toolbar does)."""
-    import asyncio
+    from foamflow.view.results.graphics.time_playback import orbitFrames
     renderer = _sceneRenderer(view)
     if renderer is None:
         return 0
-    count = 0
-    for _ in makeOrbitFrames(renderer, nFrames=max(1, int(framesPerTurn))):
-        _refreshView(view)
-        _grabIfRecording(view)
-        count += 1
-        await asyncio.sleep(0)
-    return count
+    return await orbitFrames(renderer, framesPerTurn, lambda: _refreshView(view),
+                             getattr(view, '_videoController', None), view)
 
 
 def planeClipControls(view) -> list:
@@ -2143,11 +2210,12 @@ def takeScreenshot(parent, renderWindow, sceneManager, refresh):
         return takeScreenshotLocal(parent, renderWindow, sceneManager, refresh)
     from foamflow.base.render.exporters import (defaultMediaDir, suggestedFileName)
     from foamflow.services.results import result_files
-    size = tuple(renderWindow.GetSize()) if renderWindow is not None else (0, 0)
+    size = _shownSize(renderWindow)
     mediaDir = defaultMediaDir(result_files.case_root())
     default = str(mediaDir / suggestedFileName('view', 'png')) if mediaDir else ''
     dialog = ScreenshotDialog(parent, baseSize=size, defaultPath=default,
-                              previewPixmap=_previewPixmap(renderWindow))
+                              previewPixmap=_previewPixmap(renderWindow),
+                              previewFor=lambda options: _previewWith(renderWindow, sceneManager, refresh, options))
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return
     options = dialog.options()
@@ -2212,7 +2280,7 @@ def askVideoSettings(controller, parent, fps: float = 15.0, frameCount: int = 0,
     from foamflow.base.render import exporters
     from foamflow.services.results import result_files
     renderWindow = getattr(controller, '_renderWindow', None)
-    size = tuple(renderWindow.GetSize()) if renderWindow is not None else (0, 0)
+    size = _shownSize(renderWindow)
     mediaDir = exporters.defaultMediaDir(result_files.case_root())
     default = str(mediaDir / exporters.suggestedFileName('animation', 'mp4')) if mediaDir else ''
     dialog = VideoSettingsDialog(parent, fps=fps, baseSize=size, defaultPath=default, frameCount=frameCount,
@@ -2258,3 +2326,66 @@ def _gw6WrapSceneTools():
 
 
 _gw6WrapSceneTools()
+
+
+# ---- RG-139 (R11.26): the time bars are told when a recording starts or ends ---- #
+import weakref as _weakref
+
+recordingStrips = _weakref.WeakSet()
+
+
+def _setRecordingJob(self, job) -> None:
+    before = self.__dict__.get('_job')
+    self.__dict__['_job'] = job
+    if job is before:
+        return
+    import shiboken6
+    for strip in list(recordingStrips):
+        if shiboken6.isValid(strip):
+            strip._syncRecording()
+
+
+VideoRecordingController._job = property(lambda self: self.__dict__.get('_job'), _setRecordingJob)
+
+
+def _freeAreaOfView() -> tuple:
+    """RG-109: the part of the view no panel covers, for the scale bar (parts of the view, y up)."""
+    from foamflow.base.render import scale_ruler
+    from foamflow.view.results.graphics import viewport_framing
+    try:
+        from foamflow.view.results.graphics import view_corners      # the view lane's one place for the corners
+        left, bottom, right, top = view_corners.freeArea()
+        middle, half = 0.5 * (left + right), 0.5 * scale_ruler.SHARE * (right - left)
+        legend = view_corners.edgeBesideLegends(middle - half, middle + half, False)
+        if legend is not None:                  # RG-201: the bar stands above a legend at the bottom
+            bottom = max(bottom, legend + 2 * scale_ruler.TICK - scale_ruler.LIFT)
+        return left, bottom, right, top
+    except ImportError:
+        rects = viewport_framing.clearRects()
+    if rects is None:
+        return 0.0, 0.0, 1.0, 1.0
+    clear, view = rects
+    edges = ((clear.x - view.x) / view.w, 1.0 - (clear.bottom - view.y) / view.h,
+             (clear.right - view.x) / view.w, 1.0 - (clear.y - view.y) / view.h)
+    return tuple(min(1.0, max(0.0, v)) for v in edges)
+
+
+def _bindScaleRuler() -> None:
+    from foamflow.base.render import scale_ruler
+    scale_ruler.freeArea = _freeAreaOfView
+
+
+_bindScaleRuler()
+
+
+def tintStamp(view, colour) -> None:
+    """The case/time stamp reads on the background behind it, as the legend text does."""
+    stamp = getattr(getattr(view, '_sceneManager', None), '_timeStamp', None)
+    if stamp is not None and colour is not None and tuple(stamp.GetTextProperty().GetColor()) != tuple(colour):
+        stamp.GetTextProperty().SetColor(*colour)
+
+
+def partName(graphic, item) -> str:
+    """A part of a graphic as the user knows it: "contour-1 on plane-2", not the cut's name alone (RG-116)."""
+    name, surface = getattr(graphic, 'name', '') or '', item.name
+    return f'{name} on {surface}' if name and surface != name else surface or name

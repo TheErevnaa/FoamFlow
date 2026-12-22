@@ -22,7 +22,7 @@ from typing import Callable, Optional
 from PySide6.QtCore import Qt, QTimer, Signal, QObject, QUrl, QSize
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 logger = logging.getLogger(__name__)
@@ -125,6 +125,7 @@ class AnimationRecipe:
     stamp: bool = True
     f0: int = 0
     f1: int = 0
+    rendered: str = ''                   # the film last made from it (RG-91)
 
     def recorderSettings(self) -> dict:
         return {key: getattr(self, key) for key in RECORDER_KEYS}
@@ -252,15 +253,26 @@ class WorkspaceBackend:
 
     def times(self) -> list:
         controller = self._controller()
-        if controller is None:
-            return []
+        if controller is not None:
+            found = controller.times()
+        else:                   # RG-28: the times are the case's, whether a graphic is shown or not
+            from foamflow.view.results.graphics import time_toolbar
+            try:
+                found = time_toolbar._availableTimes()
+            except Exception:   # noqa: BLE001 - no case open
+                logger.debug('animations: no written times', exc_info=True)
+                found = []
         out = []
-        for t in controller.times():
+        for t in found:
             try:
                 out.append(float(t))
             except (TypeError, ValueError):
                 continue
         return out
+
+    def showsGraphic(self) -> bool:
+        """Something on the canvas changes with time."""
+        return self._controller() is not None
 
     def renderWindow(self):
         renderer = self._renderer()
@@ -398,7 +410,30 @@ class WorkspaceBackend:
                     s['visibility'].append((model, ref, was))
                     model.setVisible(ref, want)
                     changed = True
+        if recipe.type == 'time':
+            return self._beginTimes(changed) if self._wantsOneRange() or changed else None
         return _settle() if changed else None
+
+    def _wantsOneRange(self) -> bool:
+        from foamflow.view.results.graphics import time_playback
+        controller = self._controller()
+        return (controller is not None and len(controller.times()) > 1
+                and time_playback.choice(self._graphic()) == time_playback.ALL_TIMES)
+
+    async def _beginTimes(self, changed) -> None:
+        """RG-97: one colour range over all times for the film, as while playing."""
+        from foamflow.view.results.graphics import time_playback
+        if changed:
+            await _settle()
+        state, controller = self._state, self._controller()
+        if controller is None or not self._wantsOneRange():
+            return
+        oneRange = time_playback.PlaybackRange()
+        await oneRange.hold(time_playback.shownGraphics(self._view()), controller.times())
+        if state is self._state:
+            state['oneRange'] = oneRange
+        else:                       # ended meanwhile
+            oneRange.release()
 
     def prepareFrame(self, recipe, k, plan):
         """Position the scene for frame ``k``; may return an awaitable."""
@@ -410,8 +445,8 @@ class WorkspaceBackend:
             return None
         if recipe.type == 'time':
             controller = self._controller()
-            if controller is None:
-                return None
+            if controller is None:      # RG-28: never a film of one standing picture
+                raise ValueError('Show a graphic first: nothing in the view changes with time.')
             controller.setIndex(p)
             return controller.applyTime(controller.times()[p])
         if renderer is None:
@@ -477,6 +512,11 @@ class WorkspaceBackend:
     def end(self) -> None:
         from .animations_render import applyCameraState
         s, self._state = self._state, {}
+        if s.get('oneRange') is not None and s['oneRange'].release():
+            controller = self._controller()
+            now = controller.currentTime() if controller is not None else None
+            if now is not None:
+                _whenDone(controller.applyTime(now), lambda: None)      # its own colour range again
         if s.get('sweep') is not None:
             try:
                 s['sweep'].stopSweep(restore=True)      # plane back where it was
@@ -808,6 +848,25 @@ def _isVideoEntry(entry) -> bool:
 # ---------------------------------------------------------------------- #
 # the page
 # ---------------------------------------------------------------------- #
+class _FirstFrame(QSpinBox):
+    """The first frame, counted from 1 on screen; the value stays the number of frames left out before it."""
+
+    def textFromValue(self, value) -> str:
+        return str(value + 1)
+
+    def valueFromText(self, text) -> int:
+        return int(text or 1) - 1
+
+    def validate(self, text, position):
+        from PySide6.QtGui import QValidator
+        if not text.strip():
+            return QValidator.State.Intermediate, text, position
+        good = text.strip().isdigit() and int(text) - 1 <= self.maximum()
+        low = good and int(text) - 1 < self.minimum()
+        return (QValidator.State.Intermediate if low else QValidator.State.Acceptable if good
+                else QValidator.State.Invalid), text, position
+
+
 class AnimationsPage(QWidget):
     """Animations: gallery (recipes + recordings found in the case) and the
     selected item's settings, laid out as the mockup's ``animsHTML``."""
@@ -1002,9 +1061,9 @@ class AnimationsPage(QWidget):
         self._type.setObjectName('results.animations.type')
         for key, label in (*RECIPE_TYPES, ('recording', TYPE_LABELS['recording'])):
             self._type.addItem(self.tr(label), key)
-        self._chips = QWidget()
+        self._chips = WrapBox()             # RG-90: as tall as its lines
         self._chips.setObjectName('results.animations.graphics')
-        self._chipGrid = QGridLayout(self._chips)
+        self._chipGrid = WrapRowLayout(self._chips)       # as many to a line as fit the sheet
         self._chipGrid.setContentsMargins(0, 0, 0, 0)
         self._chipButtons: dict = {}
         self._noChips = QLabel(self.tr('No Graphics objects yet'))
@@ -1118,7 +1177,7 @@ class AnimationsPage(QWidget):
             self._scale.addItem(f'×{value}', value)
         frames = QWidget()
         frow = WrapRowLayout(frames, spacing=6)    # wraps in a narrow sheet
-        self._start = QSpinBox()
+        self._start = _FirstFrame()
         self._start.setObjectName('results.animations.frameStart')
         self._end = QSpinBox()
         self._end.setObjectName('results.animations.frameEnd')
@@ -1175,7 +1234,8 @@ class AnimationsPage(QWidget):
         folder = pathBlock(self.tr('Folder'), self._folder, self._folderOpen)
         self._name = QLineEdit()
         self._name.setObjectName('results.animations.name')
-        self._name.setToolTip('{id} {field}')
+        self._name.setToolTip(self.tr('{id} stands for the name of the animation, {field} for the field on screen.\n'
+                                      'The full path below shows the result.'))
         self._path = QLabel('')
         self._path.setObjectName('results.animations.fullPath')
         self._path.setWordWrap(True)
@@ -1260,7 +1320,7 @@ class AnimationsPage(QWidget):
                                   fmt=info['fmt'] or 'mp4')
         if self._current is None:
             return None
-        copy = replace(self._current, id=self._nextId(),
+        copy = replace(self._current, id=self._nextId(), rendered='',
                        graphics=list(self._current.graphics))
         self._recipes.append(copy)
         self._rebuildList(select=('recipe', copy.id))
@@ -1348,6 +1408,9 @@ class AnimationsPage(QWidget):
         if select is None:
             item = self._list.currentItem()
             select = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        made = self._madeHere()               # RG-91: a recipe's own film is its card, not a second one
+        self._recordings = [e for e in getattr(self, '_foundRecordings', self._recordings)
+                            if _samePath(e.path) not in made]
         self._list.blockSignals(True)
         self._list.clear()
         for recipe in self._recipes:
@@ -1374,12 +1437,15 @@ class AnimationsPage(QWidget):
             self._rowChanged(row)
 
     def _rowText(self, recipe) -> str:
-        from .animations_render import RESOLUTION_SHORT
         ext = 'png…' if recipe.fmt == 'png' else recipe.fmt
         return (f'{recipe.id}.{ext}\n'
-                f'{self.tr(TYPE_LABELS[recipe.type])} · {recipe.fps:g} fps · '
-                f'{RESOLUTION_SHORT.get(recipe.resolution, recipe.resolution)}\n'
-                + self.tr('made here'))
+                f'{self.tr(TYPE_LABELS[recipe.type])} · {recipe.fps:g} fps\n'
+                + (self.tr('made here') if self._film(recipe) else self.tr('Not rendered yet')))
+
+    def _film(self, recipe) -> bool:
+        """RG-147: the recipe has been rendered and its file is there."""
+        path = self.outputPath(recipe)
+        return path is not None and (path.is_file() or path.with_suffix('').is_dir())
 
     def _recordingText(self, entry) -> str:
         return f'{entry.name}\n{self.tr(TYPE_LABELS["recording"])}\n● ' + self.tr(
@@ -1389,15 +1455,15 @@ class AnimationsPage(QWidget):
         return self.frameTotal(recipe) / max(1.0, recipe.fps)
 
     def _thumb(self, seconds: Optional[float], progress: Optional[float],
-               image: Optional[QPixmap] = None) -> QIcon:
+               image: Optional[QPixmap] = None, film: bool = True) -> QIcon:
         pix = QPixmap(THUMB)
         palette = self.palette()
         painter = QPainter(pix)
         try:
             if image is not None and not image.isNull():
-                painter.drawPixmap(pix.rect(), image.scaled(
-                    THUMB, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                    Qt.TransformationMode.SmoothTransformation))
+                big = image.scaled(THUMB, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                   Qt.TransformationMode.SmoothTransformation)     # RG-85: its middle, not squeezed
+                painter.drawPixmap((THUMB.width() - big.width()) // 2, (THUMB.height() - big.height()) // 2, big)
             else:
                 gradient = QLinearGradient(0, 0, THUMB.width(), THUMB.height())
                 gradient.setColorAt(0.0, palette.highlight().color())
@@ -1407,7 +1473,8 @@ class AnimationsPage(QWidget):
             font = painter.font()
             font.setPointSize(16)
             painter.setFont(font)
-            painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, '▶')
+            if film:                       # RG-147: no play sign on a film that does not exist
+                painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, '▶')
             if seconds is not None:
                 font.setPointSize(8)
                 painter.setFont(font)
@@ -1433,7 +1500,8 @@ class AnimationsPage(QWidget):
             progress = self._progress.value() / max(1, self._progress.maximum())
         path = recipe.outputPath(self._fieldName())
         image = self._savedPicture(path) if path is not None and path.is_file() else None
-        return self._thumb(self._seconds(recipe), progress, image)
+        film = self._film(recipe)
+        return self._thumb(self._seconds(recipe) if film else None, progress, image, film)
 
     @staticmethod
     def _savedPicture(path) -> Optional[QPixmap]:
@@ -1516,11 +1584,11 @@ class AnimationsPage(QWidget):
         self._chipButtons = {}
         self._chipGrid.removeWidget(self._noChips)
         if not self._graphics:
-            self._chipGrid.addWidget(self._noChips, 0, 0)
+            self._chipGrid.addWidget(self._noChips)
             self._noChips.show()
             return
         self._noChips.hide()
-        for n, (key, label, _shown) in enumerate(self._graphics):
+        for key, label, _shown in self._graphics:
             chip = QToolButton()
             chip.setObjectName('results.animations.graphic')
             chip.setText(label)
@@ -1528,7 +1596,7 @@ class AnimationsPage(QWidget):
             chip.setChecked(key in selected or label in selected)
             chip.setProperty('chipKey', key)
             chip.toggled.connect(self._formChanged)
-            self._chipGrid.addWidget(chip, n // 4, n % 4)
+            self._chipGrid.addWidget(chip)
             self._chipButtons[key] = chip
 
     def _applyStepItems(self) -> None:
@@ -1611,7 +1679,7 @@ class AnimationsPage(QWidget):
         window = outputWindow(total, recipe.f0, recipe.f1)
         for w in (self._start, self._end):
             w.blockSignals(True)
-        self._start.setRange(0, max(0, total))
+        self._start.setRange(0, max(0, total - 1))
         self._end.setRange(0, max(0, total))
         self._start.setValue(window.start)
         self._end.setValue(window.stop)
@@ -1820,7 +1888,7 @@ class AnimationsPage(QWidget):
         self._estimate.setText(self.tr('{0} frames · {1:.1f} s · ≈ {2} MB').format(
             frames, frames / fps, f'{mb:.1f}' if mb < 10 else f'{mb:.0f}'))
         if recipe.type == 'time' and not self._times:
-            self._showNote(self.tr('Display a Graphics object to get a time list.'))
+            self._showNote(self.tr('The case has no written times yet.'))
         elif recipe.type == 'camera' and total == 0:
             self._showNote(self.tr('Save at least two named views first.'))
         elif recipe.type == 'sweep' and not self._sectionSweepReady():
@@ -1861,8 +1929,15 @@ class AnimationsPage(QWidget):
         except Exception:
             logger.debug('animations: media listing failed', exc_info=True)
             entries = []
-        self._recordings = entries
+        self._recordings = self._foundRecordings = entries
         self._rebuildList()
+
+    def _madeHere(self) -> set:
+        made = set()
+        for recipe in self._recipes:
+            path = self.outputPath(recipe)
+            made.update(_samePath(p) for p in (path, recipe.rendered) if p)
+        return made
 
     def recordings(self) -> list:
         return list(self._recordings)
@@ -1906,6 +1981,8 @@ class AnimationsPage(QWidget):
         exists = path is not None and (path.is_file() or path.with_suffix('').is_dir())
         self._renderButton.setText(self.tr('Re-render') if exists else self.tr('Render'))
         self._playButton.setEnabled(exists or self._recording is not None)
+        self._playButton.setToolTip(self.tr('Play') if self._playButton.isEnabled() else
+                                    self.tr('Not rendered yet: press Render first'))
         self._folderButton.setEnabled(bool(path) or self._recording is not None)
         self._dupButton.setEnabled(recipe is not None or self._recording is not None)
 
@@ -2019,10 +2096,12 @@ class AnimationsPage(QWidget):
     def _onFinished(self, path) -> None:
         preview = self._job is not None and self._job.isPreview()
         size = getattr(self._job, 'frameSize', None)
+        recipeId = self._job.recipeId() if self._job is not None else None
         self._finishJob()
         if preview or path is None:
             return
         self._showNote(savedNote(self.tr, path, size))
+        self._noteRendered(recipeId, path)
         try:
             self._storeFirstFrame(path)
         except Exception:
@@ -2065,6 +2144,9 @@ class AnimationsPage(QWidget):
         otherwise the selection that is missing, for the note by the buttons."""
         if recipe is None:
             return ''
+        shows = getattr(self._backend, 'showsGraphic', None)
+        if recipe.type == 'time' and shows is not None and self._times and not recipe.graphics and not shows():
+            return self.tr('Nothing in the view changes with time: show a graphic, or tick one above.')
         try:
             if self.framePlan(recipe):
                 return ''
@@ -2074,7 +2156,7 @@ class AnimationsPage(QWidget):
             return ''
         if recipe.type == 'time':
             if not self._times:
-                return self.tr('No frames: display a Graphics object to get a time list.')
+                return self.tr('No frames: the case has no written times yet.')
             if total == 0:
                 return self.tr('No frames: the From / To time range holds no written time.')
         elif recipe.type == 'camera' and total == 0:
@@ -2101,7 +2183,7 @@ def registerPages(registry) -> None:
 # Narrow-sheet widgets, imported last so the lines cited above keep their
 # numbers; the names are resolved when the page is built at run time.
 from foamflow.view.widgets.narrow_widgets import (  # noqa: E402
-    WrapCheckBox, WrapRowLayout, chevronInText)
+    WrapBox, WrapCheckBox, WrapRowLayout, chevronInText)
 from foamflow.view.results.workspace.path_field import (  # noqa: E402
     ElidedPathEdit, pathBlock)
 
@@ -2586,7 +2668,7 @@ def _duplicateOwnFile(self) -> Optional[AnimationRecipe]:
     name = self._current.name
     if '{id}' not in name:
         name = f'{name.strip() or self._current.id}_{newId}'
-    copy = replace(self._current, id=newId, name=name, graphics=list(self._current.graphics))
+    copy = replace(self._current, id=newId, name=name, rendered='', graphics=list(self._current.graphics))
     self._recipes.append(copy)
     self._rebuildList(select=('recipe', copy.id))
     self._scheduleSave()
@@ -2799,3 +2881,22 @@ AnimationsPage.__init__ = _animationsInitGw6
 # Imported at the end so the lines cited in planning/DEFECT_REGISTER.md do not move;
 # the name is looked up when a launch runs.
 from foamflow_core.no_window import no_window_kwargs  # noqa: E402
+
+
+# RG-91 / RG-90 (R11.26; module tail, so no cited line moves)
+def _samePath(path) -> str:
+    import os
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def _noteRendered(self, recipeId, path) -> None:
+    """The recipe remembers its film: a later change of name, folder or field
+    does not turn the film into a second card."""
+    recipe = next((r for r in self._recipes if r.id == recipeId), None)
+    if recipe is None or recipe.rendered == str(path):
+        return
+    recipe.rendered = str(path)
+    self._scheduleSave()
+
+
+AnimationsPage._noteRendered = _noteRendered

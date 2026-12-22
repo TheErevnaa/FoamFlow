@@ -104,11 +104,11 @@ def dialogFor(parent, scaffold, isNew: bool = False):
 SURFACE_NEW_MENU = (
     ('Cuts', (('Plane', 'plane'), ('Disk', 'disk'), ('Parallelogram', 'parallelogram'),
               ('Sphere', 'sphere'))),
+    ('Boundaries', (('Boundary group', 'boundary'),)),      # RG-112: cuts, boundaries, values, lines
     ('From values', (('Iso-surface', 'isoSurface'), ('Iso-clip', 'isoClip'),
                      ('Region (zone, set, expression)', 'region'))),
     ('Lines and points', (('Line', 'line'), ('Rake', 'rake'),
                           ('Curve (spline, polyline, arc)', 'curve'), ('Point', 'point'))),
-    ('Boundaries', (('Boundary group', 'boundary'),)),
 )
 
 
@@ -124,7 +124,7 @@ def populateNewSurfaceMenu(menu, onKind, translate=None):
     tr = translate or (lambda text: text)
     actions = {}
     for section, entries in SURFACE_NEW_MENU:
-        header = menu.addSection(tr(section))
+        header = addTitledSection(menu, tr(section))
         header.setObjectName(f'results.newSurface.section.{section}')
         for label, kind in entries:
             action = menu.addAction(tr(label))
@@ -132,3 +132,29 @@ def populateNewSurfaceMenu(menu, onKind, translate=None):
             action.triggered.connect(lambda _checked=False, k=kind: onKind(k))
             actions[kind] = action
     return actions
+
+
+def orderedSections(*tables) -> tuple:
+    """The sections of ``tables`` in the order every New menu has: the derived kinds before the lines (RG-112)."""
+    sections = [entry for table in tables for entry in table]
+    return tuple([s for s in sections if s[0] != 'Lines and points'] + [s for s in sections if s[0] == 'Lines and points'])
+
+
+def addTitledSection(menu, title: str):
+    """``QMenu.addSection`` whose title is seen: the theme draws a menu separator as a bare line, so the kinds stood
+    in one list with no headings.  Returns the section action."""
+    from PySide6.QtWidgets import QLabel, QWidgetAction
+    section = menu.addSection(title)
+    label = QLabel(title, menu)
+    label.setObjectName('menuSectionTitle')
+    label.setContentsMargins(12, 4, 12, 2)
+    font = label.font()
+    font.setBold(True)
+    label.setFont(font)
+    label.setEnabled(False)
+    action = QWidgetAction(menu)
+    action.setObjectName('menuSectionTitle')
+    action.setDefaultWidget(label)
+    action.setEnabled(False)
+    menu.addAction(action)
+    return section

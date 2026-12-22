@@ -22,7 +22,7 @@ from vtkmodules.vtkCommonCore import vtkCommand
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
 from vtkmodules.vtkInteractionWidgets import vtkLogoRepresentation, vtkLogoWidget, vtkOrientationMarkerWidget
 from vtkmodules.vtkIOImage import vtkJPEGReader, vtkPNGReader
-from vtkmodules.vtkRenderingAnnotation import vtkAxesActor, vtkCubeAxesActor
+from vtkmodules.vtkRenderingAnnotation import vtkAxesActor
 from vtkmodules.vtkRenderingCore import vtkActor, vtkRenderer, vtkPropPicker, vtkLightKit, vtkProp
 
 from foamflow.base.render import gl_check
@@ -39,6 +39,7 @@ colors = vtkNamedColors()
 
 RENDER_DELAY_TIME = 200
 REPAINT_SUPPRESS_TIME = 100
+REFIT_PIXELS = 60      # a change of the free height or width that fits an untouched view again (Output, not the time bar)
 
 # Brand mark painted as a watermark in the corner of the 3D view.
 RENDER_LOGO_RESOURCE = 'erevnaa_logo.png'
@@ -221,7 +222,7 @@ class MouseHandler(QObject):
         return False
 
     def _leftButtonReleased(self, x, y):
-        if (x, y) == self._pressPos:
+        if self._pressPos and max(abs(x - self._pressPos[0]), abs(y - self._pressPos[1])) <= 2:   # a hand moves a little
             self._leftButtonClicked(x, y)
         return False
 
@@ -367,12 +368,27 @@ class RenderingWidget(QWidget):
         if rects is None:
             self._renderer.ResetCamera()
         else:
-            viewport_framing.framing().fit(self._renderer, rects[0], rects[1])
+            framing = viewport_framing.ViewportFraming(0.80) if cubeAxesOn else viewport_framing.framing()
+            framing.fit(self._renderer, rects[0], rects[1])      # room for the numbers of the box
 
         if cubeAxesOn:
             self._showCubeAxes()
 
         self._widget.Render()
+        self._fitted = None if rects is None else (camera_lens.place(self._renderer.GetActiveCamera()),
+                                                  rects[0].h, rects[0].w)
+
+    def refitUntouched(self, clearHeight, clearWidth=None) -> bool:
+        """RG-163, RG-169: Output or the options of a graphic opened or closed. A view nobody has turned, moved or zoomed since it was fitted is fitted
+        to the new free part, so the model does not end up under a panel and the legends; True when it was."""
+        fitted = getattr(self, '_fitted', None)
+        if fitted is None or max(abs(new - old) for new, old in zip((clearHeight, clearWidth), fitted[1:])
+                                 if new is not None) < REFIT_PIXELS:
+            return False
+        if not camera_lens.samePlace(fitted[0], camera_lens.place(self._renderer.GetActiveCamera())):
+            return False
+        self.fitCamera()
+        return True
 
     def close(self):
         self.viewClosed.emit()
@@ -421,13 +437,13 @@ class RenderingWidget(QWidget):
         up = camera.GetViewUp()
         up = self._getClosestAxis(up)
 
-        self._turnCamera(orientation, up)
+        self._turnCamera(orientation, up); camera_lens.enterStraightView(camera)  # R11.26 A5
         self._widget.Render()
 
     def lookAlong(self, direction, up):
         """View ▾ (mockup): look along `direction` with `up` on screen, then fit."""
         n = sum(c * c for c in direction) ** 0.5 or 1.0
-        self._turnCamera(tuple(c / n for c in direction), up)
+        self._turnCamera(tuple(c / n for c in direction), up); _straightOrFree(self, direction)
         self.fitCamera()
 
     def isClipped(self) -> bool:
@@ -492,10 +508,10 @@ class RenderingWidget(QWidget):
         self._widget.Render()
 
     def setParallelProjection(self, checked):
-        if checked:
-            self._renderer.GetActiveCamera().ParallelProjectionOn()
-        else:
-            self._renderer.GetActiveCamera().ParallelProjectionOff()
+        # R11.26: the user's own choice; what is at the focal point keeps its size
+        camera_lens.chooseProjection(self._renderer.GetActiveCamera(), bool(checked))
+        self._renderer.ResetCameraClippingRange()
+
         self._widget.Render()
 
     def setAxisVisible(self, checked):
@@ -539,50 +555,26 @@ class RenderingWidget(QWidget):
         if self._cubeAxesActor is not None:
             return
 
-        self._cubeAxesActor = vtkCubeAxesActor()
-        self._cubeAxesActor.SetBounds(self.getBounds())
-        self._cubeAxesActor.SetScreenSize(12)
-        self._cubeAxesActor.SetCamera(self._renderer.GetActiveCamera())
-
-        axisColors = (
-            colors.GetColor3d("Red"),
-            colors.GetColor3d("Lime"),
-            colors.GetColor3d("Blue")
-        )
-        for i in range(3):
-            self._cubeAxesActor.GetTitleTextProperty(i).SetColor(axisColors[i])
-            self._cubeAxesActor.GetLabelTextProperty(i).SetColor(axisColors[i])
-
-        self._cubeAxesActor.DrawXGridlinesOn()
-        self._cubeAxesActor.DrawYGridlinesOn()
-        self._cubeAxesActor.DrawZGridlinesOn()
-        self._cubeAxesActor.SetGridLineLocation(self._cubeAxesActor.VTK_GRID_LINES_FURTHEST)
-
-        self._cubeAxesActor.XAxisMinorTickVisibilityOff()
-        self._cubeAxesActor.YAxisMinorTickVisibilityOff()
-        self._cubeAxesActor.ZAxisMinorTickVisibilityOff()
-
-        self._cubeAxesActor.SetFlyModeToOuterEdges()
-
-        self._renderer.AddActor(self._cubeAxesActor)
+        # RG-68: titles with units, numbers only where there is room (box_axes)
+        self._cubeAxesActor = BoxAxes(self._renderer, self.getBounds(), lambda: _inkColour(self))
 
     def _hideCubeAxes(self):
         if self._cubeAxesActor is not None:
-            self._renderer.RemoveActor(self._cubeAxesActor)
+            self._cubeAxesActor.remove()
             self._cubeAxesActor = None
 
     def _showOriginAxes(self):
         if self._originAxes is None:
             self._originAxes = vtkOrientationMarkerWidget()
-            self._originAxes.SetViewport(0.0, 0.0, 0.16, 0.16)  # a small corner triad
+            self._originAxes.SetViewport(0.0, 0.0, 0.16, 0.16)  # a small corner triad; _placeOriginAxes
             self._originAxes.SetOrientationMarker(vtkAxesActor())
             self._originAxes.SetInteractor(self._widget)
 
-        self._originAxes.EnabledOn()
+        self._originAxes.EnabledOn(); _placeOriginAxes(self)
 
     def _hideOriginAxes(self):
         if self._originAxes is not None:
-            self._originAxes.EnabledOff()
+            self._originAxes.EnabledOff(); _placeOriginAxes(self)
 
     # def _resizeOriginAxis(self):
     #     if self._originActor:
@@ -660,7 +652,7 @@ class RenderingWidget(QWidget):
         self.refresh()
 
     def _applyThemeBackground(self, *_):
-        # VTK paints Background2 at the top and Background at the bottom
+        if getattr(self._renderer, '_ffBackground', None): return      # a chosen background stays (VTK: 2 is the top)
         from foamflow.view.theming.status_colors import token
 
         def rgb(h):
@@ -719,7 +711,7 @@ def _cameraMoved(self, obj=None, event=None):
         return RenderingWidget._cameraMovedLocal(self, obj, event)
     from foamflow.commands import execute
     cam = self._renderer.GetActiveCamera()
-    res = execute('viewport.camera.set', {'position': list(cam.GetPosition()),
+    res = execute('viewport.camera.set', {'position': list(camera_lens.userPosition(cam)),
                                           'focal_point': list(cam.GetFocalPoint()),
                                           'view_up': list(cam.GetViewUp())})
     if not res['ok']:
@@ -939,3 +931,88 @@ def _renderWindowInteractorInitDirect(self, parent=None, **kw):
 _renderWindowInteractorInitDirect.__wrapped__ = _RenderWindowInteractorInitFactory
 RenderWindowInteractor.__init__ = _renderWindowInteractorInitDirect
 # ==== end of the R11.24 S block ===============================================
+
+
+# ==== R11.26 view: one lens, flat straight views =============================
+# Appended so no register-cited line above moves (FF-H712). The rules are in
+# foamflow.base.render.camera_lens; the view only calls them: at the start of
+# each frame (a resize, a turn and an angle set elsewhere are all seen there)
+# and when it looks along a direction.
+from foamflow.base.render import camera_lens  # noqa: E402
+
+
+def _straightOrFree(self, direction) -> None:
+    camera = self._renderer.GetActiveCamera()
+    if camera_lens.isAxisDirection(direction):
+        camera_lens.enterStraightView(camera)
+    else:
+        camera_lens.leaveStraightView(camera)
+
+
+_RenderingWidgetInitLens = RenderingWidget.__init__
+
+
+def _renderingWidgetInitLens(self, parent: QWidget = None):
+    _RenderingWidgetInitLens(self, parent)
+    renderer = weakref.ref(self._renderer)     # the renderer must not hold itself
+
+    def beforeFrame(*_):
+        target = renderer()
+        if target is not None:
+            camera_lens.beforeFrame(target)
+    self._renderer.AddObserver(vtkCommand.StartEvent, beforeFrame)
+
+    place = weakref.WeakMethod(self._placeOriginAxes)
+
+    def clearMoved():
+        method = place()
+        if method is None:
+            viewport_framing.removeClearListener(clearMoved)
+        else:
+            method()
+    from foamflow.view.results.graphics import viewport_framing
+    viewport_framing.addClearListener(clearMoved)
+
+
+_renderingWidgetInitLens.__wrapped__ = _RenderingWidgetInitLens
+RenderingWidget.__init__ = _renderingWidgetInitLens
+
+
+# R11.26 view, RG-68, RG-69, RG-113: the box, the origin axes and the background.
+from foamflow.base.render import scene as _scene  # noqa: E402
+from widgets.rendering.box_axes import BoxAxes  # noqa: E402
+
+
+def _inkColour(self) -> tuple:
+    """The theme's text colour that reads on the background now."""
+    from foamflow.view.results.graphics.legend_layout import textColourFor
+    middle = [(a + b) / 2.0 for a, b in zip(self.background1(), self.background2())]
+    return textColourFor(middle) or (1.0, 1.0, 1.0)
+
+
+def _placeOriginAxes(self) -> None:
+    """The origin axes stand at the bottom left of the part no panel covers. They were in the corner of the whole
+    view, behind the settings panel: the button was on and nothing was seen."""
+    from foamflow.view.results.graphics import view_corners
+    axes = self._originAxes
+    if axes is None or not axes.GetEnabled():
+        view_corners.setAxesSide(0.0)
+        return
+    width, height = self._renderer.GetSize()
+    place = view_corners.axesViewport(width or self.width() or 1, height or self.height() or 1)
+    if tuple(axes.GetViewport()) != place:
+        axes.SetViewport(*place)
+    view_corners.setAxesSide(place[2] - place[0])
+    if axes.GetInteractive():       # RG-182: no frame around the axes, no drag of them with the mouse
+        axes.InteractiveOff()
+
+
+RenderingWidget._placeOriginAxes = _placeOriginAxes
+
+
+def _themeBackground() -> tuple:
+    from foamflow.view.theming.status_colors import token
+    return token('viewport.top'), token('viewport.bottom')
+
+
+_scene.defaultBackground = _themeBackground     # Background > Default is the theme's own

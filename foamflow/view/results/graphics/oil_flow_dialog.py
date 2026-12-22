@@ -244,6 +244,8 @@ async def buildOilFlow(graphic, patchBcid, seeds: int, maxSteps: int):
 def _show(graphic, sceneManager, polyData):
     sceneManager.removeItem(OILFLOW_KEY)
     sceneManager.addItem(OILFLOW_KEY, _OilFlowItem(polyData))
+    from foamflow.view.results.graphics import graphic_eye
+    graphic_eye.syncScene(graphic, sceneManager)
 
 
 def hasOilFlow(sceneManager) -> bool:
@@ -376,7 +378,15 @@ async def drawOilFlowFromOptions(graphic, sceneManager):
     return polyData
 
 
-def _restoreDone(key):
+def _render(sceneManager):
+    """The lines come a moment after the view was drawn (RG-180)."""
+    renderer = getattr(sceneManager, 'renderer', None)
+    window = renderer().GetRenderWindow() if callable(renderer) else None
+    if window is not None:
+        window.Render()
+
+
+def _restoreDone(key, sceneManager=None):
     def done(task):
         if _restoreTasks.get(key) is task:
             del _restoreTasks[key]
@@ -385,6 +395,8 @@ def _restoreDone(key):
         exc = task.exception()
         if exc is not None:
             logger.error('oil-flow restore failed: %s', exc)
+        else:
+            _render(sceneManager)
     return done
 
 
@@ -407,7 +419,7 @@ def restoreOilFlowOptions(graphic, sceneManager):
         previous.cancel()
     task = loop.create_task(drawOilFlowFromOptions(graphic, sceneManager))
     _restoreTasks[key] = task
-    task.add_done_callback(_restoreDone(key))
+    task.add_done_callback(_restoreDone(key, sceneManager))
     return task
 
 

@@ -68,6 +68,10 @@ class ViewportTools(QObject):
     def displayList(self):
         return self._display
 
+    def optionsBar(self):
+        """The options bar of the selected graphic, or None before the free layout is built."""
+        return self.__dict__.get('_options')
+
     def splitMenu(self):
         return self._split
 
@@ -94,6 +98,7 @@ class ViewportTools(QObject):
         self._installView()
         self._installClip()
         self._installDisplay()
+        self._installOptions()
         self._installTimeStrip()
         self._installMeshStrip()
         self._installCards()
@@ -151,7 +156,7 @@ class ViewportTools(QObject):
 
     def _installCharts(self) -> None:
         from foamflow.view.shell.chart_viewer import ChartViewer
-        self._viewer = ChartViewer(self._shell.frame(), self._chartSources)
+        self._viewer = ChartViewer(self._shell.frame(), self._chartSources, self._chartArea); self._followFrame()
         sink = getattr(getattr(self._window, '_statusWidgets', None), 'showToast', None)
         if sink is not None:
             self._viewer.notice.connect(sink)
@@ -160,7 +165,7 @@ class ViewportTools(QObject):
 
     def openChartViewer(self, source=None) -> None:
         if self._viewer is not None:
-            self._viewer.open(source)
+            self._openLarge(source)
 
     def _installSplit(self) -> None:
         from foamflow.view.results.graphics.split_menu import SplitMenu
@@ -325,8 +330,85 @@ class ViewportTools(QObject):
         self._dispTimer = QTimer(self)
         self._dispTimer.setInterval(1000)
         self._dispTimer.timeout.connect(self._pollDisplay)
+        self._dispTimer.timeout.connect(self._lookForOptionsPage)
         self._dispTimer.timeout.connect(lambda: self._applySetupMeshContext(self._shell.lastPage()))
         self._dispTimer.start()
+
+    # -- the options bar (R11.26, plan section B) ------------------------------
+    def _installOptions(self) -> None:
+        from foamflow.view.results.workspace.options_bar import OptionsBar
+        bar = self._options = OptionsBar(self)
+        self._shell.overlayHost().add(bar.panel, 'DISP')
+        bar.panel.hide()
+        bar.panel.setPlacer(self._optionsPlace)
+        self._chrome.setRightWidget(bar.rail)
+        bar.changed.connect(self._syncBars)
+        self._chrome.pinToggled.connect(lambda _edge, _on: self._syncBars())
+        self._shell.frame().regionsChanged.connect(self._onOptionRegions)
+        self._syncOptionsPage()
+
+    def _syncOptionsPage(self) -> None:
+        """The bar belongs to the Results pages; the page is built on first use, so it is looked for on each change."""
+        bar = self.optionsBar()
+        if bar is None:
+            return
+        page = self._resultsPage()
+        results = isResultsPage(self._shell.lastPage())
+        if results and page is not None:
+            bar.attachPage(page)
+        bar.setPageShown(results)
+
+    def _lookForOptionsPage(self) -> None:
+        """The Results page is built after the page change was reported: take its option rows once it is there."""
+        bar, page = self.optionsBar(), self._resultsPage()
+        if bar is not None and page is not None and bar.page() is not page:
+            self._syncOptionsPage()
+
+    def _optionsPlace(self) -> tuple:
+        """(right edge, top, room) of the open group: left of the bar, level with its top."""
+        from foamflow.view.results.workspace.options_bar import GAP
+        bar, regions = self._chrome.bar('right').geometry(), self._shell.regions()
+        # room down to the foot of the free view: the time strip and the output stay clear
+        return bar.x() - GAP, bar.y(), max(120, regions.tbRight.bottom - GAP - bar.y())
+
+    def _onOptionRegions(self, _regions=None) -> None:
+        bar = self.optionsBar()
+        if bar is not None and bar.groupOpen():
+            bar.panel.refit()
+
+    def _leftOfOptions(self) -> int:
+        from foamflow.view.results.workspace.options_bar import GAP
+        bar = self._chrome.bar('right').geometry()
+        left = bar.x()
+        if self.optionsBar().groupOpen():
+            left -= GAP + self.optionsBar().panel.groupWidth()
+        return left - GAP
+
+    def _syncOptionsBar(self) -> bool:
+        """Show, hold and size the right bar for what the options bar shows; True while it shows something."""
+        from foamflow.view.results.workspace import options_bar as OB
+        bar = self.optionsBar()
+        if bar is None:
+            return False
+        wanted, opened = bar.wanted() and self._chrome.isShown('right'), bar.groupOpen()
+        room = self._shell.regions().tbRight.h
+        bar.rail.setCompact(not self._chrome.railMerged() or 0 < room < 60 + 46 * len(bar.keys()))
+        self._chrome.setRightAllowed(wanted)
+        self._chrome.setHeld('right', wanted and opened)
+        frame = self._shell.frame()
+        cover = 0
+        if wanted and frame.window().width() >= OB.WIDE_VIEW_W:
+            if opened:
+                cover = OB.BAR_W + 2 * OB.GAP + bar.panel.groupWidth()
+            elif self._chrome.bar('right').isPinned():
+                cover = OB.BAR_W + OB.GAP
+        frame.setRightBar((OB.BAR_W, OB.TOP_BELOW_DISPLAY, cover) if wanted else ())
+        if self._display is not None:
+            self._display.setOverBar(wanted, self._leftOfOptions)
+        if opened:
+            bar.panel.refit()
+        self._chrome._refresh()              # the bar is as tall as its buttons
+        return wanted
 
     def _pollDisplay(self) -> None:
         d = self._display
@@ -390,6 +472,16 @@ class ViewportTools(QObject):
         from foamflow.view.results.graphics.time_strip import TimeStrip
         self._timeStrip = TimeStrip()
         self._timeStrip.bindView(canvas)
+        self._timeStrip.revealBar = self._revealTimeBar
+
+    def _revealTimeBar(self) -> None:
+        """RG-88: Time / Animation shows the bar itself; there is no window any more."""
+        if self._chrome is None or not isResultsPage(self._shell.lastPage()):
+            return
+        if not self._chrome.isShown('bot'):
+            self._chrome.setShown('bot', True)
+        if not self._chrome.isPinned('bot'):
+            self._chrome.bar('bot').setPeeked(True)
 
     def _installMeshStrip(self) -> None:
         if self._meshStrip is not None:
@@ -441,10 +533,12 @@ class ViewportTools(QObject):
 
     def _syncBars(self, *_) -> None:
         results = isResultsPage(self._shell.lastPage())
-        self._shell.frame().setNoBars((('right',) if self._chrome.railMerged() else ())
+        options = self._syncOptionsBar()
+        self._shell.frame().setNoBars((('right',) if self._chrome.railMerged() and not options else ())
                                       + (() if results else ('bot',)))
 
     def _onPage(self, page) -> None:
+        self._syncOptionsPage()
         self._syncBottom()
         self._applySetupMeshContext(page)   # A5A-P2
         if self._display is not None:
@@ -502,9 +596,10 @@ class ViewportTools(QObject):
 
     def plotClosed(self, dock) -> None:
         host = self._shell.outputHost()
-        self._registered.discard(id(dock))
+        self._registered.discard(id(dock)); gone = self._sourceOf(dock)
         if host is not None:
             host.forgetPlot(dock)
+        self._plotGone(gone)
 
     def _meshChangedOnDisk(self, reason: str) -> None:
         """AJ MT P2-03: Repair or Restore replaced constant/polyMesh.  Reload topology,
@@ -519,6 +614,134 @@ class ViewportTools(QObject):
 
 def install(window, shell) -> ViewportTools:
     return ViewportTools(window, shell)
+
+
+# ==== R11.26 plots (RG-41, RG-47, RG-81, RG-151): a plot is shown large in the 3D area =================
+CHART_MIN_HEIGHT = 320      # less room than this above Output: Output gives way while the chart is up
+
+
+def _sourceOf(self, dock):
+    host = self._shell.outputHost()
+    return next((s for d, s in getattr(host, '_sources', []) if d is dock), None)
+
+
+def _chartArea(self):
+    """The part of the 3D area no panel or bar covers, as a QRect in the frame; None when
+    the frame has no regions (Classic, tests): the viewer then takes the frame."""
+    from PySide6.QtCore import QRect
+    regions = getattr(self._shell.frame(), 'regions', None)
+    regions = regions() if callable(regions) else None
+    vp = getattr(regions, 'vp', None)
+    if vp is None or vp.isEmpty():
+        return None
+    left, top, right, bottom = vp.x, vp.y, vp.x + vp.w, vp.y + vp.h
+    r = regions.sheet
+    if not r.isEmpty() and r.intersects(vp):                    # the floating settings panel
+        if r.x - left <= right - (r.x + r.w):
+            left = max(left, r.x + r.w)
+        else:
+            right = min(right, r.x)
+    r = regions.con
+    if not r.isEmpty() and r.intersects(vp):                    # the floating Output
+        bottom = min(bottom, r.y)
+    r = regions.tbTop
+    if not r.isEmpty() and r.intersects(vp) and r.w > r.h:
+        top = max(top, r.y + r.h)
+    r = regions.tbRight
+    if not r.isEmpty() and r.intersects(vp) and r.h > r.w:
+        right = min(right, r.x)
+    margin = 6
+    return QRect(left + margin, top + margin, right - left - 2 * margin, bottom - top - 2 * margin)
+
+
+def _followFrame(self) -> None:
+    changed = getattr(self._shell.frame(), 'regionsChanged', None)
+    if changed is not None:
+        changed.connect(lambda *_: self._viewer.reposition())
+    self._viewer.closed.connect(self._chartClosed)
+    self._viewer.opened.connect(self._chartOpened)
+    self._outputAside = False
+    self._lastPlot = None
+
+
+def _openLarge(self, source=None) -> None:
+    """Open the viewer on `source`, else on the plot drawn last (RG-151), else where it was."""
+    if source is None and any(s is self._lastPlot for s in self._chartSources()):
+        source = self._lastPlot
+    self._viewer.open(source)
+
+
+def _chartOpened(self) -> None:
+    """Output is a window above the 3D area. Where it leaves no room for a chart it is
+    minimised, and comes back when the chart is closed (RG-47)."""
+    area = self._chartArea()
+    host = self._shell.outputHost()
+    if area is None or host is None or area.height() >= CHART_MIN_HEIGHT:
+        return
+    try:
+        if not host.isMinimised():
+            host.minimise()
+            self._outputAside = True
+            self._viewer.reposition()
+    except Exception:  # noqa: BLE001 - the chart is shown in the room there is
+        logger.debug('Output not minimised for the chart', exc_info=True)
+
+
+def _chartClosed(self) -> None:
+    aside, self._outputAside = self._outputAside, False
+    host = self._shell.outputHost()
+    if aside and host is not None and host.isMinimised():
+        host.restore()
+
+
+def showPlot(self, dock) -> bool:
+    """Show the chart of `dock` (one Plots > Plot press) large in place of the 3D view."""
+    source = self._sourceOf(dock)
+    if source is None or self._viewer is None:
+        return False
+    self._lastPlot = source
+    self._viewer.open(source)
+    return True
+
+
+def refreshPlot(self, dock) -> None:
+    """The plot of `dock` was edited: draw it again where it is on the stage."""
+    source = self._sourceOf(dock)
+    if source is not None and self._viewer is not None and self._viewer.isOpen():
+        for card in self._viewer.stageCards():
+            if card.source() is source:
+                card.refreshNow()
+
+
+def hidePlot(self, dock) -> None:
+    """A plot failed: its earlier picture must not stay up as if it were the new one."""
+    source = self._sourceOf(dock)
+    if source is not None and self._viewer is not None and self._viewer.isOpen() \
+            and self._viewer.currentSource() is source:
+        self._viewer.closeLocal()
+
+
+def _plotGone(self, source) -> None:
+    if source is None:
+        return
+    if self._lastPlot is source:
+        self._lastPlot = None
+    if self._viewer is not None and self._viewer.isOpen():
+        if self._viewer.currentSource() is source:
+            self._viewer.closeLocal()
+        else:
+            self._viewer.reload()
+
+
+def closeChartViewer(self) -> None:
+    if self._viewer is not None and self._viewer.isOpen():
+        self._viewer.closeLocal()
+
+
+for _fn in (_sourceOf, _chartArea, _followFrame, _openLarge, _chartOpened, _chartClosed, showPlot, refreshPlot,
+            hidePlot, _plotGone, closeChartViewer):
+    setattr(ViewportTools, _fn.__name__, _fn)
+del _fn
 
 
 def _applySetupMeshContext(self, page, render: bool = False) -> None:
@@ -594,6 +817,7 @@ def _qtAlive(obj) -> bool:
         return True
 
 
+from foamflow.base.render import camera_lens  # noqa: E402
 def _vec(v):
     return [float(c) for c in v]
 
@@ -684,8 +908,8 @@ class ViewportCommandHost:
         if view is None or not hasattr(view, 'renderer'):
             return None
         cam = view.renderer().GetActiveCamera()
-        return {'position': _vec(cam.GetPosition()), 'focal_point': _vec(cam.GetFocalPoint()),
-                'view_up': _vec(cam.GetViewUp()), 'view_angle': float(cam.GetViewAngle()),
+        return {'position': _vec(camera_lens.userPosition(cam)), 'focal_point': _vec(cam.GetFocalPoint()),
+                'view_up': _vec(cam.GetViewUp()), 'view_angle': float(camera_lens.userAngle(cam)),
                 'parallel': bool(cam.GetParallelProjection()), 'parallel_scale': float(cam.GetParallelScale())}
 
     def clip(self):
@@ -702,8 +926,7 @@ class ViewportCommandHost:
         if chrome is None:
             return None
         from foamflow.view.shell import interfaces as I
-        return {'mode': chrome.toolMode(), 'toolbox_collapsed': bool(chrome.toolbox().isCollapsed()),
-                'pinned': {e: bool(chrome.isPinned(e)) for e in I.EDGES},
+        return {'pinned': {e: bool(chrome.isPinned(e)) for e in I.EDGES},
                 'shown': {e: bool(chrome.isShown(e)) for e in I.EDGES}}
 
     def state(self) -> dict:
@@ -749,12 +972,12 @@ class ViewportCommandHost:
     def setCamera(self, position, focal_point, view_up, parallel=None, parallel_scale=None) -> dict:
         view = self._view()
         cam = view.renderer().GetActiveCamera()
-        cam.SetPosition(*position)
-        cam.SetFocalPoint(*focal_point)
-        cam.SetViewUp(*view_up)
-        cam.OrthogonalizeViewUp()
-        if parallel is not None:
-            cam.SetParallelProjection(1 if parallel else 0)
+        camera_lens.releaseWideLens(cam)
+        cam.SetPosition(*position); cam.SetFocalPoint(*focal_point)
+        cam.SetViewUp(*view_up); cam.OrthogonalizeViewUp()
+        camera_lens.keepProjectionAfterMove(cam)
+        if parallel is not None and bool(parallel) != bool(cam.GetParallelProjection()):
+            cam._ffStraight = None; cam.SetParallelProjection(1 if parallel else 0)
         if parallel_scale is not None:
             cam.SetParallelScale(parallel_scale)
         view.renderer().ResetCameraClippingRange()
@@ -986,18 +1209,6 @@ class ViewportCommandHost:
             raise _refused('no_chrome', 'the display list exists in the free layouts only')
         self._tools._display.toggleOpen()
         return {'tool': tool, 'open': bool(self._tools._display.isOpen())}
-
-    def setChromeMode(self, mode) -> dict:
-        self._chrome().setToolMode(mode)
-        return self.chromeState()
-
-    def toggleToolbox(self) -> dict:
-        self._chrome().toggleToolbox()
-        return self.chromeState()
-
-    def setToolboxCollapsed(self, collapsed) -> dict:
-        self._chrome().setToolboxCollapsed(bool(collapsed))
-        return self.chromeState()
 
     def setPinned(self, edge, pinned) -> dict:
         self._chrome().setPinned(edge, bool(pinned))

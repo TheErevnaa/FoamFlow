@@ -60,6 +60,8 @@ class VectorsPanel(QDialog):
         self._volumeBox.setPlaceholderText(self.tr('Model bounds'))
         self._volumeBox.setToolTip(self.tr('Min x, y, z, then max x, y, z'))
         form.addRow(self.tr('Box (min, max)'), self._volumeBox)
+        from foamflow.view.widgets.xyz_boxes import LimitBoxes, replaceField
+        replaceField(self._volumeBox, unit='m', make=LimitBoxes)
         self._volumeBox.setEnabled(self._sampling.currentData() == 'volume')
         self._sampling.currentIndexChanged.connect(
             lambda: self._volumeBox.setEnabled(self._sampling.currentData() == 'volume'))
@@ -89,6 +91,7 @@ class VectorsPanel(QDialog):
         self._planeNormalShown = self._planeNormal.text()
         self._planeNormalStored = props.get('vector.planeNormal') not in (None, '')
         form.addRow(self.tr('Plane normal'), self._planeNormal)
+        from foamflow.view.widgets.xyz_boxes import replaceField; replaceField(self._planeNormal, separator=',')  # noqa: E702
         layout.addWidget(projBox)
 
         def gate(*_):       # the consumer reads each control only in its own mode
@@ -100,13 +103,13 @@ class VectorsPanel(QDialog):
         self._inPlane.toggled.connect(gate)
         gate()
 
-        colorBox = QGroupBox(self.tr('Color'))
+        colorBox = QGroupBox(self.tr('Colour'))
         form = QFormLayout(colorBox)
         self._colorField = QLineEdit(P.getStr(props, 'vector.colorField', ''))
         self._colorField.setObjectName('colorField')
         self._colorField.setPlaceholderText(
             self.tr("empty = vector field magnitude · 'fixed' = item color · or a field name"))
-        form.addRow(self.tr('Color by'), self._colorField)
+        form.addRow(self.tr('Colour by'), self._colorField)
         layout.addWidget(colorBox)
 
         clampBox = QGroupBox(self.tr('Length clamp'))
@@ -196,7 +199,7 @@ def _gw6Regroup(self):
                                       "or a field name"), 'colorFieldHint', glyph))
     L.moveRow(form, self.tr('Length clamp Min'), self._clampMin)
     L.moveRow(form, self.tr('Max (0 = off)'), self._clampMax)
-    for title in (self.tr('Color'), self.tr('Length clamp')):
+    for title in (self.tr('Colour'), self.tr('Length clamp')):
         boxes[title].hide()
     projection = boxes[self.tr('Projection')].layout()
     projection.removeWidget(self._tangential)

@@ -10,7 +10,6 @@ BACKGROUND_PRESETS = ('default', 'gradient', 'white-paper')
 MOUSE_MAPPINGS = ('fluent', 'paraview')
 PICK_MODES = ('select', 'probe')
 TOOLS = ('charts', 'display')
-CHROME_MODES = ('edges', 'float')
 EDGES = ('top', 'bot', 'right')
 
 _VEC = 'three numbers [x, y, z]'
@@ -93,7 +92,7 @@ def operations() -> list:
              description='The canvas now: camera, projection, axes, ruler, rotation centre, clip plane, '
                          'the Results context mesh (mesh_context: visible, edges), '
                          'background, legends, mouse mapping, pick mode, the graphic shown, the viewport '
-                         'tools, the edge bars and toolbox, and the state card of the Results viewport.'),
+                         'tools, the edge bars, and the state card of the Results viewport.'),
         live('viewport.camera.set', vp, 'setCamera', [
             Param('position', 'array', description=_VEC), Param('focal_point', 'array', description=_VEC),
             Param('view_up', 'array', description=_VEC),
@@ -190,12 +189,6 @@ def operations() -> list:
         live('viewport.tool.trigger', vp, 'triggerTool', [Param('tool', 'string', choices=TOOLS, description='a viewport tool button (charts, display)')],
              description='A viewport tool: charts (open the chart viewer), display (open or close the '
                          'display list). Free layouts only.'),
-        live('viewport.chrome.mode.set', vp, 'setChromeMode', [Param('mode', 'string', choices=CHROME_MODES, description='edges: edge bars; float: one floating toolbox')],
-             description='Edge bars or one floating toolbox. Free layouts only.'),
-        live('viewport.chrome.toolbox.toggle', vp, 'toggleToolbox',
-             description='The T key: collapse/expand the toolbox; from edge bars, go to the toolbox.'),
-        live('viewport.chrome.toolbox.set', vp, 'setToolboxCollapsed', [_flag('collapsed', 'collapsed')],
-             description='Collapse or expand the floating toolbox.'),
         live('viewport.chrome.pin.set', vp, 'setPinned', [
             Param('edge', 'string', choices=EDGES, description='the edge whose bar is pinned'), _flag('pinned', 'keep the bar visible')],
             description='Pin an edge bar.'),

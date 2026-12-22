@@ -50,7 +50,7 @@ def colormap_check(values: dict) -> list:
 
 
 def read_colormap_preset(path) -> tuple:
-    """Import ParaView Colormap (.json): ``(RGBPoints, Name)`` of the file's
+    """Import ParaView Colour Map (.json): ``(RGBPoints, Name)`` of the file's
     preset (the first of a list). Raises what reading raises (OSError,
     ValueError, KeyError, TypeError ...); the window shows "Could not read
     preset: <that>"."""

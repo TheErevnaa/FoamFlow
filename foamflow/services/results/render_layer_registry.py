@@ -19,6 +19,7 @@ class RenderLayerRegistry:
         self._renderer = renderer
         self._render_callback = render_callback
         self._layers: dict[str, list] = {}
+        self.changed_callback = None      # called after an owner came or went
 
     def bind(self, renderer, render_callback=None) -> None:
         assert_gui_thread()
@@ -46,6 +47,7 @@ class RenderLayerRegistry:
         if self._renderer is not None:
             for actor in values:
                 self._renderer.AddViewProp(actor)
+        self._changed()
         if render:
             self._render()
 
@@ -86,6 +88,7 @@ class RenderLayerRegistry:
         if self._renderer is not None:
             for actor in values:
                 self._renderer.RemoveViewProp(actor)
+        self._changed()
         if render and values:
             self._render()
 
@@ -108,6 +111,10 @@ class RenderLayerRegistry:
             self.remove(key, render=False)
         if render and keys:
             self._render()
+
+    def _changed(self) -> None:
+        if self.changed_callback is not None:
+            self.changed_callback()
 
     def _render(self) -> None:
         if self._render_callback is not None:

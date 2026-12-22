@@ -26,13 +26,13 @@ from foamflow_core.async_signal import AsyncSignal
 
 
 BOUNDARY_SCAFFOLD_NAME_PREFIX = 'boundary'
-DISK_SCAFFOLD_NAME_PREFIX = 'disk-scaffold'
+DISK_SCAFFOLD_NAME_PREFIX = 'disk'
 ISO_SURFACE_NAME_PREFIX = 'iso-surface'
-LINE_SCAFFOLD_NAME_PREFIX = 'line-scaffold'
+LINE_SCAFFOLD_NAME_PREFIX = 'line'
 RAKE_SCAFFOLD_NAME_PREFIX = 'rake'
 PARALLELOGRAM_NAME_PREFIX = 'parallelogram'
-PLANE_SCAFFOLD_NAME_PREFIX = 'plane-scaffold'
-SPHERE_SCAFFOLD_NAME_PREFIX = 'sphere-scaffold'
+PLANE_SCAFFOLD_NAME_PREFIX = 'plane'
+SPHERE_SCAFFOLD_NAME_PREFIX = 'sphere'
 
 _mutex = Lock()
 

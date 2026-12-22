@@ -74,8 +74,8 @@ def regroup(dialog) -> QTabWidget | None:
     place = _presetRow(dialog)
     spec = (
         (tr('Range'), (
-            (tr('Scale range'), (x.rescaleVisible, x.lockRange, x.centre, x.linkGroup,
-                                 x.sharedLegend, x.histogram)),
+            (tr('Scale range'), (x.rescaleVisible, x.lockRange, x.centre,
+                                 x.histogram)),
             (tr('Out-of-range colours'), (d._belowColor, d._aboveColor,
                                           d._useAboveRangeColor)),
         )),
@@ -87,7 +87,7 @@ def regroup(dialog) -> QTabWidget | None:
             (tr('Field default'), (x.defaultButtons, x.defaultNote)),
         )),
         (tr('Legend'), (
-            (tr('Labels'), (d._title, x.units, d._labelCount, d._labelFormat, x.ticks,
+            (tr('Labels'), (d._title, x.units, d._labelCount, d._labelFormatRow, x.ticks,
                             x.rangeLabels)),
             (tr('Text and box'), (x.fontFamily, x.fontSize, x.textPair,
                                   x.backgroundPair, x.framePair)),

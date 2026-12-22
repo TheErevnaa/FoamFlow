@@ -3,7 +3,7 @@
 
 import asyncio
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QMessageBox
 
 
@@ -43,7 +43,7 @@ class AsyncMessageBox:
         loop = asyncio.get_running_loop()
         self._future = loop.create_future()
 
-        self._mbox = QMessageBox(icon, title, text, buttons=buttons, parent=parent)
+        self._mbox = QMessageBox(icon, plainTitle(title), text, buttons=buttons, parent=frontParent(parent))
         self._mbox.setWindowModality(Qt.WindowModality.ApplicationModal)
         self._mbox.finished.connect(self._finished)
 
@@ -65,7 +65,29 @@ def showWarning(parent, title: str, text: str):
     """FA-A64-7: a non-blocking warning (usable from sync and async code); None when text is empty."""
     if not text:
         return None
-    box = QMessageBox(QMessageBox.Icon.Warning, title, text, QMessageBox.StandardButton.Ok, parent)
+    box = QMessageBox(QMessageBox.Icon.Warning, plainTitle(title), text, QMessageBox.StandardButton.Ok, frontParent(parent))
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.open()
     return box
+
+
+def frontParent(parent):
+    """RG-95: the window a message box belongs to. Without a parent, or with one that stands in no
+    visible window, a box has no owner and goes behind the main window at the first click on it; it
+    then gets the main window."""
+    try:
+        if parent is not None and parent.window().isVisible():
+            return parent
+    except RuntimeError:            # the parent is already deleted
+        parent = None
+    from foamflow.app import app
+    window = getattr(app, 'window', None)
+    try:
+        return window if window is not None and window.isVisible() else parent
+    except (RuntimeError, AttributeError):
+        return parent
+
+
+def plainTitle(title: str) -> str:
+    """RG-61: the title shown for a refused entry, in words a user would use."""
+    return QCoreApplication.translate('AsyncMessageBox', 'Check your entry') if title == 'Input Error' else title

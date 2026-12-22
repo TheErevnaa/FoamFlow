@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFormLayout, QGroupBox, QLabel,
                                QLineEdit, QSpinBox, QVBoxLayout)
 
+from foamflow.view.widgets.length_spin_box import LengthSpinBox
 from foamflow.base.graphic import props_xml as P
 from foamflow.base.units import field_units
 from foamflow.services.results import result_files
@@ -104,7 +105,7 @@ class ParticlesPanel(QDialog):
         self._sizeScale.setObjectName('sizeScale')
         self._sizeScale.setValue(P.getFloat(props, 'particles.sizeScale', 1.0))
         form.addRow(self.tr('Scale factor'), self._sizeScale)
-        self._fixedSize = QDoubleSpinBox(decimals=6, minimum=1e-6, maximum=1e9)
+        self._fixedSize = LengthSpinBox()
         self._fixedSize.setObjectName('fixedSize')
         self._fixedSize.setValue(P.getFloat(props, 'particles.fixedSize', 0.001))
         form.addRow(self.tr('Fixed size'), self._fixedSize)
@@ -112,12 +113,12 @@ class ParticlesPanel(QDialog):
         sizeBox.setEnabled(self._asSpheres.isChecked())      # points are drawn at a fixed pixel size
         self._asSpheres.toggled.connect(sizeBox.setEnabled)
 
-        colorBox = QGroupBox(self.tr('Color'))
+        colorBox = QGroupBox(self.tr('Colour'))
         form = QFormLayout(colorBox)
         self._colorBy = QLineEdit(P.getStr(props, 'particles.colorBy', 'd'))
         self._colorBy.setObjectName('colorBy')
         self._colorBy.setPlaceholderText(self.tr('d, mag(U), T, age, origId ...'))
-        form.addRow(self.tr('Color by'), self._colorBy)
+        form.addRow(self.tr('Colour by'), self._colorBy)
         layout.addWidget(colorBox)
 
         filterBox = QGroupBox(self.tr('Filter'))
@@ -158,7 +159,7 @@ class ParticlesPanel(QDialog):
         self._trackStyle.setCurrentIndex(max(0, self._trackStyle.findData(
             P.getStr(props, 'particles.trackStyle', 'line'))))
         form.addRow(self.tr('Style'), self._trackStyle)
-        self._tubeRadius = QDoubleSpinBox(decimals=6, minimum=1e-6, maximum=1e9)
+        self._tubeRadius = LengthSpinBox()
         self._tubeRadius.setObjectName('tubeRadius')
         self._tubeRadius.setValue(P.getFloat(props, 'particles.tubeRadius', 0.002))
         form.addRow(self.tr('Tube radius'), self._tubeRadius)
@@ -328,6 +329,14 @@ def _detachBars(sceneManager, *items):
             renderer.RemoveActor2D(bar)
 
 
+def detachLegends(sceneManager) -> None:
+    """Take the particle and track legends (and the notice) off the canvas; before their items go."""
+    items = [sceneManager.item(key) for key in (ITEM_KEY, TRACKS_KEY)]
+    _detachBars(sceneManager, *items)
+    for item in items:
+        _detachNotice(sceneManager, item)
+
+
 def _attachBar(sceneManager, item, slot, colorName: str = ''):
     """Legend for ``item``'s colour field (B-10); ``slot`` offsets a second bar.
     The bar stays hidden while no data has ranged the field (tracks before
@@ -353,7 +362,7 @@ def applyParticleOptions(graphic, sceneManager, caseDir):
     them through ``sceneManager.updateTime``. Each coloured item gets a lookup
     table ranged from its data and a scalar bar (B-10).
     """
-    from foamflow.base.render.lagrangian import LagrangianSource, ParticleTracksSource
+    from foamflow.base.render.lagrangian import LagrangianSource, ParticleTracksSource, roundPoints
 
     props = graphic.renderOptions
     cloud = P.getStr(props, 'particles.cloud', '')
@@ -388,6 +397,8 @@ def applyParticleOptions(graphic, sceneManager, caseDir):
         src.loader = _particleLoader(sceneManager, src)
         src.onDataApplied = lambda: _renderScene(sceneManager)
         sceneManager.addItem(ITEM_KEY, src)
+        for actor in src.actors() if hasattr(sceneManager, 'renderers') else ():
+            roundPoints(actor, sceneManager.renderers()[0])
         if colorBy:
             src.setColorField(colorBy)
             if _attachBar(sceneManager, src, slot, colorBy) is not None:
@@ -484,7 +495,8 @@ def applyParticleOptions(graphic, sceneManager, caseDir):  # noqa: F811  (fx3 se
     _applyParticleOptionsBase(graphic, sceneManager, caseDir)
     item = sceneManager.item(ITEM_KEY)
     if item is not None and hasattr(item, 'noticeActor'):
-        sceneManager.renderer().AddViewProp(item.noticeActor())
+        item.onNotice = _ParticleNotice()       # RG-103: the app's own notice, no yellow text in the view
+        item._syncNotice()
 
 
 applyParticleOptions.__doc__ = _applyParticleOptionsBase.__doc__
@@ -697,3 +709,23 @@ def _gw6RegroupParticles(self):
 
 from foamflow.view.results.graphics.panel_layout import wrapInit as _gw6WrapInit  # noqa: E402
 _gw6WrapInit(ParticlesPanel, _gw6RegroupParticles)
+
+
+class _ParticleNotice:
+    """RG-103: says a particle item's note once with the window's own notices. Stepping through
+    times without particles repeats nothing until particles were drawn again."""
+
+    def __init__(self):
+        self._said = ''
+
+    def __call__(self, text, loading=False):
+        if not text:
+            self._said = ''
+            return
+        if loading:             # over in a moment
+            return
+        reason = text.split(' at t=')[0]
+        if reason != self._said:
+            self._said = reason
+            from foamflow.view.results.graphics import results_notice
+            results_notice.tellFromAnyThread(text)

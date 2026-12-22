@@ -1440,8 +1440,6 @@ P4_CMAP = {
     'cmapClearFieldDefault': ('action:clear-field-default-colormap',),
     'cmapRescaleVisible': ('action:rescale-to-visible-data',),
     'cmapLockRange': ('graphic.renderOptions[colormap.lockedRange]',),
-    'cmapLinkGroup': ('graphic.renderOptions[colormap.linkGroup]',),
-    'cmapSharedLegend': ('graphic.renderOptions[colormap.sharedLegend]',),
     'cmapUnits': ('graphic.renderOptions[colormap.units]',),
     'cmapFontFamily': ('graphic.renderOptions[colormap.fontFamily]',),
     'cmapFontSize': ('graphic.renderOptions[colormap.fontSize]',),
@@ -1607,4 +1605,13 @@ KIND_CONTROLS = {kind: tuple(sorted(set(names) | {'results.graphicEditor.filters
                                                   'results.graphicEditor.filters.ScrollRightButton',
                                                   'filtersAdvanced_toggle'}
                                     | ({'pathlinesAdvanced_toggle'} if kind == 'pathlines' else set())))
+                 for kind, names in KIND_CONTROLS.items()}
+
+
+# R11.26: the legend number format is chosen from a list and a digit count; both write the same code as the
+# format field beside them.
+SHARED.update({'labelFormatStyle': ('derived:graphic.renderOptions[colormap.format]',),
+               'labelFormatDigits': ('derived:graphic.renderOptions[colormap.format]',)})
+KIND_CONTROLS = {kind: tuple(sorted(set(names) | ({'labelFormatStyle', 'labelFormatDigits'}
+                                                  if 'labelFormat' in names else set())))
                  for kind, names in KIND_CONTROLS.items()}

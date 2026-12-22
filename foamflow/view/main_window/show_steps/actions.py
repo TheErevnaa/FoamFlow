@@ -641,11 +641,11 @@ async def show_action(window, op, params, run_coro, seconds):
             bring_into_view(window, _op_id(op))
     if widget is not None:
         try:
-            await flash(widget, seconds)
+            frame = await flash_outlined(widget, seconds)
         except Exception:
             logger.debug('show steps: flash failed for %s', _op_id(op), exc_info=True)
     try:
-        result = await _run(run_coro)
+        result = reveal_created(window, _op_id(op), await _run(run_coro))
         await hold(seconds)
     finally:
         if frame is not None:
@@ -763,8 +763,75 @@ async def show_graphics(window, op, params, run_coro, seconds):
     if seconds <= 0 or kind_of(op) == 'read':
         return await _run(run_coro)
     bring_into_view(window, _op_id(op))
-    result = await _run(run_coro)
+    result = reveal_created(window, _op_id(op), await _run(run_coro))
     request_render(window)
     await asyncio.sleep(FRAME_SECONDS)
     await hold(seconds)
     return result
+
+
+# ------------------------------------------------------------------------------------------------ created object
+# Live check 2026-12-20 (run6): results.scaffolds.create held the Surfaces page with its Planes folder closed and
+# the new plane neither shown nor selected: the outline takes a scaffold made through the API in only at its next
+# refresh (graphics.create is refreshed and selected by the window's own reportAdded).
+# Appended at the end: the register cites the lines above.
+_CREATE_VERBS = ('create', 'duplicate')
+
+
+def created_uid(op_id: str, result) -> Optional[str]:
+    """The id of the Results object a create / duplicate answer made (``result.id``, or ``result.object.id``)."""
+    if not (_is_results_op(op_id) and op_id.rsplit('.', 1)[-1] in _CREATE_VERBS):
+        return None
+    if not isinstance(result, dict) or result.get('ok') is False:
+        return None
+    body = result.get('result', result)
+    if not isinstance(body, dict):
+        return None
+    obj = body.get('object')
+    uid = obj.get('id') if isinstance(obj, dict) else body.get('id')
+    return str(uid) if isinstance(uid, str) and uid else None
+
+
+def reveal_created(window, op_id: str, result):
+    """Show the object ``op_id`` just created: its Results outline row selected (its folders opened) and scrolled
+    into view, as the window does for a graphic it creates. Writes nothing; answers ``result`` unchanged."""
+    try:
+        uid = created_uid(op_id, result)
+        page = getattr(window, '_visualResultsPage', None) if uid else None
+        workspace = page.widget if page is not None and page.isCreated() else None
+        tree = getattr(workspace, '_tree', None)
+        item = tree._findItem(uid) if tree is not None and hasattr(tree, '_findItem') else None
+        if item is None and tree is not None and hasattr(workspace, '_populate'):
+            # the outline has not taken the object in yet (a scaffold made through the API is only added at the
+            # next refresh): refresh it the way the window's reportAdded does for a graphic (reads, writes nothing)
+            from uuid import UUID
+            workspace._populate(selectUid=UUID(uid))
+            item = tree._findItem(uid)
+        if item is not None:
+            if tree.currentItem() is not item:
+                tree.setCurrentItem(item)
+            tree.scrollToItem(item)           # opens the folders above it
+    except Exception:
+        logger.debug('show steps: created object not shown for %s', op_id, exc_info=True)
+    return result
+
+
+# ------------------------------------------------------------------------------------------------ outlined press
+# Live check 2026-12-20 (run6): the pressed look alone did not show the run start: Generate & Run (the accent
+# button) draws the same pressed as up, so run.generate_and_run showed nothing on its button. The button now also
+# carries the show-steps outline through the run and the hold, as a menu command's title does.
+async def flash_outlined(widget, seconds: float):
+    """Outline ``widget`` (removed by the caller after the hold) and show it pressed; answers the outline frame
+    or None."""
+    from . import entry
+    frame = None
+    try:
+        frame = entry.flash(widget)
+    except Exception:
+        logger.debug('show steps: button not outlined', exc_info=True)
+    try:
+        await flash(widget, seconds)
+    except Exception:
+        logger.debug('show steps: press not shown', exc_info=True)
+    return frame
+

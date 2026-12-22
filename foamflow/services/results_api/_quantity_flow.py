@@ -261,7 +261,7 @@ def planFlowSplit(options: dict):
     from foamflow.services.results_api import _quantity as qc
     tokens = qc.surfaceTokens(options)
     if not tokens:
-        raise qc.QuantityRefusal('Select Surface.')
+        raise qc.QuantityRefusal('Choose at least one surface.')
     if any(not t.startswith('boundary:') for t in tokens):
         raise qc.QuantityRefusal(flowRefusal('sampledSurface'))
     qc.facelessRefusal(tokens)

@@ -106,6 +106,43 @@ async def copy_settings(graphic, targets: list) -> dict:
     return {str(k): list(v) for k, v in done.items()}
 
 
+async def _scales_changed(graphics) -> dict:
+    from foamflow.commands.results_graphics.ops import _persist
+    for g in graphics:
+        _persist(g)
+    for g in graphics:                      # redraw once every member is stored
+        await g.instanceUpdated.emit(g.uuid)
+    return {'graphics': [str(g.uuid) for g in graphics]}
+
+
+async def colour_scale_share(graphics: list) -> dict:
+    """Give ``graphics`` one colour scale (``colour_sharing.share``)."""
+    from foamflow.base.graphic import colour_sharing
+    from foamflow.base.graphic.graphics_db import GraphicsDB
+    from .ops import resolve_graphic
+    if not isinstance(graphics, (list, tuple)):
+        raise _bad('graphics', 'wrong_type', 'graphics must be a list of graphics')
+    live = [resolve_graphic(g, f'graphics[{i}]') for i, g in enumerate(graphics)]
+    try:
+        changed = colour_sharing.share(live, list(GraphicsDB().getVisualReports().values()))
+    except colour_sharing.CannotShare as exc:
+        raise ValidationFailed(str(exc), errors=[FieldError('graphics', 'not_a_choice', str(exc))],
+                               cause=exc) from exc
+    return await _scales_changed(changed)
+
+
+async def colour_scale_separate(graphic, all: bool = False) -> dict:     # noqa: A002 - the parameter's public name
+    """Take ``graphic`` out of its shared colour scale (``colour_sharing.separate``)."""
+    from foamflow.base.graphic import colour_sharing
+    from foamflow.base.graphic.graphics_db import GraphicsDB
+    from .ops import resolve_graphic
+    live = resolve_graphic(graphic)
+    changed = colour_sharing.separate(live, list(GraphicsDB().getVisualReports().values()), bool(all))
+    if not changed:
+        raise _bad('graphic', 'not_a_choice', f'{live.name} does not share its colour scale', rule='not_shared')
+    return await _scales_changed(changed)
+
+
 WSS_FIELD = 'wallShearStress'
 _OWN_WSS = [0]
 
@@ -300,6 +337,24 @@ def operations() -> list:
                   description='edit: copy the settings of a graphic onto other graphics of its kind, each saved and '
                               'redrawn. Result {target uuid: [changed names]}',
                   source='base.graphic.copy_settings.copyTo'),
+        Operation('results.graphic_edit.colour_scale_share', FAMILY, colour_scale_share,
+                  (Param('graphics', 'array', description='uuids of two or more graphics that show the same quantity; '
+                                                          'the first one gives the colours', schema={
+                      'type': 'array', 'minItems': 2, 'x-also-in-process': 'live Graphics'}),),
+                  result='object', errors=('validation_failed', 'not_found', 'no_case'), writes=True,
+                  needs_case=True, transaction='layer', long_running=True,
+                  description='edit: give graphics of the same quantity one colour scale and one legend; the range '
+                              'covers the ones that are shown. Result {graphics: [every member]}',
+                  source='base.graphic.colour_sharing.share'),
+        Operation('results.graphic_edit.colour_scale_separate', FAMILY, colour_scale_separate,
+                  (Param('graphic', 'any', description='a graphic that shares its colour scale (uuid)',
+                         schema={'type': 'string', 'x-also-in-process': 'a live Graphic'}),
+                   Param('all', 'boolean', required=False, default=False, description='true: every graphic of that scale')),
+                  result='object', errors=('validation_failed', 'not_found', 'no_case'), writes=True,
+                  needs_case=True, transaction='layer', long_running=True,
+                  description='edit: take a graphic out of a shared colour scale (all: end the sharing); each gets '
+                              'its own scale and range back. Result {graphics: [the ones that left]}',
+                  source='base.graphic.colour_sharing.separate'),
     ]
 
 

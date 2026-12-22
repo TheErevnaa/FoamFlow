@@ -254,13 +254,13 @@ class QuantityForm(QWidget):
         for value, text in row.extra.get('filter', _keepChoices)(self.data, _choices(row.options)):  # AK FU1
             combo.addItem(text, value)
         i = combo.findData(cur)
-        if i < 0 and row.editable and cur:
-            combo.addItem(cur, cur)
+        if i < 0 and cur and (row.editable or 'filter' not in row.extra):
+            combo.addItem(cur if row.editable else self.tr('{0} (not in this case now)').format(cur), cur)
             i = combo.count() - 1
         combo.setCurrentIndex(max(0, i))
         combo.blockSignals(False)
-        if i < 0 and combo.count() and not self._building and 'filter' in row.extra:
-            self.data[row.key] = str(combo.itemData(0))     # AK FU1: a filtered-out value follows the shown one
+        if i < 0 and combo.count() and (not cur or (not self._building and 'filter' in row.extra)):
+            self.data[row.key] = str(combo.itemData(0))     # AK FU1, RG-141: what is shown is what is used
 
     def _s(self, row: Row):
         combo = QComboBox()

@@ -87,7 +87,7 @@ class _AutoRangeColoring:
             self._lut = lookupTable
             self._userLut = True
             if self._scalarBar is not None:
-                self._scalarBar.SetLookupTable(self._barLookupTable())
+                self._syncBarLut()
         super().setColorField(arrayName, self._lut, useNodeValues)
         self._refreshRange()
 
@@ -143,8 +143,8 @@ class _AutoRangeColoring:
     def _syncBarLut(self):
         barLut = self._barLookupTable()
         self._scalarBar.SetLookupTable(barLut)
-        from foamflow.base.render import label_format as _lf  # P3 G-10: ticks print apart on small ranges
-        self._scalarBar.SetLabelFormat(_lf.adaptive('%-#6.3g', *barLut.GetRange()[:2], self._scalarBar.GetNumberOfLabels()))
+        from foamflow.base.render import label_format as _lf   # one number rule for every legend; keeps the graphic's
+        _lf.dress(self._scalarBar, None if hasattr(self._scalarBar, '_numbers') else _lf.DEFAULT_FORMAT)
 
     def _barLookupTable(self) -> vtkLookupTable:
         """The LUT the legend reads: the colour LUT itself, or a copy whose
@@ -173,7 +173,7 @@ class _AutoRangeColoring:
             bar.SetWidth(0.07)
             bar.SetHeight(0.6)
             bar.SetNumberOfLabels(5)
-            bar.SetLabelFormat('%-#6.3g')
+            # the numbers are written by _syncBarLut, below
             self._scalarBar = bar
         self._syncBarLut()
         self._scalarBar.SetTitle(self._colorName or '')
@@ -912,6 +912,34 @@ def drawOnTop(actor) -> None:
         '//VTK::Depth::Impl', True, _ON_TOP_FS, False)
 
 
+def roundPoints(actor, renderer) -> None:
+    """Draw the points of ``actor`` round (RG-104). The part of a point's square outside its circle is dropped in the
+    fragment shader, which works on every driver; triangles and lines are untouched (there the varying is the
+    fragment's own place)."""
+    import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
+    sp = actor.GetShaderProperty()
+    if sp is None or not hasattr(sp, 'AddFragmentShaderReplacement'):
+        return
+    dec, impl, depth = '//VTK::PositionVC::Dec', '//VTK::PositionVC::Impl', '//VTK::Depth::Impl'
+    sp.AddVertexShaderReplacement(dec, True, dec + '\nout vec4 pointCentre;\n', False)
+    sp.AddVertexShaderReplacement(impl, True, impl + '\n  pointCentre = gl_Position;\n', False)
+    sp.AddFragmentShaderReplacement(dec, True, dec + '\nin vec4 pointCentre;\n', False)
+    sp.AddFragmentShaderReplacement(depth, True, (
+        '  if (length(gl_FragCoord.xy - pointView.xy - (pointCentre.xy / pointCentre.w * 0.5 + 0.5) * pointView.zw)'
+        ' > pointRadius) { discard; }\n') + _ON_TOP_FS, False)
+    uniforms = sp.GetFragmentCustomUniforms()
+
+    def follow(ren, _event):
+        if not ren.HasViewProp(actor):              # taken off the view: nothing to follow any more
+            ren.RemoveObserver(tag)
+            return
+        w, h, x, y = ([0] for _ in range(4))
+        ren.GetTiledSizeAndOrigin(w, h, x, y)
+        uniforms.SetUniform4f('pointView', [float(v[0]) for v in (x, y, w, h)])
+        uniforms.SetUniformf('pointRadius', actor.GetProperty().GetPointSize() / 2)
+    tag = renderer.AddObserver('StartEvent', follow)
+
+
 def _isWrittenTime(times: List[float], timeValue: float) -> Optional[float]:
     for t in times:
         if abs(t - timeValue) <= _TIME_EPS * max(1.0, abs(timeValue)):
@@ -949,7 +977,7 @@ def _lagrangianBuild(self):
         prop.SetPointSize(PARTICLE_POINT_PIXELS)
         # square GL points, not point-sprite spheres: VTK 9.5.2 draws NO fragment for
         # RenderPointsAsSpheres on the AMD Radeon compatibility-profile driver (plain-VTK repro),
-        # which left every particle invisible; a 6 px point is visible on every driver.
+        # which left every particle invisible; roundPoints cuts the 6 px square to a disc instead.
         prop.RenderPointsAsSpheresOff()
         drawOnTop(actor)
     if self.initialTime is not None:
@@ -971,8 +999,8 @@ def _lagrangianUpdateTime(self, timeValue: float):
     if times and written is None:
         _lagrangianShowNothing(
             self, timeValue,
-            f'no particle data for cloud "{self._cloudName}" at t={float(timeValue):g} '
-            f'(cloud written at {times[0]:g} .. {times[-1]:g})')
+            f'No particle data for cloud "{self._cloudName}" at t={float(timeValue):g} s; '
+            f'its saved times run from {times[0]:g} to {times[-1]:g} s')
     else:
         self.noDataNote = None
         try:
@@ -1038,16 +1066,19 @@ def _noticeActor(self):
 
 
 def _syncNotice(self):
+    note = getattr(self, 'noDataNote', None)
+    if self.onNotice is not None:       # RG-103: the window shows it as one of its own notices
+        self.onNotice(note if self._visible else None, bool(self.loading))
     actor = getattr(self, '_notice', None)
     if actor is None:
         return
-    note = getattr(self, 'noDataNote', None)
     actor.SetInput(note or '')
     actor.SetVisibility(bool(note) and self._visible)
 
 
 LagrangianSource.noDataNote = None
 LagrangianSource._notice = None
+LagrangianSource.onNotice = None      # callable(text or None, loading)
 LagrangianSource._append = None
 LagrangianSource._buildSource = _lagrangianBuildSource
 LagrangianSource.build = _lagrangianBuild

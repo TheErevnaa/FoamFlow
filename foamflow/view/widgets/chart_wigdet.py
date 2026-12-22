@@ -996,3 +996,79 @@ def _menuDeletedAfter(old):
 ChartWidget._showContextMenu = _menuDeletedAfter(ChartWidget._showContextMenu)
 ChartWidget._showContextMenuLocal = _menuDeletedAfter(ChartWidget._showContextMenuLocal)
 # ==== end of the step 4 S5 tail block ====================================================================
+
+
+# ==== R11.26 plots (RG-44, RG-48, RG-75): what a plot says about its own chart ===========================
+# ``setLook`` gives the chart the axis titles, the bars and the log axis its plot has. They are not user
+# edits: they are not in ``chartStyle()``, so they are not saved, and a title typed in the properties
+# panel (or saved with the plot) wins. A chart that is given no look is drawn as before.
+def _setLook(self, **look) -> None:
+    """``xLabel`` / ``yLabel`` (axis titles), ``bars``, ``logX``, ``reverseX``, ``grid``, ``picture``."""
+    self._look = {k: v for k, v in look.items() if v not in (None, '')}
+    self._applyChartStyle()
+    if self._data is not None and not self._data.empty:
+        self._drawLines()
+
+
+def _lookOf(self) -> dict:
+    return dict(getattr(self, '_look', None) or {})
+
+
+def _axisTitle(self, axis: str) -> str:
+    """The title of ``axis`` as drawn: the user's own, else the plot's."""
+    return str(self._style.get(axis + 'Label') or _lookOf(self).get(axis + 'Label') or '')
+
+
+_applyChartStyleTyped = ChartWidget._applyChartStyle
+
+
+def _applyChartStyleWithLook(self):
+    _applyChartStyleTyped(self)
+    for axis, name in (('x', 'bottom'), ('y', 'left')):
+        if not self._style.get(axis + 'Label') and _lookOf(self).get(axis + 'Label'):
+            item = self._chart.getPlotItem().getAxis(name)
+            item.setLabel(_lookOf(self)[axis + 'Label'], color=_chartColor('chart.fg'))
+            item.showLabel(True)
+
+
+_applyChartStyleWithLook.__wrapped__ = _applyChartStyleTyped
+ChartWidget._applyChartStyle = _applyChartStyleWithLook
+_drawLinesOnly = ChartWidget._drawLines
+
+
+def _drawLinesOrBars(self):
+    _drawLinesOnly(self)
+    if not _lookOf(self).get('bars') or self._data is None:
+        return
+    x = self._data.index.to_numpy()
+    for name, line in self._lines.items():
+        if name in self._data.columns:
+            line.setData(*chart_style.barOutline(x, self._data[name].to_numpy()))
+            fill = pg.mkColor(self.seriesProps(name)['color'])
+            fill.setAlpha(90)
+            line.setFillLevel(0.0)
+            line.setFillBrush(fill)
+    self._updateChart(1.0)
+
+
+_drawLinesOrBars.__wrapped__ = _drawLinesOnly
+ChartWidget._drawLines = _drawLinesOrBars
+_updateChartLines = ChartWidget._updateChart
+
+
+def _updateChartWithBars(self, scale: float):
+    """Bars stand on zero: the Y range that fits the values alone cut their feet off."""
+    _updateChartLines(self, scale)
+    if not _lookOf(self).get('bars') or self._logScale or self._style.get('yRange'):
+        return
+    lo, hi = self._chart.viewRange()[1]
+    if lo > 0 or hi < 0:
+        self._chart.setYRange(min(lo, 0.0), max(hi, 0.0))
+
+
+_updateChartWithBars.__wrapped__ = _updateChartLines
+ChartWidget._updateChart = _updateChartWithBars
+ChartWidget.setLook = _setLook
+ChartWidget.look = _lookOf
+ChartWidget.axisTitle = _axisTitle
+# ==== end of the R11.26 plots block ======================================================================

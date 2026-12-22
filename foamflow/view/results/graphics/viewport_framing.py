@@ -3,7 +3,7 @@
 """Viewport framing (WP-34, R-4): centre and fit the model in CLEAR.
 
 `vtkRenderer.ResetCamera()` fits the bounds to the whole renderer, so a
-floating sheet or toolbox over part of the canvas hides part of the model.
+floating sheet or toolbar over part of the canvas hides part of the model.
 `ViewportFraming` fits the bounds to the CLEAR rectangle instead and shifts the
 projection with `vtkCamera.SetWindowCenter`, which leaves the renderer viewport
 (and therefore the background fill and picking) untouched.
@@ -26,16 +26,19 @@ logger = logging.getLogger(__name__)
 FILL_FRACTION = 0.96
 
 _clearProvider: Optional[Callable[[], Any]] = None
+_legendProvider: Optional[Callable[[], Any]] = None
 _clearListeners: list = []
 
 
-def setClearProvider(provider: Optional[Callable[[], Any]]) -> None:
+def setClearProvider(provider: Optional[Callable[[], Any]], legends: Optional[Callable[[], Any]] = None) -> None:
     """Install (or remove, with None) the shell's CLEAR source.
 
     `provider()` returns `(clearRect, viewportRect)` (both `Rect`, window logical
-    pixels) or None when no framing applies (Classic layout)."""
-    global _clearProvider
-    _clearProvider = provider
+    pixels) or None when no framing applies (Classic layout). `legends` answers the
+    same for the legends: without the options of a graphic, which hang from the top
+    right corner and seldom reach down to them (RG-162)."""
+    global _clearProvider, _legendProvider
+    _clearProvider, _legendProvider = provider, legends
 
 
 def addClearListener(listener: Callable[[], None]) -> None:
@@ -66,15 +69,16 @@ def clearInViewport() -> Optional[Rect]:
     return Rect(clear.x - viewport.x, clear.y - viewport.y, clear.w, clear.h)
 
 
-def clearRects() -> Optional[tuple[Rect, Rect]]:
+def clearRects(legends: bool = False) -> Optional[tuple[Rect, Rect]]:
     """`(clear, viewport)` from the installed provider, or None.
 
     None means: no shell, Classic, or an unusable rectangle, so callers must
     behave exactly as before this feature existed."""
-    if _clearProvider is None:
+    provider = _legendProvider if legends and _legendProvider is not None else _clearProvider
+    if provider is None:
         return None
     try:
-        rects = _clearProvider()
+        rects = provider()
     except Exception:
         return None
     if not rects:
@@ -104,13 +108,13 @@ class ViewportFraming:
         self._fill = fillFraction
 
     def fit(self, renderer: Any, clear: Rect, viewport: Rect) -> None:
-        renderer.ResetCamera()
-        camera = renderer.GetActiveCamera()
-        # ResetCamera makes the bounding sphere's projection touch the smaller
-        # side of the renderer; scale that to the smaller side of CLEAR.
-        scale = self._fill * min(clear.w, clear.h) / float(min(viewport.w, viewport.h))
-        if scale > 0.0:
-            camera.Zoom(scale)  # divides parallel scale / view angle tangent
+        from foamflow.base.render import camera_lens
+        # R11.26: the camera moves, the lens stays (camera.Zoom changed the view
+        # angle with every fit). The corners of the bounds fill CLEAR, so a long
+        # domain is not drawn as small as the sphere around it.
+        if not camera_lens.fitBounds(renderer, renderer.ComputeVisiblePropBounds(),
+                                     self._fill * clear.w / viewport.w, self._fill * clear.h / viewport.h):
+            renderer.ResetCamera()
         self.recentre(renderer, clear, viewport)
 
     def recentre(self, renderer: Any, clear: Rect, viewport: Rect) -> None:
@@ -127,12 +131,16 @@ def _exportReset(renderer: Any):
     camera = renderer.GetActiveCamera()
     saved = vtkCamera()
     saved.DeepCopy(camera)
+    kept = getattr(camera, '_ffLens', None), getattr(camera, '_ffStraight', None)
+    from foamflow.view.results.graphics import view_corners
     try:
-        camera.SetWindowCenter(0.0, 0.0)
-        renderer.ResetCamera()
-        yield camera
+        with view_corners.wholeView():
+            camera.SetWindowCenter(0.0, 0.0)
+            renderer.ResetCamera()
+            yield camera
     finally:
         camera.DeepCopy(saved)
+        camera._ffLens, camera._ffStraight = kept
 
 
 _framing = ViewportFraming()

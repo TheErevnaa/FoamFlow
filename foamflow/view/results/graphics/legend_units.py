@@ -41,12 +41,16 @@ def copyScaled(source: vtkLookupTable, target: vtkLookupTable, factor: float) ->
         target.SetTableValue(i, *source.GetTableValue(i))
 
 
-def _labelFormat(actor, graphic, lo, hi) -> None:
+def labelFormat(actor, graphic, own=False) -> None:
+    """The numbers of a legend in the number format of its graphic (contour, arrows, lines and particles alike).
+    ``own``: this is the legend of the graphic's own colours."""
+    if own:
+        _ownLegends[graphic.uuid] = actor
     try:
         from foamflow.base.graphic import props_xml as props
         from foamflow.base.render import label_format
-        fmt = label_format.safe(props.getStr(graphic.renderOptions, 'colormap.format', '%-#6.5g'))
-        actor.SetLabelFormat(label_format.adaptive(fmt, lo, hi, actor.GetNumberOfLabels()))
+        options = getattr(graphic, 'renderOptions', None) or {}
+        label_format.dress(actor, props.getStr(options, 'colormap.format', label_format.DEFAULT_FORMAT))
     except Exception:   # noqa: BLE001
         logger.debug('legend label format kept', exc_info=True)
 
@@ -84,6 +88,7 @@ def apply(actor, lut, graphic, display=None) -> float:
         if state is not None:
             _release(actor)
             actor.SetLookupTable(lut)
+        labelFormat(actor, graphic)
         return 1.0
     if state is None or state.get('source') is not lut:
         _release(actor)
@@ -99,8 +104,7 @@ def apply(actor, lut, graphic, display=None) -> float:
     if state['tag'] is None:
         state['tag'] = lut.AddObserver(vtkCommand.ModifiedEvent, sync)
     actor.SetLookupTable(table)
-    lo, hi = table.GetTableRange()
-    _labelFormat(actor, graphic, lo, hi)
+    labelFormat(actor, graphic)
     return factor
 
 
@@ -114,3 +118,28 @@ def shownRange(graphic, low: float, high: float) -> tuple[float, float]:
     """A stored-value range (the data range) in the shown unit."""
     display = graphicDisplay(graphic)
     return display.value(low), display.value(high)
+
+
+# ---- the numbers of a graphic's own legend (RG-155) ---- #
+import weakref  # noqa: E402
+
+_ownLegends = weakref.WeakValueDictionary()     # graphic uuid -> its drawn legend
+
+
+def legendNumbers(graphic) -> tuple:
+    """(lo, hi, number of labels, log scale) of the graphic's own legend, in the shown unit: as it is drawn, else as
+    the stored settings say."""
+    from foamflow.base.graphic import props_xml as props
+    options = getattr(graphic, 'renderOptions', None) or {}
+    bar = _ownLegends.get(getattr(graphic, 'uuid', None))
+    lut = bar.GetLookupTable() if bar is not None else None
+    if lut is not None:
+        lo, hi = lut.GetRange()[:2]
+        log = bool(lut.UsingLogScale())
+    else:
+        if getattr(graphic, 'useCustomRange', False):
+            lo, hi = float(graphic.customRangeMin), float(graphic.customRangeMax)
+        else:
+            lo, hi = shownRange(graphic, float(getattr(graphic, 'rangeMin', 0.0)), float(getattr(graphic, 'rangeMax', 1.0)))
+        log = props.getBool(options, 'colormap.log') and lo > 0
+    return lo, hi, max(2, props.getInt(options, 'colormap.labels', 5)), log

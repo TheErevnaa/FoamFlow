@@ -55,10 +55,12 @@ def windowRenderers(window) -> list:
     try:
         renderers = window.GetRenderers()
         renderers.InitTraversal()
-        renderer = renderers.GetNextItem()
-        while renderer is not None:
-            out.append(renderer)
+        # bounded by the count: a traversal that never returns None (a stand-in window) cannot loop forever
+        for _index in range(int(renderers.GetNumberOfItems())):
             renderer = renderers.GetNextItem()
+            if renderer is None:
+                break
+            out.append(renderer)
     except Exception:
         logger.debug('window renderers unavailable', exc_info=True)
     return out
@@ -86,11 +88,12 @@ def propsOfClass(renderers, classes) -> list:
         try:
             props = renderer.GetViewProps()
             props.InitTraversal()
-            prop = props.GetNextProp()
-            while prop is not None:
+            for _index in range(int(props.GetNumberOfItems())):     # bounded: see windowRenderers
+                prop = props.GetNextProp()
+                if prop is None:
+                    break
                 if _isA(prop, classes) and prop not in found:
                     found.append(prop)
-                prop = props.GetNextProp()
         except Exception:
             logger.debug('view props unavailable', exc_info=True)
     return found

@@ -169,7 +169,7 @@ def _axesOnSecondLine(editor, key, prefix):
     row = editor._rows.get(key, (None,))[0]
     if edit is None or row is None or row.layout() is None:
         return
-    layout = row.layout()
+    from foamflow.view.widgets.xyz_boxes import rowWidget; edit, layout = rowWidget(edit), row.layout()  # noqa: E702
     names = {f'{prefix}{key}.{n}' for n in ('px', 'py', 'pz', 'view')}
     shortcuts, others = [], []
     while layout.count():

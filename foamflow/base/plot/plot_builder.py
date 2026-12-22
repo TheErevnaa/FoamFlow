@@ -434,7 +434,7 @@ def fftFrame(df: pd.DataFrame, column: str, window: str = 'hann', output: str = 
     from foamflow.base.render.plot_math import fftAmplitude
     series = timeWindow(df[[column]], lo, hi)
     times = series.index.to_numpy(dtype=float)
-    values = series[column].to_numpy(dtype=float)
+    values = _detrendedInTime(times, series[column].to_numpy(dtype=float))
     freq, amp = fftAmplitude(times, values, window=window)
     if len(freq) == 0:
         return pd.DataFrame()
@@ -802,9 +802,40 @@ def defaultLine(bounds):
         return None
     centre = 0.5 * (lo + hi)
     p1, p2 = centre.copy(), centre.copy()
-    p1[axis], p2[axis] = lo[axis], hi[axis]
+    inset = LINE_INSET * (hi[axis] - lo[axis]); p1[axis], p2[axis] = lo[axis] + inset, hi[axis] - inset   # RG-42
     return tuple(float(v) for v in p1), tuple(float(v) for v in p2)
 
 
 def pointText(p) -> str:
     return ','.join(f'{v:.6g}' for v in p)
+
+
+# R11.26 plots (RG-42, RG-74): a default line ends just inside the model -- its two
+# end points lay on the outer faces, where round-off left them outside the mesh.
+LINE_INSET = 0.001
+
+
+def defaultCurve(bounds):
+    """The three points of a new curve plot: along the centre line of the model, the
+    middle one raised a tenth of the second largest side.  None without bounds."""
+    line = defaultLine(bounds)
+    if line is None:
+        return None
+    size = np.array(bounds[1::2], dtype=float) - np.array(bounds[0::2], dtype=float)
+    axis = int(np.argmax(size))
+    side = max((i for i in range(3) if i != axis), key=lambda i: size[i])
+    p1, p2 = np.array(line[0]), np.array(line[1])
+    middle = 0.5 * (p1 + p2)
+    middle[side] += 0.1 * size[side]
+    return tuple(tuple(float(v) for v in p) for p in (p1, middle, p2))
+
+
+def _detrendedInTime(times, values):
+    """``values`` without their mean and their straight-line drift in time (RG-78): a
+    drift over the record fills the lowest frequencies and hides the peaks after them."""
+    t, y = np.asarray(times, dtype=float), np.asarray(values, dtype=float)
+    ok = np.isfinite(t) & np.isfinite(y)
+    if ok.sum() < 4 or np.ptp(t[ok]) <= 0:
+        return y
+    slope, start = np.polyfit(t[ok] - t[ok][0], y[ok], 1)
+    return y - (slope * (t - t[ok][0]) + start)

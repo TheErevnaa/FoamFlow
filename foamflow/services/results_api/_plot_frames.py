@@ -582,9 +582,9 @@ def note_outside(frame, total: int, pts=None, valid=None, limit: int = 5):
         text = (f'{dropped} of {int(total)} sample points are outside the mesh '
                 f'and were left out')
         if pts is not None and valid is not None and len(pts) == len(valid):
-            bad = np.flatnonzero(~np.asarray(valid, bool))
-            named = ', '.join(f'#{i + 1} (' + ', '.join(f'{v:.6g}' for v in pts[i]) + ')' for i in bad[:limit])
-            text += f': {named}' + (f' and {len(bad) - limit} more' if len(bad) > limit else '')
+            frame.attrs['outside'] = [int(i) for i in np.flatnonzero(~np.asarray(valid, bool))]
+            #  RG-76: a list of coordinates filled the status line; the point numbers stay in
+            #  ``attrs['outside']`` for a caller that wants them
         frame.attrs['note'] = text + '.'
     return frame
 
@@ -618,7 +618,20 @@ _build_xy_figure = build_figure
 def build_figure(data: pd.DataFrame, spec):  # noqa: F811
     """``_buildFigure``: the figure for ``spec.extra['chart']`` (X-Y by default)."""
     from foamflow.base.plot import plot_charts
-    return plot_charts.build(data, spec, _build_xy_figure)
+    from foamflow.base.plot import plot_labels
+    import copy
+    extra = dict(spec.extra or {})                       # RG-124: plain series names, X title with its unit
+    own = extra.get('xLabel') in (None, '', data.index.name)
+    data = plot_paths.particleHistogramChartFrame(data)  # RG-150: a diameter in µm, as the window draws it
+    if own:
+        extra['xLabel'] = plot_labels.xTitle(data.index.name)
+    if (data.attrs.get('residuals') or plot_labels.allResiduals(data.columns)) and not extra.get('yLabel'):
+        extra['yLabel'] = 'Residual'
+    if extra.get('overlays'):
+        extra['overlays'] = [(label, plot_labels.namedFrame(f)) for label, f in extra['overlays']]
+    own = copy.copy(spec)
+    object.__setattr__(own, 'extra', extra)
+    return plot_charts.build(plot_labels.namedFrame(data), own, _build_xy_figure)
 
 # R11.14 A2 switch (FF-1116l): ``region_internal_mesh`` has no window caller any
 # more.  The Plots page and the API ask ``probe.line`` / ``plot.frame`` where

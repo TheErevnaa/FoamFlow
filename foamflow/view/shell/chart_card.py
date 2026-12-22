@@ -181,7 +181,7 @@ def residualSource(chartView: Any, dock: Any = None) -> ChartWidgetSource:
 
 def plotSource(plotView: Any, title: str = '', dock: Any = None) -> ChartWidgetSource:
     """Adapter over PlotView (one Results > Plots chart)."""
-    return ChartWidgetSource(plotView._chart, title, dock, xLabel='Time')
+    return PlotChartSource(plotView._chart, title, dock, xLabel='')      # RG-44: the plot's own X, never 'Time'
 
 
 def monitorSources(monitorView: Any, dock: Any = None) -> List[ChartWidgetSource]:
@@ -259,7 +259,7 @@ class _PlotArea(QWidget):
                     continue
                 px = pad + (x[ok] - xmin) / (xmax - xmin) * w
                 py = pad + h - (yy[ok] - ymin) / (ymax - ymin) * h
-                poly = QPolygonF([QPointF(a, b) for a, b in zip(px.tolist(), py.tolist())])
+                poly = QPolygonF([QPointF(a, b) for a, b in zip(*_barCorners(card.source(), px, py, pad + h))])
                 pen = QPen(QColor(chart_style.seriesColor(i)), 1.5)
                 p.setPen(pen)
                 p.drawPolyline(poly)
@@ -317,7 +317,7 @@ class ChartCard(QFrame):
         self._value = QLabel('', self)
         self._value.setObjectName(f'shell.card.value.{source.title}')
         self._value.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-        self._plot = _PlotArea(self)
+        self._plot = self._makePlot()
         self._plot.painted.connect(self._onPainted)
 
         self._tabBtn = self._button('shell.card.openAsTab', self.tr('Open as tab'),
@@ -413,7 +413,7 @@ class ChartCard(QFrame):
         self._decimated = drawn
         self._latest = latest
         self._value.setText('   '.join('%s: %.6g' % (n, v) for n, v in list(latest.items())[:3]))
-        self._dirty = False
+        self._dirty = False; self._drawStage()
         self._haveRefreshed = True
         self._lastRefresh.restart()
         self.redrawCount += 1
@@ -660,3 +660,85 @@ _initCard.__qualname__ = 'ChartCard.__init__'
 _initCard.__wrapped__ = _cardInit
 ChartCard.__init__ = _initCard
 del _slot, _new
+
+
+# ==== R11.26 plots: the plot's own axes and the large chart (RG-41, RG-44, RG-48, RG-75) ===============
+class PlotChartSource(ChartWidgetSource):
+    """A Results > Plots chart. Its axis titles, log axes, bars and series colours are
+    the ones the plot has (``ChartWidget.look`` / ``chartStyle``), read when asked."""
+
+    @property
+    def logY(self) -> bool:
+        return bool(getattr(self._chart, '_logScale', False))
+
+    @logY.setter
+    def logY(self, _value) -> None:         # the chart knows; ChartWidgetSource sets its own default
+        pass
+
+    def xLabel(self) -> str:
+        from foamflow.base.plot import plot_labels
+        titled = getattr(self._chart, 'axisTitle', None)
+        text = titled('x') if callable(titled) else ''
+        data = getattr(self._chart, '_data', None)
+        return text or (plot_labels.xTitle(data.index.name) if data is not None else '') or self._xLabel
+
+    def look(self) -> dict:
+        look = getattr(self._chart, 'look', None)
+        out = dict(look()) if callable(look) else {}
+        style = getattr(self._chart, '_style', None) or {}
+        out.update({k: style[k] for k in ('xLabel', 'yLabel', 'series') if style.get(k)})
+        return out
+
+
+class StageCard(ChartCard):
+    """A chart on the viewer's stage: numbered and named axes and the list of its series
+    (``chart_stage.StagePlot``) in place of the thumbnail."""
+
+    def __init__(self, source: Any, parent=None, interactive: bool = True):
+        self._interactive = interactive
+        super().__init__(source, parent)
+        self.setMaximumHeight(16777215)
+        self._value.hide()                  # the series list above the axes names them
+
+    def _makePlot(self):
+        from foamflow.view.shell.chart_stage import StagePlot
+        return StagePlot(self, interactive=self._interactive)
+
+    def _drawStage(self):
+        from foamflow.view.shell.chart_stage import STAGE_POINTS, lookOf
+        drawn = [(s.name, *decimate(s.xs, s.ys, STAGE_POINTS)) for s in self._source.series()]
+        self._plot.setLines([d for d in drawn if d[1].size], self._source.xLabel(),
+                            bool(getattr(self._source, 'logY', False)), lookOf(self._source))
+
+    def plot(self):
+        return self._plot
+
+    def _applyTheme(self, *args):
+        super()._applyTheme(*args)
+        self._plot.restyle()
+
+
+def _makePlotArea(self):
+    return _PlotArea(self)
+
+
+def _noStage(self):
+    """A thumbnail paints ``_decimated`` itself."""
+
+
+ChartCard._makePlot = _makePlotArea
+ChartCard._drawStage = _noStage
+
+
+def _barCorners(source, px, py, base):
+    """The points of one thumbnail line in pixels: bars standing on ``base`` when the
+    plot is drawn as bars (RG-75), else the line as it is."""
+    look = getattr(source, 'look', None)
+    if not callable(look) or not look().get('bars'):
+        return px.tolist(), py.tolist()
+    gap = float(np.diff(px).min()) if px.size > 1 else 6.0
+    half = max(gap, 1.0) / 2.0
+    feet = np.full_like(py, base)
+    return (np.column_stack((px - half, px - half, px + half, px + half)).ravel().tolist(),
+            np.column_stack((feet, py, py, feet)).ravel().tolist())
+# ==== end of the R11.26 plots block ====================================================================

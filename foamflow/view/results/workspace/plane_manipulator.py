@@ -63,6 +63,8 @@ from vtkmodules.vtkFiltersSources import (vtkArrowSource, vtkOutlineSource,
 from vtkmodules.vtkRenderingCore import (vtkActor, vtkPolyDataMapper, vtkRenderer,
                                          vtkTextActor)
 
+from widgets.rendering import click_owner
+
 logger = logging.getLogger(__name__)
 
 # --------------------------------------------------------------------------- #
@@ -693,6 +695,9 @@ class PlaneManipulator(QObject):
         sheet = self._sheet.GetProperty()
         sheet.SetColor(*c['fill'])
         sheet.SetOpacity(self._sheetOpacity)
+        # the contour of the plane lies in the same place: it is drawn in front, without a speckled mix (RG-185)
+        self._sheet.GetMapper().SetResolveCoincidentTopologyToPolygonOffset()
+        self._sheet.GetMapper().SetRelativeCoincidentTopologyPolygonOffsetParameters(4.0, 4.0)
         sheet.LightingOff()
         sheet.BackfaceCullingOff()
         outline = self._outline.GetProperty()
@@ -1178,7 +1183,7 @@ class PlaneManipulator(QObject):
         return self._tags[index] if index < len(self._tags) else None
 
     def _onPress(self, iren, _event):
-        if not self._shown or self._closed:
+        if not self._shown or self._closed or click_owner.taken():
             return
         if not self._gate.press(bool(iren.GetControlKey())):
             self._otherButton = True
@@ -1226,7 +1231,7 @@ class PlaneManipulator(QObject):
         x, y = iren.GetEventPosition()
         if self._drag is None:
             if not self._otherButton:
-                self._setHover(self.pick(x, y))
+                self._setHover(None if click_owner.taken() else self.pick(x, y))
             return
         renderer = self.renderer()
         ray = self._ray(renderer, x, y) if renderer is not None else None

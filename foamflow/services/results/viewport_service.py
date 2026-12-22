@@ -34,6 +34,8 @@ class ResultsViewportService(QObject):
         self._pending_reasons: set[str] = set()
         self._render_pending = False
         self.layers = RenderLayerRegistry(render_callback=self.requestRender)
+        self.layers.changed_callback = self.refreshDomainContext
+        self._framing = False
 
     @property
     def generation(self) -> int:
@@ -96,6 +98,18 @@ class ResultsViewportService(QObject):
         importing the shell module (facade guard, GFX-E-21)."""
         from foamflow.view.shell.setup_display import setupMeshActors
         return setupMeshActors()
+
+    def refreshDomainContext(self, again: bool = False) -> None:
+        """R11.26: outline and faint walls while the domain frames a graphic, a surface or a
+        surface being placed; the case mesh when it does not. Called on every layer change;
+        acts only when the answer changed, or ``again`` (something else redrew the walls)."""
+        from foamflow.view.shell import domain_outline, setup_display
+        frames = domain_outline.isDomainContext()
+        if frames == self._framing and not again:
+            return
+        self._framing = frames
+        setup_display.refreshDomainContext(tuple(getattr(self._canvas, '_baseMeshActors', None) or ()))
+        self.requestRender('domain')
 
     def requestRender(self, reason='update') -> None:
         assert_gui_thread()

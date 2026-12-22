@@ -21,11 +21,11 @@ import math
 from pathlib import Path
 from typing import Optional
 
+from foamflow.base.render import camera_lens
 from foamflow.base.render.capture_settle import settleBeforeCapture
 from foamflow.base.render.exporters import (
     UnsupportedVideoFormatError, VideoRecorder, _clearBackgroundAlpha,
     videoFormatUnavailableReason, webmCodec)
-
 logger = logging.getLogger(__name__)
 
 # recipe format id -> (label, suffix, ffmpeg codec or None)
@@ -108,6 +108,10 @@ class RecipeRecorder(VideoRecorder):
         if self._size is None:
             return self.scale
         w, h = max(1, int(windowSize[0])), max(1, int(windowSize[1]))
+        from foamflow.base.render import capture_area
+        part = getattr(self, '_part', None) or capture_area.shownPart((w, h), self._size[0] / self._size[1])
+        if part is not None:        # only a part of the window becomes the film
+            w, h = w * (part[2] - part[0]), h * (part[3] - part[1])
         need = max(self._size[0] / w, self._size[1] / h)
         return max(1, min(MAX_MAGNIFICATION, int(math.ceil(need - 1e-9))))
 
@@ -135,8 +139,9 @@ class RecipeRecorder(VideoRecorder):
         img = w2i.GetOutput()
         w, h, _ = img.GetDimensions()
         arr = vtk_to_numpy(img.GetPointData().GetScalars())
-        frame = numpy.flipud(arr.reshape(h, w, -1))
-        if self._size is not None and (w, h) != self._size:
+        frame = self._shown(numpy.flipud(arr.reshape(h, w, -1)), renderWindow,
+                            self._size[0] / self._size[1] if self._size else None)
+        if self._size is not None and (frame.shape[1], frame.shape[0]) != self._size:
             from PIL import Image
             from foamflow.base.render import image_post as ip
             picture = Image.fromarray(numpy.ascontiguousarray(frame))
@@ -180,12 +185,12 @@ class NullRecorder:
 # camera moves (one frame each)
 # ---------------------------------------------------------------------- #
 def cameraState(camera) -> tuple:
-    return (tuple(camera.GetPosition()), tuple(camera.GetFocalPoint()),
+    return (tuple(camera_lens.userPosition(camera)), tuple(camera.GetFocalPoint()),
             tuple(camera.GetViewUp()))
 
 
 def applyCameraState(camera, state) -> None:
-    position, focal, up = state
+    position, focal, up = state; camera_lens.releaseWideLens(camera)
     camera.SetPosition(*position)
     camera.SetFocalPoint(*focal)
     camera.SetViewUp(*up)

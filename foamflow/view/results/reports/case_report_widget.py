@@ -344,9 +344,9 @@ class CaseReportWidget(QWidget):
             return None
         text = self.tr('Written {0} with {1} sections').format(path, done['sections'])
         unsaved_fn = getattr(self._images, 'unsaved', None)
-        unsaved = unsaved_fn() if (callable(unsaved_fn) and self._media.isChecked()) else []
+        unsaved = unsaved_fn() if (callable(unsaved_fn) and self._media.isChecked() and not self._namedFailures) else []
         if unsaved:
-            text += self.tr('; not embedded (no saved file, export them in Images first): {0}').format(
+            text += self.tr('; not in the report, because they could not be drawn: {0}').format(
                 ', '.join(unsaved))
         self._status.setText(text)
         self.exported.emit(str(path))
@@ -397,6 +397,7 @@ class CaseReportWidget(QWidget):
             self._status.setText(msg)
             self.failed.emit(msg)
             return None
+        self._toFirstPage(browser)      # RG-146
         dlg.show()
         dlg.raise_()
         return dlg
@@ -658,3 +659,156 @@ CaseReportWidget._exportClicked = _exportClicked
 CaseReportWidget._previewClicked = _previewClicked
 CaseReportWidget.exportReportAsync = _exportReportAsync
 CaseReportWidget.showPreviewAsync = _showPreviewAsync
+
+
+# --------------------------------------------------------------------- RG-125, RG-146 (R11.26)
+# The ticked graphics, scenes and monitor charts are drawn when the report is built, as the
+# saved plots already were (``case_report_views``); an item that fails is named and the rest
+# goes in. Appended at the module tail (FF-H712).
+from foamflow.view.results.reports import case_report_views as V  # noqa: E402
+
+
+def _imagesViewItems(self):
+    """The ticked items that must be drawn on the canvas or from a chart (no file, no saved plot)."""
+    return [it for it in self._items() if getattr(it, 'kind', '') in ('gfx', 'scene', 'chart') and not _isSavedPlot(it)
+            and not getattr(it, 'path', None)]
+
+
+def _imagesProviderOfPage(self):
+    try:
+        from foamflow.view.main_window.navigator_view import MenuItem
+        page = self._workspace.pageRegistry().cachedPages().get(MenuItem.MENU_RESULTS_IMAGES)
+        return getattr(page, '_provider', None)
+    except Exception:   # noqa: BLE001 - no Images page yet: nothing is ticked
+        return None
+
+
+def _unsavedExceptDrawn(self, drawnIds=()):
+    drawn = {str(i) for i in drawnIds or ()}
+    keep = [it for it in self._items() if str(getattr(it, 'id', '')) not in drawn
+            and not (_isSavedPlot(it) and _plotIdOf(it) in drawn)]
+    return D.imagesFromItems(keep)[1]
+
+
+ImagesSelection.viewItems = _imagesViewItems
+ImagesSelection.viewProvider = _imagesProviderOfPage
+ImagesSelection.unsavedExcept = _unsavedExceptDrawn
+
+
+def _tickedViews(self):
+    fn = getattr(self._images, 'viewItems', None) if self._media.isChecked() else None
+    return list(fn()) if callable(fn) else []
+
+
+async def _drawTickedPlotsEach(self):
+    """The ticked saved plots; when one cannot be drawn the others still are."""
+    figures = await _drawPlotsTogether(self)
+    ids = self._tickedPlotIds()
+    if figures or not ids:
+        return figures
+    names = {_plotIdOf(it): it.name for it in getattr(self._images, '_items', lambda: [])() if _isSavedPlot(it)}
+    if len(ids) == 1:
+        self._figureError = f'{names.get(ids[0], "")}: {V.plain(self._figureError, names)}'.strip(': ')
+        return []
+    errors = []
+    for plot in ids:
+        self._figureError = ''
+        self._onlyPlot = plot
+        try:
+            done = await _drawPlotsTogether(self)
+        finally:
+            self._onlyPlot = None
+        figures = figures + done
+        if self._figureError:
+            errors.append(f'{names.get(plot, "")}: {V.plain(self._figureError, names)}'.strip(': '))
+    self._figureError = '; '.join(errors)
+    return figures
+
+
+def _plotIdsOrOne(self):
+    only = getattr(self, '_onlyPlot', None)
+    return [only] if only else _tickedPlotIds(self)
+
+
+def _drawingText(self, index, count, name):
+    self._status.setText(self.tr('Drawing {0} of {1}: {2}').format(index, count, name))
+
+
+async def _withAllFigures(self, run):
+    if self._drawing:
+        return None
+    self._drawing = True
+    buttons = (self.previewButton, self.exportButton)
+    provider, items = self._images, self._tickedViews()
+    self._figureError = ''
+    for button in buttons:
+        button.setEnabled(False)
+    try:
+        figures = await self._drawTickedPlots()
+        plotError = self._figureError
+        views, viewErrors = [], []
+        if items:
+            views, viewErrors = await V.drawViews(provider.viewProvider(), items,
+                                                  self.outputPath().parent / FIGURES_FOLDER, self._drawingText)
+        self._figures = figures + views
+        if self._figures:
+            self._images = _UnsavedAfterFigures(provider, [f.get('item') or f['plot'] for f in self._figures])
+        failed = [e for e in (plotError, *viewErrors) if e]
+        self._namedFailures = bool(failed)
+        out = run()
+        if failed:
+            self._status.setText(self._status.text() + self.tr('; not in the report: {0}').format('; '.join(failed)))
+        return out
+    finally:
+        self._figures, self._images, self._namedFailures, self._drawing = None, provider, False, False
+        for button in buttons:
+            button.setEnabled(True)
+
+
+def _reportImagesInOrder(self):
+    images = _reportImagesAll(self)
+    items = getattr(self._images, '_items', None)
+    if not images or not getattr(self, '_figures', None) or not callable(items):
+        return images
+    files = _reportImagesWithoutFigures(self)
+    return [{'caption': r['caption'], 'path': r['path']} if isinstance(r, dict) else r
+            for r in V.inTickedOrder(items(), list(files or []) + list(self._figures), _plotIdOf)]
+
+
+def _runClickedDrawing(self, syncFn, asyncFn):
+    if not self._tickedPlotIds() and not self._tickedViews():
+        return syncFn()
+    from foamflow.core_utils import tasks
+    try:
+        return tasks.spawn(asyncFn(), owner=self, name='case report figures')
+    except RuntimeError:            # no event loop: the report without what must be drawn
+        return syncFn()
+
+
+def _toFirstPage(self, browser):
+    """The preview opens at its title, whatever part was read before (RG-146)."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QTextCursor
+
+    def top():
+        browser.moveCursor(QTextCursor.MoveOperation.Start)
+        browser.ensureCursorVisible()
+    top()
+    QTimer.singleShot(0, browser, top)      # after the first layout at the window's own width
+
+
+_drawPlotsTogether = CaseReportWidget._drawTickedPlots
+_reportImagesAll = CaseReportWidget._reportImages
+_reportImagesInOrder.__name__ = '_reportImages'
+_reportImagesInOrder.__wrapped__ = _reportImagesWithoutFigures
+CaseReportWidget._drawing = False
+CaseReportWidget._onlyPlot = None
+CaseReportWidget._namedFailures = False
+CaseReportWidget._tickedViews = _tickedViews
+CaseReportWidget._tickedPlotIds = _plotIdsOrOne
+CaseReportWidget._drawTickedPlots = _drawTickedPlotsEach
+CaseReportWidget._withFigures = _withAllFigures
+CaseReportWidget._drawingText = _drawingText
+CaseReportWidget._reportImages = _reportImagesInOrder
+CaseReportWidget._runClicked = _runClickedDrawing
+CaseReportWidget._toFirstPage = _toFirstPage

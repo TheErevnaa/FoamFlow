@@ -38,7 +38,8 @@ def _resultsContext():
 
 
 def _timeText(t) -> str:
-    """FA-A55-9: a time whose folder holds no field is marked, not hidden."""
+    """FA-A55-9: a time whose folder holds no field is marked where it is still named
+    (RG-102: the player's own list leaves it out)."""
     if t is None:
         return 't = —'
     text = f't = {t:g}'
@@ -104,6 +105,8 @@ class TimeController(QObject):
         self._bounceTurned = False
         self._reportedTimeFailure = None
         self._fieldlessLatest = None      # FA-A55-9: followed latest time, not written yet
+        from foamflow.view.results.graphics.time_playback import PlaybackPreparation
+        self._preparation = PlaybackPreparation(self)   # RG-97: one colour range over all times
 
         self._clock = TimeClock()
         self._clock.setLoop(False)
@@ -176,6 +179,7 @@ class TimeController(QObject):
         self._clock.removeListener(self._clockChanged)
         self._clock.pause()
         self._disposed = True
+        self._preparation.release()
         self._views = []
         self._pendingTime = None
         self._cancelPendingLoads()   # AH RV P1-13: no late load after disposal
@@ -310,12 +314,51 @@ class TimeController(QObject):
     def play(self) -> None:
         if not self._alive() or self._timer.isActive():
             return
-        if self._clock.count() <= 1:
+        if self._clock.count() <= 1 or self._preparation.isRunning():
+            return
+        if self._preparation.begin():     # RG-97: the first frame waits for the colour range
+            self.stateChanged.emit()
+            return
+        self._startPlaying()
+
+    def isPreparing(self) -> bool:
+        """The colour ranges are being read; the first frame follows."""
+        return (not self._disposed) and self._preparation.isRunning()
+
+    def preparedTimes(self) -> tuple:
+        """(read, all) times while ``isPreparing``."""
+        return self._preparation.done, self._preparation.total
+
+    def playbackRange(self) -> str:
+        from foamflow.view.results.graphics import time_playback
+        return time_playback.choice(self._graphic)
+
+    def setPlaybackRange(self, value: str) -> None:
+        """RG-97: 'all' (one colour range over all times) or 'current' (each time's own)."""
+        if not self._alive():
+            return
+        from foamflow.view.results.graphics import time_playback
+        before = self.playbackRange()
+        time_playback.storeChoice(self._graphic, value)
+        if value == before:
+            return
+        if self.isPlaying() or self.isPreparing():
+            self.pause()
+            self.play()
+        self.stateChanged.emit()
+
+    def _startPlaying(self) -> None:
+        if self._disposed or self._timer.isActive():
             return
         self._direction = -1 if self._playMode == 'reverse' else 1
         self._bounceTurned = False
         if self._playMode == 'bounce' and self._clock.currentIndex() >= self._clock.count() - 1:
             self._direction = -1          # a bounce started at the end runs back
+        elif self._playMode != 'bounce' and not self._loop:
+            # RG-160: a case opens at its last time; Play there starts over instead of stopping at once
+            start, end = (0, self._clock.count() - 1)[::self._direction]
+            if self._clock.currentIndex() == end:
+                self._clock.setIndex(start)
         self._timer.start(self._interval())
         self._clock.play()
         self.stateChanged.emit()
@@ -323,14 +366,15 @@ class TimeController(QObject):
     def pause(self) -> None:
         if self._disposed:
             return
-        was = self._timer.isActive()
+        was = self._timer.isActive() or self._preparation.isRunning()
         self._timer.stop()
         self._clock.pause()
+        self._preparation.end()
         if was:
             self.stateChanged.emit()
 
     def togglePlay(self) -> None:
-        if self.isPlaying():
+        if self.isPlaying() or self.isPreparing():
             self.pause()
         else:
             self.play()

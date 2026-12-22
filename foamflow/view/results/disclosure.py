@@ -53,6 +53,7 @@ def setRowVisible(widget: QWidget, visible: bool) -> None:
     QGridLayout row hides every widget on that grid row; any other layout hides
     the widget and its buddy label.
     """
+    from foamflow.view.widgets.xyz_boxes import rowWidget; widget = rowWidget(widget)  # noqa: E702 - its X, Y, Z boxes
     layout = _containingLayout(widget)
     if isinstance(layout, QFormLayout):
         row = _formRowOf(layout, widget)

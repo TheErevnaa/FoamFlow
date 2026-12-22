@@ -151,11 +151,11 @@ def _camera(kind, views=None, duration=None, fps=None, graphic=None):
     return {'kind': kind, 'views': views, 'duration': duration, 'fps': fps, 'graphic': graphic}
 
 
-def _playback(play=None, loop=None, fps=None, play_mode=None, follow_latest=None, graphic=None):
+def _playback(play=None, loop=None, fps=None, play_mode=None, follow_latest=None, colour_range=None, graphic=None):
     if fps is not None and not 0.1 <= float(fps) <= 120.0:
         raise _bad('fps', 'out_of_range', 'fps must be within 0.1..120')
     return {'play': play, 'loop': loop, 'fps': fps, 'play_mode': play_mode, 'follow_latest': follow_latest,
-            'graphic': graphic}
+            'colour_range': colour_range, 'graphic': graphic}
 
 
 def _opt(name, type_, description='', **kw):
@@ -204,7 +204,7 @@ def operations() -> list:
               description='Vortex Cores: one Q-criterion or lambda2 iso-surface (lambda2: the v13 Lambda2 '
                           'field is made at the time of the graphic first). Result {scaffold, name, iso_values}'),
         _live('results.graphic_view.time_toolbar_show', 'showTimeToolbar',
-              description='Time / Animation...: show the time toolbar of the view (its controls are the '
+              description='Time / Animation: show the time bar of the view (its controls and its menu are the '
                           'time / playback operations). Result {shown}'),
         _live('results.graphic_view.oil_flow', 'oilFlow',
               (Param('patch', 'any', description='the wall patch (its boundary id, as the dialog lists it)',
@@ -278,11 +278,13 @@ def operations() -> list:
         _live('results.graphic_view.playback_set', 'setPlayback',
               (_opt('play', 'boolean', 'play (true) or pause (false)'), _opt('loop', 'boolean', 'loop at the last time'),
                _opt('fps', 'number', 'frames per second'), _opt('play_mode', 'string', 'forward, reverse or bounce', choices=PLAY_MODES),
-               _opt('follow_latest', 'boolean', 'show new result times while the solver runs')),
+               _opt('follow_latest', 'boolean', 'show new result times while the solver runs'),
+               _opt('colour_range', 'string', 'while playing or rendering: one colour range over all times (all) '
+                    "or each time's own (current); saved with the project", choices=('all', 'current'))),
               check=_playback,
               description='the playback of the view\'s time controller (play, loop, speed, play mode, follow '
-                          'latest); null leaves a value. Result {playing, loop, fps, play_mode, follow_latest, '
-                          'index, count, time}'),
+                          'latest, colour range); null leaves a value. Result {playing, loop, fps, play_mode, '
+                          'follow_latest, index, count, time, colour_range}'),
         _live('results.graphic_view.camera_animation', 'cameraAnimation',
               (Param('kind', 'string', choices=('orbit', 'path'),
                      description='orbit: 360 degrees about the focal point; path: through named views'),

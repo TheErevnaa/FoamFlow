@@ -33,7 +33,7 @@ class GraphicsViewportHost(QWidget):
         self._viewFactory = viewFactory or _defaultViewFactory
         self._view: Optional[QWidget] = None
         self._graphicUid: Optional[UUID] = None
-        self._displayList: list[UUID] = []
+        self._displayList: list[UUID] = []; self.shownListeners: list = []
 
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -58,7 +58,7 @@ class GraphicsViewportHost(QWidget):
         if not self._persistent or self._view is not None:
             return self._view
         self._view = self._viewFactory(self, None)
-        self._layout.addWidget(self._view, stretch=1)
+        self._layout.addWidget(self._view, stretch=1); _followCanvas(self)
         return self._view
 
     def ensureView(self):
@@ -152,6 +152,15 @@ class GraphicsViewportHost(QWidget):
             return False
         return bool(self._view.applyGraphicDisplayProperties(
             graphicUid, visible=visible, opacity=opacity))
+
+    def setGraphicShown(self, graphicUid: UUID, shown: bool) -> bool:
+        """The one switch of a graphic in the view (see ``VisualReportView.setGraphicShown``)."""
+        change = getattr(self._view, 'setGraphicShown', None)
+        return bool(change is not None and change(graphicUid, shown))
+
+    def graphicShown(self, graphicUid: UUID) -> bool:
+        shown = getattr(self._view, 'graphicShown', None)
+        return bool(shown is not None and shown(graphicUid))
 
     def showGraphic(self, graphic, force: bool = False) -> bool:
         """Display ``graphic`` in the shared viewport, replacing any current
@@ -337,18 +346,6 @@ class _HintCardPlacer(QObject):
                      else card.sizeHint().height(), max(40, host.height() - 48))
         x = area.x() + (area.width() - width) // 2
         y = area.y() + (area.height() - height) // 2
-        palette = self._paletteRect()
-        if palette is not None and QRect(x, y, width, height).intersects(palette):
-            # UI-C-003: not under the Tools palette. Below it the card stays centred
-            # on the model; beside it only when below does not fit
-            below = palette.bottom() + 12
-            left = palette.right() + 12
-            room = area.right() - 12 - left
-            if below + height <= area.bottom() - 12:
-                y = below
-            elif room >= max(160, card.minimumSizeHint().width()):
-                width = min(width, room)
-                x = left + (room - width) // 2
         card.setGeometry(x, y, width, height)
         card.raise_()
 
@@ -363,22 +360,11 @@ class _HintCardPlacer(QObject):
         free = QRect(clear.x, clear.y, clear.w, clear.h).intersected(whole)
         return free if free.width() >= 120 else whole
 
-    def _paletteRect(self):
-        """The floating Tools palette in host coordinates, or None."""
-        host = self._host
-        win = host.window()
-        box = win.findChild(QWidget, 'shell.toolbox') if win is not None else None
-        if box is None or not box.isVisible():
-            return None
-        # A5-02: the toolbox is not a child of the host; go through the screen
-        origin = host.mapFromGlobal(box.mapToGlobal(QPoint(0, 0)))
-        return QRect(origin, box.size())
-
 
 def _floatPlaceholder(host: GraphicsViewportHost, on: bool) -> None:
     """Free layouts: the persistent canvas's state text (no surfaces, loading,
     error) is a card centred over the model instead of a strip that pushes the
-    canvas down under the floating Tools box. Classic keeps the strip."""
+    canvas down. Classic keeps the strip."""
     if not host._persistent:
         return
     from foamflow.view.results.graphics import viewport_framing
@@ -456,3 +442,49 @@ GraphicsViewportHost.triggerAction = _triggerAction
 def _tellRefused(op, error, log=None):
     from foamflow.commands.shell import host as _refusalHost
     return _refusalHost.refused(op, error, log)
+
+
+# R11.26 (live check 2026-12-20; module tail, FF-H712): ``results.graphics.render`` binds the shared canvas
+# through ResultsViewportService, past ``showGraphic``. The host kept an empty display list, so the status read
+# "Active: - | Scene objects: 0" and Save Scene refused although the graphic was on screen. The host now follows
+# the service's one ``graphicChanged`` for its own canvas, whoever bound it.
+def _followCanvas(host):
+    from foamflow.services.results.viewport_service import ResultsViewportService
+    ResultsViewportService().graphicChanged.connect(host._canvasGraphicChanged)
+
+
+def _canvasGraphicChanged(self, uid):
+    from foamflow.services.results.viewport_service import ResultsViewportService
+    if self._view is None or ResultsViewportService().canvas is not self._view:
+        return                                   # another window's canvas
+    if uid is not None:
+        self._graphicUid = uid
+        self._displayList = [uid]                # a bind drops the overlays
+        self._placeholder.hide()
+    elif self._graphicUid is not None:
+        self._graphicUid = None
+        self._displayList = []
+        self.setState('empty')
+
+
+GraphicsViewportHost._canvasGraphicChanged = _canvasGraphicChanged
+
+
+# R11.26 (owner 2026-12-21; module tail, FF-H712): whoever changes what the canvas draws, the eyes follow.
+def _tellingShown(method):
+    import functools
+
+    @functools.wraps(method)
+    def call(self, *args, **kwargs):
+        before = (self._graphicUid, tuple(self._displayList))
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            if before != (self._graphicUid, tuple(self._displayList)):
+                for listener in tuple(getattr(self, 'shownListeners', ())):
+                    listener()
+    return call
+
+
+for _name in ('showGraphic', 'addGraphic', 'removeOverlay', 'clear', '_releaseCanvas', '_canvasGraphicChanged'):
+    setattr(GraphicsViewportHost, _name, _tellingShown(getattr(GraphicsViewportHost, _name)))

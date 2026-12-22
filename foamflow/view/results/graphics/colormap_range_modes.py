@@ -38,6 +38,13 @@ MODES = (
 LOCK_TEXT = 'Lock current range'
 UNLOCK_TEXT = 'Unlock range'
 LOCK_TIP = 'Keep the range now in force for every time step.'
+LOCK_CUSTOM_TIP = 'A custom range already stays the same at every time step; choose an automatic range to lock one.'
+
+
+def canLock(graphic) -> bool:
+    """RG-208: a lock only means something on an automatic range (a custom range wins over it);
+    an existing lock can always be taken off."""
+    return isLocked(graphic) or rangeMode(graphic) != CUSTOM
 
 
 def modeLabels() -> list[tuple[str, str]]:

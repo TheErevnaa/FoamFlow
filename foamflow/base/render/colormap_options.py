@@ -14,7 +14,6 @@ Keys (all optional; absent = the behaviour before P4):
   colormap.reverse         'true'      CMAP-02  table read high -> low
   colormap.lockedRange     'lo,hi'     CMAP-05  range frozen across time steps
   colormap.linkGroup       name        CMAP-05  graphics sharing one range (union)
-  colormap.sharedLegend    'true'      CMAP-17  one legend for the link group
   colormap.opacity         't:a, ...'  CMAP-10  opacity function over the range
                                                 (t in 0..1; a bare number = constant)
   colormap.nanColor        '#rrggbb'   CMAP-11  NaN / missing-value colour
@@ -40,7 +39,6 @@ logger = logging.getLogger(__name__)
 REVERSE = 'colormap.reverse'
 LOCKED_RANGE = 'colormap.lockedRange'
 LINK_GROUP = 'colormap.linkGroup'
-SHARED_LEGEND = 'colormap.sharedLegend'
 OPACITY = 'colormap.opacity'
 NAN_COLOR = 'colormap.nanColor'
 FONT_FAMILY = 'colormap.fontFamily'
@@ -188,8 +186,21 @@ def interpolate(points, x):
 # --------------------------------------------------------------------------- #
 # ranges (CMAP-04 / CMAP-05)
 # --------------------------------------------------------------------------- #
+def _storedRange(graphic, lo, hi):
+    """A typed range is in the shown unit (Pa); the colour tables hold the stored one (p/rho) (RG-176)."""
+    if getattr(graphic, 'field', None) is None:
+        return lo, hi
+    from foamflow.base.units import field_units
+    try:
+        display = field_units.graphicDisplay(graphic)
+    except Exception:       # noqa: BLE001 - no case: the value as it is
+        logger.debug('unit of the range unreadable', exc_info=True)
+        return lo, hi
+    return display.stored(lo), display.stored(hi)
+
+
 def effectiveRange(graphic):
-    """The range ``graphic`` colours by: custom > locked > computed.  None
+    """The range ``graphic`` colours by, in stored values: custom > locked > computed.  None
     when it has not been computed yet (rangeMin == rangeMax == 0)."""
     if graphic is None:
         return None
@@ -197,7 +208,7 @@ def effectiveRange(graphic):
         try:
             lo, hi = float(graphic.customRangeMin), float(graphic.customRangeMax)
             if lo < hi:
-                return lo, hi
+                return _storedRange(graphic, lo, hi)
         except (TypeError, ValueError):
             pass
     locked = parseRange(_opts(getattr(graphic, 'renderOptions', None)).get(LOCKED_RANGE))

@@ -8,7 +8,7 @@ Lengths scaled to the model (S-P1)
 
     'model'   (new graphics) step size in cell lengths, maximum length in model
               diagonals, width in pixels (lines) or the same number as a
-              fraction of the model size (ribbons and tubes: 1 = 0.2 % of the
+              fraction of the model size (ribbons and tubes: 1 = 0.1 % of the
               model diagonal, about one pixel when the model fills the view).
     'metres'  (every graphic saved before) step size and maximum length in
               metres, ribbon width in metres, line width in pixels, as before.
@@ -36,7 +36,7 @@ MODEL_DEFAULTS = {'stepSize': '0.5', 'maxSteps': 20000, 'maxLength': '4', 'lineW
 METRE_DEFAULTS = {'stepSize': '0.1', 'maxSteps': 2000, 'maxLength': '10.0', 'lineWidth': '0.01'}
 
 #: Model units: one unit of width is this fraction of the model diagonal.
-WIDTH_FRACTION = 0.002
+WIDTH_FRACTION = 0.001
 
 # vtkStreamTracer constants (kept here so this module needs no VTK import)
 LENGTH_UNIT = 1
@@ -150,10 +150,10 @@ def linePixels(graphic) -> float:
 
 
 def ribbonWidth(graphic, diagonal: float) -> float:
-    """Ribbon width in metres."""
+    """The ribbon filter's width in metres: half the ribbon (RG-57: the full width went in, twice too wide)."""
     width = _float(getattr(graphic, 'lineWidth', '0.01'), 0.01)
     if isModelScaled(graphic) and diagonal > 0:
-        return width * WIDTH_FRACTION * diagonal
+        return width * WIDTH_FRACTION * diagonal / 2
     return width / 2
 
 
@@ -162,9 +162,9 @@ def tubeRadius(graphic, props: dict, diagonal: float) -> float:
     the ribbon width."""
     typed = (props or {}).get('tube.radius')
     if typed not in (None, ''):
-        return _float(typed, ribbonWidth(graphic, diagonal) / 2)
+        return _float(typed, ribbonWidth(graphic, diagonal))
     if isModelScaled(graphic):
-        return ribbonWidth(graphic, diagonal) / 2
+        return ribbonWidth(graphic, diagonal)
     return _float(getattr(graphic, 'lineWidth', '0.01'), 0.01) / 2
 
 

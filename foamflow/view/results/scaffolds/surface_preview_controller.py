@@ -18,8 +18,8 @@ from vtkmodules.vtkFiltersCore import vtkCutter
 from vtkmodules.vtkFiltersSources import (vtkDiskSource, vtkLineSource,
                                           vtkOutlineSource, vtkSphereSource)
 from vtkmodules.vtkInteractionWidgets import (
-    vtkLineRepresentation, vtkLineWidget2, vtkPointWidget,
-    vtkSphereRepresentation, vtkSphereWidget2)
+    vtkLineRepresentation, vtkLineWidget2, vtkPointWidget)
+from widgets.rendering.sphere_handles import SphereHandles
 from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
 
 from foamflow.services.results.viewport_service import ResultsViewportService
@@ -322,10 +322,9 @@ class SurfacePreviewController(QObject):
         ui = self._dialog._ui
         center = _triple(ui, 'center')
         radius = max(1e-12, _number(ui.radius, 1.0))
-        if not isinstance(self._widget, vtkSphereWidget2):
-            rep = vtkSphereRepresentation()
-            rep.PlaceWidget(self._bounds())
-            self._replaceWidget(vtkSphereWidget2(), rep, self._sphereMoved)
+        if not isinstance(self._widget, SphereHandles):
+            handles = SphereHandles(self._bounds())
+            self._replaceWidget(handles, handles, self._sphereMoved)
         rep = self._widget.GetRepresentation()
         rep.SetCenter(*center)
         rep.SetRadius(radius)

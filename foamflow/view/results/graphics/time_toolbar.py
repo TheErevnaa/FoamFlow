@@ -19,7 +19,7 @@ import asyncio
 import logging
 
 import qasync
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
                                QPushButton, QSlider, QSpinBox, QToolButton,
@@ -49,6 +49,7 @@ class TimeToolbar(QDialog):
                                         owner=parent, parent=self)
         self._controller = controller
         self._attached = False
+        self._toolsOnly = False         # RG-88: True = never shown, only the functions of the time bar's menu
         self._connected = None
         c = controller
 
@@ -137,8 +138,9 @@ class TimeToolbar(QDialog):
             c.timeApplied.connect(self._onTimeApplied)
             c.stateChanged.connect(self._syncFromController)
             self._connected = c
-        c.attach(self)
-        self._attached = True
+        if not self._toolsOnly:
+            c.attach(self)
+            self._attached = True
         self._syncFromController()
 
     def _detach(self):
@@ -299,7 +301,7 @@ class TimeToolbar(QDialog):
             # Seed the recording dialog with the toolbar's current fps so the
             # chosen frame rate actually drives the recorder (previously the
             # recorder always used its hardcoded 15 fps default).
-            if not self._video.start(self, self._fps.value(),
+            if not self._video.start(self._dialogParent(), self._fps.value(),
                                      frameCount=self._clock.count(),
                                      currentFrame=self._clock.currentIndex(),
                                      sceneManager=self._scene,
@@ -308,8 +310,20 @@ class TimeToolbar(QDialog):
             elif self._video.settings.get('recordRange'):
                 tasks.spawn(self._recordConfiguredRange(), owner=self, name='record time range')
         else:
-            self._video.stop(self)
+            self._video.stop(self._dialogParent())
         self.syncRecordingState()
+
+    def useAsTools(self) -> None:
+        """RG-88: the window is gone. The object stays unseen and does what the time bar's
+        menu asks; it does not count as a view of the clock."""
+        self._toolsOnly = True
+        self._detach()
+        self._syncFromController()
+
+    def _dialogParent(self):
+        """The window a dialog opens over: this one is no longer shown."""
+        parent = self.parent()
+        return parent if self._toolsOnly and isinstance(parent, QWidget) else self
 
     async def _recordConfiguredRange(self):
         if self._video is None or not self._video.recording:
@@ -323,8 +337,12 @@ class TimeToolbar(QDialog):
             start, end = end, start
         self._controller.setRangeRecording(True)
         self._recordButton.setEnabled(False)
+        from foamflow.view.results.graphics import time_playback
+        oneRange = time_playback.PlaybackRange()
         try:
             self._controller.pause()
+            if self._controller.playbackRange() == time_playback.ALL_TIMES:     # RG-97: a film too
+                await oneRange.hold(time_playback.shownGraphics(self.parent()), self._clock.times())
             for index in range(start, end + 1):
                 if (self._video is None or not self._video.recording
                         or self._video.cancelRequested):
@@ -343,8 +361,9 @@ class TimeToolbar(QDialog):
                 if self._video is None or self._video.cancelRequested:
                     break
             if self._video is not None and self._video.recording:
-                self._video.stop(self)
+                self._video.stop(self._dialogParent())
         finally:
+            oneRange.release()
             self._controller.setRangeRecording(False)
             self._recordButton.setEnabled(True)
             self.syncRecordingState()
@@ -352,13 +371,10 @@ class TimeToolbar(QDialog):
     @qasync.asyncSlot()
     async def _runOrbit(self):
         """360-degree orbit about the focal point; recorded if recording."""
-        from foamflow.view.results.graphics.scene_tools import makeOrbitFrames, orbitFramesOf
-        renderer = self._scene.renderer()
-        for _ in makeOrbitFrames(renderer, nFrames=orbitFramesOf(self._graphic)):  # Scenes page setting
-            self._refresh()
-            if self._video is not None and self._video.recording:
-                self._video.grab()
-            await asyncio.sleep(0)
+        from foamflow.view.results.graphics.scene_tools import orbitFramesOf
+        from foamflow.view.results.graphics.time_playback import orbitFrames
+        await orbitFrames(self._scene.renderer(), orbitFramesOf(self._graphic),  # Scenes page setting
+                          self._refresh, self._video, self.parent())
 
     def _planeClipControls(self) -> list:
         controls = []
@@ -382,7 +398,7 @@ class TimeToolbar(QDialog):
         if not controls:
             return
 
-        dialog = QDialog(self)
+        dialog = QDialog(self._dialogParent())
         dialog.setWindowTitle(self.tr('Sweep'))
         form = QFormLayout(dialog)
         itemCombo = QComboBox()
@@ -453,7 +469,7 @@ class TimeToolbar(QDialog):
     async def _runCameraAnimation(self):
         from foamflow.view.results.graphics import scene_tools
         await scene_tools.runCameraAnimation(
-            self, self._graphic, self._scene, self._refresh, self._video)
+            self._dialogParent(), self._graphic, self._scene, self._refresh, self._video)
 
     def closeEvent(self, event):
         # WP-23a: closing only detaches this view.  The controller stops
@@ -479,8 +495,28 @@ class TimeToolbar(QDialog):
 def _availableTimes() -> list:
     """W1-B: the ResultsContext time values (serial + processor0 merged)."""
     # W2-E A-17/E-12: GUI-generated (collateral) time directories excluded
-    return ResultsService.instance().context(
-        result_files.case_root()).time_values(include_generated=False)
+    context = ResultsService.instance().context(result_files.case_root())
+    return _playableTimes(context, context.time_values(include_generated=False))
+
+
+def _playableTimes(context, times) -> list:
+    """RG-102: a time folder without fields has nothing to show, so the player leaves it
+    out, and says so once per case. A folder still being written comes in as soon as its
+    fields are there."""
+    if not hasattr(context, 'has_fields'):       # a stand-in with nothing but a list of times
+        return list(times)
+    from foamflow.services.results.results_context import fieldless_times
+    empty, settled = fieldless_times(context, times)
+    if not empty:
+        return list(times)
+    if settled:
+        from foamflow.view.results.graphics import results_notice
+        if ResultsService.instance().notice_once(('fieldlessTimes', str(context.case_root), tuple(settled))):
+            shown = ', '.join(f'{t:g}' for t in settled[:6]) + (', …' if len(settled) > 6 else '')
+            results_notice.tell(QCoreApplication.translate(
+                'TimeToolbar', '%(n)d of %(all)d time folders hold no fields and are left out of the player: '
+                't = %(t)s') % {'n': len(settled), 'all': len(times), 't': shown})
+    return [t for t in times if t not in empty]
 
 
 def _timeLabelText(timeValue) -> str:
@@ -491,8 +527,9 @@ def _timeLabelText(timeValue) -> str:
 
 
 def _showTimeWarning(parent, title, text):
-    from PySide6.QtWidgets import QMessageBox
-    QMessageBox.warning(parent, title, text)
+    """RG-102: a notice, not a box that stops the work."""
+    from foamflow.view.results.graphics import results_notice
+    results_notice.tell(f'{title}: {text}', parent if isinstance(parent, QWidget) else None)
 
 
 def _reportTimeFailure(toolbar, exc):
@@ -597,7 +634,7 @@ def _toggleRecordRouted(self, checked):
             or getattr(self.parent(), '_videoController', None) is not video):
         return TimeToolbar._toggleRecordLocal(self, checked)
     from foamflow.view.results.graphics import scene_tools
-    options = scene_tools.askVideoSettings(video, self, self._fps.value(), frameCount=self._clock.count(),
+    options = scene_tools.askVideoSettings(video, self._dialogParent(), self._fps.value(), frameCount=self._clock.count(),
                                            currentFrame=self._clock.currentIndex())
     if options is None:
         self._recordButton.setChecked(False)
@@ -615,7 +652,7 @@ def _toggleRecordRouted(self, checked):
         _tellRefused('results.graphic_view.video_record', res['error'], logger)
         if res['error'].get('details', {}).get('reason') != 'not_started':   # the recorder told the user
             from PySide6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, self.tr('Record Video'),
+            QMessageBox.warning(self._dialogParent(), self.tr('Record Video'),
                                 self.tr('Recording could not start:\n{}').format(res['error'].get('message', '')))
         self._recordButton.setChecked(False)
     self.syncRecordingState()

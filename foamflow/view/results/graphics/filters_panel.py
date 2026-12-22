@@ -314,12 +314,15 @@ class FiltersPanel(QDialog):
                        self._threshField.textChanged, self._warpMode.currentIndexChanged,
                        self._featureEdges.toggled, self._normalGlyphs.toggled, self._licOn.toggled):
             signal.connect(self._updateDisclosure)
+        from foamflow.view.widgets.xyz_boxes import LimitBoxes, replaceField
+        replaceField(self._clipOrigin, unit='m', separator=','); replaceField(self._clipNormal, separator=',')  # noqa: E702
+        replaceField(self._clipBounds, unit='m', separator=',', make=LimitBoxes, paired=True)
         self._updateDisclosure()
 
     def _updateDisclosure(self, *_):
         from foamflow.view.results.disclosure import setRowVisible
         shape = self._clipShape.currentData() or ''
-        originLabel = self._clipForm.labelForField(self._clipOrigin)
+        originLabel = self._clipForm.labelForField(self._clipOrigin.parentWidget())
         if originLabel is not None:
             originLabel.setText(self.tr('Center') if shape == 'sphere' else self.tr('Origin'))
         for widget, shown in ((self._clipOrigin, shape in ('plane', 'sphere')),

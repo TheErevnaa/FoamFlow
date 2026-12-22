@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QHBoxLayout, QHeaderView, QLabel, QPushButton,
                                QSpinBox, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
-
+from foamflow.base.render import camera_lens
 
 def _spin(lo=-1.0e12, hi=1.0e12, decimals=6):
     spin = QDoubleSpinBox()
@@ -155,8 +155,8 @@ class CameraDialog(QDialog):
 
     @staticmethod
     def _state(camera):
-        return dict(position=camera.GetPosition(), focalPoint=camera.GetFocalPoint(),
-                    viewUp=camera.GetViewUp(), viewAngle=camera.GetViewAngle(),
+        return dict(position=camera_lens.userPosition(camera), focalPoint=camera.GetFocalPoint(),
+                    viewUp=camera.GetViewUp(), viewAngle=camera_lens.userAngle(camera),
                     parallel=bool(camera.GetParallelProjection()),
                     parallelScale=camera.GetParallelScale())
 
@@ -196,14 +196,14 @@ class CameraDialog(QDialog):
             return False
         self.error.hide()
         camera = self._renderer.GetActiveCamera()
-        angleChanged = abs(camera.GetViewAngle() - self.viewAngle.value()) > 1e-9
+        angleChanged = abs(camera_lens.userAngle(camera) - self.viewAngle.value()) > 1e-9
         parallelChanged = bool(camera.GetParallelProjection()) != self.parallel.isChecked()
+        camera_lens.setUserAngle(camera, self.viewAngle.value())
         camera.SetFocalPoint(*self.focalPoint.value())
         camera.SetPosition(*self.position.value())
         camera.SetViewUp(*self.viewUp.value())
         camera.OrthogonalizeViewUp()
-        camera.SetViewAngle(self.viewAngle.value())
-        camera.SetParallelProjection(1 if self.parallel.isChecked() else 0)
+        if parallelChanged: camera._ffStraight = None; camera.SetParallelProjection(1 if self.parallel.isChecked() else 0)
         if self.parallel.isChecked():
             camera.SetParallelScale(self.parallelScale.value())
         self._renderer.ResetCameraClippingRange()
@@ -222,12 +222,12 @@ class CameraDialog(QDialog):
     def reject(self):
         camera = self._renderer.GetActiveCamera()
         s = self._original
-        if abs(camera.GetViewAngle() - s['viewAngle']) > 1e-9 and self._onAngle is not None:
+        if abs(camera_lens.userAngle(camera) - s['viewAngle']) > 1e-9 and self._onAngle is not None:
             self._onAngle(s['viewAngle'])
+        camera_lens.setUserAngle(camera, s['viewAngle'])
         camera.SetFocalPoint(*s['focalPoint'])
         camera.SetPosition(*s['position'])
         camera.SetViewUp(*s['viewUp'])
-        camera.SetViewAngle(s['viewAngle'])
         camera.SetParallelProjection(1 if s['parallel'] else 0)
         camera.SetParallelScale(s['parallelScale'])
         self._renderer.ResetCameraClippingRange()

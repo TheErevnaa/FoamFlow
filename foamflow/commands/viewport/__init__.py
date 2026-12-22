@@ -5,7 +5,7 @@ Camera, projection, axes, ruler, rotation centre, background, legends, mouse
 mapping, pick mode, picking at a pixel, the clip plane (origin and normal),
 named views, the Results context mesh (the Setup mesh behind the graphics,
 shown or hidden, with or without edges), the snapshot to a file, the viewport tools (charts, display
-list) and the edge bars / floating toolbox of the free layouts.
+list) and the edge bars of the free layouts.
 
 Every operation acts on the window that is open, through the provider the
 window attaches (``foamflow/view/shell/viewport_tools.py:

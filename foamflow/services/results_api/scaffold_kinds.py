@@ -62,11 +62,11 @@ def newScaffold(kind: str):
 SURFACE_NEW_MENU = (
     ('Cuts', (('Plane', 'plane'), ('Disk', 'disk'), ('Parallelogram', 'parallelogram'),
               ('Sphere', 'sphere'))),
+    ('Boundaries', (('Boundary group', 'boundary'),)),      # RG-112: cuts, boundaries, values, lines
     ('From values', (('Iso-surface', 'isoSurface'), ('Iso-clip', 'isoClip'),
                      ('Region (zone, set, expression)', 'region'))),
     ('Lines and points', (('Line', 'line'), ('Rake', 'rake'),
                           ('Curve (spline, polyline, arc)', 'curve'), ('Point', 'point'))),
-    ('Boundaries', (('Boundary group', 'boundary'),)),
 )
 # view/results/workspace/scaffold_actions.SCAFFOLD_MENU kinds (the flat Classic menu, R3).
 CLASSIC_MENU_KINDS = ('boundary', 'disk', 'isoSurface', 'line', 'rake', 'parallelogram', 'plane',

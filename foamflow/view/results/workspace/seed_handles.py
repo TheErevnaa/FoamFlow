@@ -178,8 +178,8 @@ class SeedHandles(QObject):
     def _makeWidget(self, kind, view):
         from vtkmodules.vtkCommonCore import vtkCommand
         from vtkmodules.vtkInteractionWidgets import (
-            vtkLineRepresentation, vtkLineWidget2, vtkPointWidget, vtkSphereRepresentation,
-            vtkSphereWidget2)
+            vtkLineRepresentation, vtkLineWidget2, vtkPointWidget)
+        from widgets.rendering.sphere_handles import SphereHandles
         bounds = self._bounds()
         if kind == 'plane':
             from .plane_manipulator import PlaneManipulator
@@ -197,10 +197,7 @@ class SeedHandles(QObject):
             rep.PlaceWidget(list(bounds))
             widget = vtkLineWidget2()
         elif kind == 'sphere':
-            rep = vtkSphereRepresentation()
-            rep.PlaceWidget(list(bounds))
-            rep.SetRepresentationToWireframe()
-            widget = vtkSphereWidget2()
+            widget = rep = SphereHandles(bounds, wire=True)
         else:
             rep = None
             widget = vtkPointWidget()

@@ -74,9 +74,9 @@ async def renderPreview(editor) -> bool:
     if frame is None or getattr(editor, '_lastKind', None) != editor.kind() or frame.empty:
         return False
     pp = peb._pp()
-    width = max(360, editor._preview.width())
     try:
-        spec = dataclasses.replace(editor.exportSpec(), widthPx=width, heightPx=max(220, int(width * 0.5)))
+        width, height = peb._layout().pictureSize(editor)
+        spec = dataclasses.replace(editor.exportSpec(), widthPx=width, heightPx=height)
         shown = peb._chartFrame(frame)                     # FF-0450: particle sizes in µm
         data = await asyncio.get_running_loop().run_in_executor(None, _png, pp._buildFigure, shown, spec)
     except Exception as exc:

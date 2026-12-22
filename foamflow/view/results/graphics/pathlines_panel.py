@@ -80,7 +80,7 @@ class PathlinesPanel(QDialog):
         form = QFormLayout(seedBox)
         self._seedType = QComboBox()
         self._seedType.setObjectName('seedType')
-        for label, value in ((self.tr('Surface (scaffold)'), 'scaffold'),
+        for label, value in ((self.tr('Surface'), 'scaffold'),
                              (self.tr('Point'), 'point'),
                              (self.tr('Line / Rake'), 'line'),
                              (self.tr('Circle'), 'circle'),
@@ -97,6 +97,8 @@ class PathlinesPanel(QDialog):
         form.addRow(self.tr('Point 1 / Center'), self._p1)
         form.addRow(self.tr('Point 2'), self._p2)
         form.addRow(self.tr('Normal'), self._normal)
+        from foamflow.view.widgets.xyz_boxes import replaceField
+        for edit, unit in ((self._p1, 'm'), (self._p2, 'm'), (self._normal, None)): replaceField(edit, unit, ',')  # noqa: E701
 
         self._radius = QDoubleSpinBox(decimals=6, maximum=1e9)
         self._radius.setObjectName('radius')
@@ -149,7 +151,7 @@ class PathlinesPanel(QDialog):
         form = QFormLayout(styleBox)
         self._style = QComboBox()
         self._style.setObjectName('style')
-        for label, value in ((self.tr('From Graphic (legacy)'), ''),
+        for label, value in ((self.tr('As set in the graphic'), ''),
                              (self.tr('Line'), 'line'),
                              (self.tr('Ribbon'), 'ribbon'),
                              (self.tr('Tube'), 'tube')):
@@ -188,7 +190,7 @@ class PathlinesPanel(QDialog):
         form = QFormLayout(colorBox)
         self._colorMode = QComboBox()
         self._colorMode.setObjectName('colorMode')
-        for label, value in ((self.tr('Field (colormap)'), 'field'),
+        for label, value in ((self.tr('Field (colour map)'), 'field'),
                              (self.tr('Time of flight'), 'tof'),
                              (self.tr('Seed / line ID'), 'seedId')):
             self._colorMode.addItem(label, value)
@@ -471,11 +473,11 @@ class PathlinesPanel(QDialog):
         choices = rakes + legacyLines
         if not choices:
             QMessageBox.information(self, self.tr('Rake'),
-                                    self.tr('No rake scaffolds are defined.'))
+                                    self.tr('No rakes are defined.'))
             return
         names = [s.name for s in choices]
         name, ok = QInputDialog.getItem(
-            self, self.tr('Rake'), self.tr('Rake scaffold:'), names, 0, False)
+            self, self.tr('Rake'), self.tr('Rake:'), names, 0, False)
         if not ok:
             return
         scaffold = choices[names.index(name)]
@@ -512,14 +514,14 @@ def _gw6SeedRowWidgets(self):
 
 
 def _gw6SyncSeedRows(self, *unused):
-    from foamflow.view.results.disclosure import setRowVisible
+    from foamflow.view.results.disclosure import setRowVisible; from foamflow.view.widgets.xyz_boxes import rowWidget  # noqa: E702
     seedType = self._seedType.currentData()
     used = self.SEED_ROWS.get(seedType, ())
     labels = _GW6_SEED_LABELS.get(seedType, {})
     form = self._seedType.parentWidget().layout()
     for name, widget in _gw6SeedRowWidgets(self):
         setRowVisible(widget, name in used)
-        label = form.labelForField(widget)
+        label = form.labelForField(rowWidget(widget))
         if name in labels and label is not None:
             label.setText(self.tr(labels[name]))
     if self._gw6GridRow is not None:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Viewport chrome (WP-14): edge bars TB-TOP / TB-RIGHT / TB-BOT, the floating
-toolbox TBOX, and the overlay host that stacks them above the VTK canvas.
+"""Viewport chrome (WP-14): edge bars TB-TOP / TB-RIGHT / TB-BOT and the overlay
+host that stacks them above the VTK canvas. (R11.26: the floating toolbox is gone, owner 2026-12-21.)
 
 Plan: planning/GUI_VIEWPORT_LAYOUT_IMPLEMENTATION_PLAN.md (WP-14, N-11, 5.2, D-8).
 Mockup: planning/mockups/gui-viewport-20261016/foamflow-layout.html (renderEdges,
@@ -20,7 +20,7 @@ import logging
 
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPainterPath, QRegion
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QGraphicsOpacityEffect,
                                QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout,
@@ -28,7 +28,6 @@ from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QGraphicsOpacit
 
 from foamflow.view.shell import interfaces as I
 from foamflow.view.shell import metrics as M
-from foamflow.view.widgets.layout_items import layoutWidgets
 
 #: objectNames of the 12 RenderingView controls the chrome knows about.
 CONTROL_NAMES = ('fit', 'perspective', 'alignAxis', 'rotate', 'rotationCenter',
@@ -92,10 +91,6 @@ _EMOJI = frozenset({'📈', '📏', '👁'})
 _CONTROL_TIP = {'axis': 'Origin axes', 'cubeAxis': 'Cube axes', 'fit': 'Fit',
                 'perspective': 'Perspective / orthographic', 'alignAxis': 'Snap to the closest axis',
                 'rotate': 'Rotate 90°', 'rotationCenter': 'Rotation centre', 'ruler': 'Ruler'}
-#: the floating toolbox's group order (mockup renderEdges, float branch):
-#: Camera, Show, Measure (Select, Ruler, Probe), Display, the BG row, More
-_FLOAT_ORDER = ('Camera', 'Show', 'Measure', 'Display', 'BG')
-_FLOAT_MEASURE = ('select', 'probe')
 #: icon-only slots on the bars (mockup: ➚ ⊕ ☰ 📈 📷 ⛶); the name stays the tooltip
 _SLOT_ICON = {'select': 'navigate-outline', 'probe': 'locate-outline',
               'display': 'list-outline', 'charts': 'analytics-outline'}
@@ -108,13 +103,11 @@ _RIGHT_SLOTS = (('select', 'probe'), ('display', 'charts'))
 PEEK_ZONE_PX = 24
 HIDE_DELAY_MS = 600
 NUB_THICKNESS = 3
-#: the mockup's .tbox width
-TOOLBOX_W = 236
 #: TB-TOP / TB-RIGHT: corner radius and the gap that floats them off the edge
 BAR_RADIUS = M.RADIUS_BAR
 BAR_GAP = 6
 
-_ANCHOR_RECT = {'TB_TOP': 'tbTop', 'TB_RIGHT': 'tbRight', 'TB_BOT': 'tbBot', 'TBOX': 'tbox'}
+_ANCHOR_RECT = {'TB_TOP': 'tbTop', 'TB_RIGHT': 'tbRight', 'TB_BOT': 'tbBot'}
 _EDGE_ANCHOR = {'top': 'TB_TOP', 'right': 'TB_RIGHT', 'bot': 'TB_BOT'}
 
 
@@ -191,7 +184,6 @@ def _chromeStyle() -> str:
         f'QFrame#shell\\.bar\\.top\\.content, QFrame#shell\\.bar\\.right\\.content {{'
         f' border-radius: 0; }}'
         f'QFrame#shell\\.bar\\.bot\\.content {{ border: 0; border-top: 1px solid {ovb}; }}'
-        f'QFrame#shell\\.toolbox {{ border-radius: 0; }}'
         f'QFrame[shellChrome="true"] QFrame {{ border: none; background: transparent; }}'
         # .b: 26 px tall, 0 6px padding; a QToolButton already adds ~11 px round its
         # text and the 1 px border is inside the box, so no padding of its own
@@ -237,22 +229,27 @@ def _chromeStyle() -> str:
         f'QFrame[shellChrome="true"] QComboBox::drop-down {{ border: none; width: 20px; }}'
         f'QFrame[shellChrome="true"] QComboBox::down-arrow {{ image: none; width: 0; height: 0; }}'
         f'QLabel#shell\\.group\\.BG\\.label {{ color: {mu}; font-size: 11.5px; border: none; padding: 0 4px; }}'
-        # .tbh: "⠿ Tools" 12 px semibold, 3 4 3 10 padding, a hairline under it
-        f'QFrame#shell\\.toolbox\\.header {{ border: none; border-bottom: 1px solid {ovb}; }}'
-        f'QLabel#shell\\.toolbox\\.title {{ font-family: "{fam}"; font-weight: 600; font-size: 12px;'
-        f' border: none; }}'
         f'QFrame[shellChrome="true"] QToolButton[shellIb="true"] {{ min-width: 24px; max-width: 24px;'
         f' padding: 0; color: {mu}; font-size: 13px; }}'
         f'QFrame[shellChrome="true"] QToolButton[shellIb="true"]:hover {{ color: {tx}; }}'
         # .tgt: muted, 10.5 px, upper case (the font carries case and tracking)
         f'QLabel#shell\\.group\\.title {{ color: {mu}; font-size: 7.875pt; font-weight: 400;'
         f' border: none; padding: 6px 0 2px 0; }}'
+        # R11.26 B1: the options bar's buttons, an icon over its word
+        f'QFrame[shellChrome="true"] QToolButton[optionsButton="true"] {{ min-width: 52px; max-width: 52px;'
+        f' min-height: 44px; max-height: 44px; font-size: 10.5px; padding: 0; qproperty-iconSize: 20px 20px; }}'
+        f'QFrame[shellChrome="true"] QToolButton[optionsButton="true"][optionsCompact="true"] {{'
+        f' min-height: 24px; max-height: 24px; qproperty-iconSize: 16px 16px; }}'
+        f'QWidget#results\\.optionsBar {{ background: transparent; }}'
     )
 
 
 # ---------------------------------------------------------------------------
 # Overlay host
 # ---------------------------------------------------------------------------
+
+PIN_TIPS = {False: 'Pin: keep this bar visible', True: 'Unpin: let this bar hide when the pointer leaves'}
+
 
 class OverlayHostImpl(QObject):
     """Satisfies `interfaces.OverlayHost`.
@@ -418,6 +415,8 @@ class EdgeBar(QWidget):
         self._pinned = False
         self._peeked = False
         self._wanted = True
+        self._held = False
+        self._span = None
         self._content = QFrame(self)
         self._content.setObjectName(f'shell.bar.{edge}.content')
         self._content.setProperty('shellChrome', True)
@@ -454,6 +453,19 @@ class EdgeBar(QWidget):
         """True when the bar content is visible and clickable."""
         return self._pinned or self._peeked
 
+    def setHeld(self, held: bool) -> None:
+        """Held: something the bar opened is still open, so it does not hide (R11.26 B3)."""
+        self._held = bool(held)
+        if held and not self._peeked:
+            self.setPeeked(True)
+
+    def isHeld(self) -> bool:
+        return self._held
+
+    def setSpan(self, x: int, right: int) -> None:
+        """TB-TOP: centre the tools between ``x`` and ``right`` (the free view), where they fit."""
+        self._span = (x, right)
+
     def contentOpacity(self) -> float:
         eff = self._content.graphicsEffect()
         return 1.0 if eff is None else float(eff.opacity())
@@ -482,7 +494,9 @@ class EdgeBar(QWidget):
             if self.edge == 'top':
                 w = max(0, min(r.width() - 2 * g, hint.width() + 2))
                 # centred on the room between the panels, so it follows them
-                r = QRect(r.x() + (r.width() - w) // 2, r.y() + g, w, r.height())
+                x0, x1 = self._span if self._span is not None else (r.x(), r.x() + r.width())
+                x = min(max(x0 + (x1 - x0 - w) // 2, r.x() + g), r.x() + r.width() - g - w)
+                r = QRect(x, r.y() + g, w, r.height())
             else:
                 r = QRect(r.x() - g, r.y() + g, r.width(),
                           max(0, min(r.height() - 2 * g, hint.height() + 2)))
@@ -542,173 +556,6 @@ class EdgeBar(QWidget):
 
 
 # ---------------------------------------------------------------------------
-# Floating toolbox
-# ---------------------------------------------------------------------------
-
-class ToolboxFrame(QFrame):
-    """TBOX: header (drag handle, dock-as-bars, collapse) and a body."""
-
-    moved = Signal(int, int)
-    collapseRequested = Signal()
-    dockRequested = Signal()
-
-    def __init__(self, parent: Optional[QWidget] = None):
-        super().__init__(parent)
-        self.setObjectName('shell.toolbox')
-        self.setProperty('shellChrome', True)
-        self._collapsed = False
-        self._wanted = True
-        self._dragOffset: Optional[QPoint] = None
-        self._userPos: Optional[QPoint] = None
-        # mockup .tbox: 236 px wide; .tbh header (3 4 3 10, a hairline under
-        # it) and .tbg body (2 8 8), both edge to edge inside the 1 px border
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        self._header = QFrame(self)
-        self._header.setObjectName('shell.toolbox.header')
-        hl = QHBoxLayout(self._header)
-        hl.setContentsMargins(10, 3, 4, 3)
-        hl.setSpacing(0)
-        self._title = QLabel('⠿ Tools', self._header)
-        self._title.setObjectName('shell.toolbox.title')
-        self._dock = QToolButton(self._header)
-        self._dock.setObjectName('shell.toolbox.dock')
-        self._dock.setText('⇲')
-        self._dock.setProperty('shellIb', True)
-        self._dock.setToolTip('Dock as edge bars')
-        self._dock.clicked.connect(self.dockRequested)
-        self._collapse = QToolButton(self._header)
-        self._collapse.setObjectName('shell.toolbox.collapse')
-        self._collapse.setText('—')
-        self._collapse.setProperty('shellIb', True)
-        self._collapse.setToolTip('Collapse to one button (T)')
-        self._collapse.clicked.connect(self.collapseRequested)
-        hl.addWidget(self._title)
-        hl.addStretch(1)
-        hl.addWidget(self._dock)
-        hl.addWidget(self._collapse)
-        self._body = QWidget(self)
-        self._body.setObjectName('shell.toolbox.body')
-        self._bodyLayout = QVBoxLayout(self._body)
-        self._bodyLayout.setContentsMargins(8, 2, 8, 8)
-        self._bodyLayout.setSpacing(0)
-        self._button = QToolButton(self)
-        self._button.setObjectName('shell.toolbox.expand')
-        self._button.setText('Tools')
-        # the collapsed box is one round icon button (mockup .tbcoll, 40 px)
-        self._button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        self._button.setIconSize(QSize(18, 18))
-        self._button.setFixedSize(38, 38)
-        self._button.setToolTip('Show the tools (T) · drag to move')
-        self._button.clicked.connect(self.collapseRequested)
-        outer.addWidget(self._header)
-        outer.addWidget(self._body)
-        outer.addWidget(self._button)
-        # spare height (the TBOX rect can be taller than the content) goes below
-        # the groups, not above the header or between the rows
-        outer.addStretch(1)
-        self.setCollapsed(False)
-        for w in (self._header, self._title):
-            w.installEventFilter(self)
-        self._button.installEventFilter(self)
-
-    def bodyLayout(self) -> QVBoxLayout:
-        return self._bodyLayout
-
-    def isCollapsed(self) -> bool:
-        return self._collapsed
-
-    def restyle(self) -> None:
-        css = _chromeStyle()
-        # owner spec 2026-12-07 point 3: collapsed, the box is a 38 px tile
-        # with the one 6 px corner, not a round pill
-        css += ('QFrame[shellChrome="true"] QToolButton#shell\\.toolbox\\.expand { min-width: 36px;'
-                ' max-width: 36px; min-height: 36px; max-height: 36px; padding: 0;'
-                ' border-radius: %dpx; }' % M.RADIUS_CONTROL)
-        if css != self.styleSheet():   # re-polishing every tool button is not free
-            self.setStyleSheet(css)
-        try:
-            from foamflow.view.theming.icons import themedIcon
-            self._button.setIcon(themedIcon('construct'))   # solid, as the mockup's 🛠: outline strokes broke up at 18 px
-        except Exception:  # noqa: BLE001
-            logging.getLogger(__name__).debug('restyle: ignored', exc_info=True)
-
-    def setCollapsed(self, collapsed: bool) -> None:
-        self._collapsed = bool(collapsed)
-        self.restyle()
-        self._header.setVisible(not collapsed)
-        self._body.setVisible(not collapsed)
-        self._button.setVisible(collapsed)
-        if collapsed:
-            self.setMinimumWidth(0)
-            self.setMaximumWidth(16777215)
-        else:
-            self.setFixedWidth(TOOLBOX_W)   # .tbox width: 236px
-        if self.size() != self.sizeHint():
-            self.adjustSize()
-
-    def setWanted(self, wanted: bool) -> None:
-        self._wanted = bool(wanted)
-
-    def chromeWantsShown(self) -> bool:
-        return self._wanted
-
-    def setGeometry(self, *args) -> None:
-        # the overlay host hands the box its TBOX rectangle (TBOX_H tall); the
-        # mockup's .tbox hugs its rows, so only the top-left corner is taken and
-        # the height is the content's (never more than the rectangle allows)
-        r = args[0] if len(args) == 1 else QRect(*args)
-        hint = self.sizeHint()
-        target = QRect(r.x(), r.y(), r.width(), min(r.height(), hint.height()))
-        if target != self.geometry():
-            super().setGeometry(target)
-
-    @qtGuard()
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        # owner spec 2026-12-07 point 3: open or collapsed, the one smooth
-        # 6 px corner over the native canvas, square fill in the bar colour
-        from foamflow.view.shell.backdrop import smoothRoundedEdges
-        smoothRoundedEdges(self, lambda w: M.RADIUS_PANEL, fill='toolbar.bg')
-
-    def userPos(self) -> Optional[QPoint]:
-        return self._userPos
-
-    def setUserPos(self, pos: Optional[QPoint]) -> None:
-        self._userPos = None if pos is None else QPoint(pos)
-
-    # -- drag: the header, and the collapsed button when moved, not clicked ---
-    @qtGuard(False)
-    def eventFilter(self, obj, event) -> bool:
-        et = event.type()
-        if et == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
-            self._dragOffset = event.globalPosition().toPoint() - self.pos()
-            self._dragged = False
-            return False
-        if et == QEvent.Type.MouseMove and self._dragOffset is not None:
-            target = event.globalPosition().toPoint() - self._dragOffset
-            if (target - self.pos()).manhattanLength() > 0:
-                self._dragged = True
-            self._moveTo(target)
-            return obj is self._button
-        if et == QEvent.Type.MouseButtonRelease and self._dragOffset is not None:
-            self._dragOffset = None
-            if obj is self._button and getattr(self, '_dragged', False):
-                return True  # a drag of the collapsed button is not a click
-        return False
-
-    def _moveTo(self, pos: QPoint) -> None:
-        parent = self.parentWidget()
-        if parent is not None:
-            pos.setX(max(0, min(pos.x(), parent.width() - self.width())))
-            pos.setY(max(0, min(pos.y(), parent.height() - self.height())))
-        self.move(pos)
-        self._userPos = QPoint(pos)
-        self.moved.emit(pos.x(), pos.y())
-
-
-# ---------------------------------------------------------------------------
 # Chrome
 # ---------------------------------------------------------------------------
 
@@ -718,14 +565,6 @@ def roundedRegion(rect: QRect, radius: int) -> QRegion:
     path = QPainterPath()
     path.addRoundedRect(QRectF(rect), radius, radius)
     return QRegion(path.toFillPolygon().toPolygon())
-
-
-def _hasContent(group: '_Group') -> bool:
-    row = group.row
-    for w in layoutWidgets(row):
-        if not w.isHidden():
-            return True
-    return False
 
 
 class _Sep(QWidget):
@@ -957,13 +796,10 @@ class _Group(QFrame):
 
 
 class ViewportChrome(QObject):
-    """TB-TOP / TB-RIGHT / TB-BOT, TBOX, and the re-housed RenderingView controls."""
+    """TB-TOP / TB-RIGHT / TB-BOT and the re-housed RenderingView controls."""
 
     pinToggled = Signal(str, bool)
     shownChanged = Signal(str, bool)
-    toolModeChanged = Signal(str)
-    toolboxCollapsedChanged = Signal(bool)
-    toolboxMoved = Signal(int, int)
     railMergedChanged = Signal(bool)
 
     def __init__(self, host: OverlayHostImpl, parent: Optional[QObject] = None):
@@ -971,7 +807,6 @@ class ViewportChrome(QObject):
         self._host = host
         frame = host._parent
         self._frame = frame
-        self._mode = 'edges'
         self._vp = I.Rect()
         self._regions: Optional[I.Regions] = None
         self._renderingView: Optional[QWidget] = None
@@ -979,6 +814,8 @@ class ViewportChrome(QObject):
         self._hiddenStrip: Optional[tuple] = None
         self._moved: list[QWidget] = []
         self._botWidget: Optional[QWidget] = None
+        self._rightWidget: Optional[QWidget] = None
+        self._rightAllowed = False
         self._painter = _ButtonPainter(self)
 
         self._bars = {e: EdgeBar(e, frame) for e in I.EDGES}
@@ -989,11 +826,6 @@ class ViewportChrome(QObject):
             t.setInterval(HIDE_DELAY_MS)
             t.timeout.connect(lambda e=e: self._hideNow(e))
             self._timers[e] = t
-        self._toolbox = ToolboxFrame(frame)
-        self._toolbox.collapseRequested.connect(lambda: _viaCommand(self, 'viewport.chrome.toolbox.toggle', {}, self.toggleToolbox))  # noqa: E501
-        self._toolbox.dockRequested.connect(lambda: _viaCommand(self, 'viewport.chrome.mode.set', {'mode': 'edges'}, lambda: self.setToolMode('edges')))  # noqa: E501
-        self._toolbox.moved.connect(self.toolboxMoved)
-
         self._groups = {name: _Group(name) for name, _c in GROUPS}
         self._slotHost = _Group('More')
         self._slotLayout = self._slotHost.row
@@ -1015,17 +847,10 @@ class ViewportChrome(QObject):
             self._slotLayout.addWidget(b)
             self._slots[slot] = b
 
-        # top bar extras: mode switch and pin
-        self._modeBtn = QToolButton()
-        self._modeBtn.setObjectName('shell.tbmode')
-        self._modeBtn.setText('⧉')
-        self._modeBtn.setProperty('shellPin', True)
-        self._modeBtn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        # top bar extra: the pin
         self._seps = {k: _Sep(object_name=f'shell.sep.{k}') for k in ('show', 'camera', 'measure', 'right', 'slots')}
         self._merged = True        # the side rail's tools sit on the top bar
         self._botAllowed = True
-        self._modeBtn.setToolTip('Turn the edge bars into one floating toolbox (T)')
-        self._modeBtn.clicked.connect(lambda: _viaCommand(self, 'viewport.chrome.mode.set', {'mode': 'float'}, lambda: self.setToolMode('float')))  # noqa: E501
         self._pinBtns: dict[str, QToolButton] = {}
         for e in I.EDGES:
             p = QToolButton()
@@ -1035,17 +860,15 @@ class ViewportChrome(QObject):
             p.setIcon(_pinIcon())
             p.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             p.setCheckable(True)
-            p.setToolTip('Pin: keep this bar visible')
+            p.setToolTip(PIN_TIPS[False])
             p.toggled.connect(lambda on, e=e: _viaCommand(self, 'viewport.chrome.pin.set', {'edge': e, 'pinned': bool(on)}, lambda: self.setPinned(e, on)))  # noqa: E501
             self._pinBtns[e] = p
 
         for e, anchor in _EDGE_ANCHOR.items():
             host.add(self._bars[e], anchor)
-        host.add(self._toolbox, 'TBOX')
         self._shown = {e: True for e in I.EDGES}
         self._buildLayouts()
-        self._toolbox.setCollapsed(False)
-        self._applyMode()
+        self._applyLayouts()
         self._dead = False
         # The app-wide pointer filter (edge peek) is held only while a free layout
         # has adopted the canvas: Classic gets no filter, as today (R3).
@@ -1078,14 +901,8 @@ class ViewportChrome(QObject):
     def bar(self, edge: str) -> EdgeBar:
         return self._bars[edge]
 
-    def toolbox(self) -> ToolboxFrame:
-        return self._toolbox
-
     def toolButton(self, slot: str) -> QToolButton:
         return self._slots[slot]
-
-    def toolMode(self) -> str:
-        return self._mode
 
     def isShown(self, edge: str) -> bool:
         return self._shown[edge]
@@ -1101,7 +918,7 @@ class ViewportChrome(QObject):
 
     def widgets(self) -> list[QWidget]:
         """Every widget the chrome owns at the frame level (for ShellFrame tests)."""
-        return [*self._bars.values(), self._toolbox]
+        return list(self._bars.values())
 
     # -- the 12 controls ------------------------------------------------------
     def adopt(self, renderingView: QWidget) -> None:
@@ -1151,7 +968,7 @@ class ViewportChrome(QObject):
         self._glyphs = {}
         self._applyGlyphs()
         self._buildLayouts()
-        self._applyMode()
+        self._applyLayouts()
         self._reassertButtonSizes()
 
     def _shrinkCombo(self, combo) -> None:
@@ -1260,7 +1077,7 @@ class ViewportChrome(QObject):
         self._origins = {}
         self._renderingView = None
         self._buildLayouts()
-        self._applyMode()
+        self._applyLayouts()
 
     # -- tools ------------------------------------------------------------------
     def registerTool(self, slot: str, action: QAction) -> QToolButton:
@@ -1309,32 +1126,14 @@ class ViewportChrome(QObject):
             self._groups[gname].row.addWidget(w)
         for lay_item in range(self._slotLayout.count() - 1, -1, -1):
             self._slotLayout.takeAt(lay_item)
-        floatMode = self._mode == 'float'
-        measure = self._groups['Measure']
-        # a re-parented widget comes back hidden until its new parent is shown
-        # again, so the Measure title (and the toolbox height) would read it as
-        # absent: carry each one's own shown/hidden choice across the move
-        wanted = {slot: not (self._slots[slot].testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)
-                             and self._slots[slot].testAttribute(Qt.WidgetAttribute.WA_WState_Hidden))
-                  for slot in _FLOAT_MEASURE}
-        for slot in _FLOAT_MEASURE:
-            measure.row.removeWidget(self._slots[slot])
-        if floatMode:
-            # the toolbox's Measure row: Select, Ruler, Probe (mockup `meas`)
-            measure.row.insertWidget(0, self._slots['select'])
-            measure.row.addWidget(self._slots['probe'])
         sep = self._seps['right']
         sep.setParent(self._slotHost)
         for i, names in enumerate(_RIGHT_SLOTS):
             if i:
                 self._slotLayout.addWidget(sep, 0, Qt.AlignmentFlag.AlignHCenter)
             for slot in names:
-                if floatMode and slot in _FLOAT_MEASURE:
-                    continue
                 self._slotLayout.addWidget(self._slots[slot], 0, Qt.AlignmentFlag.AlignHCenter)
-        sep.setVisible(not floatMode)
-        for slot, shown in wanted.items():
-            self._slots[slot].setVisible(shown)
+        sep.setVisible(True)
 
     def setBottomWidget(self, widget: Optional[QWidget]) -> None:
         """TB-BOT content left of the pin: the Results time strip or the Setup
@@ -1355,6 +1154,39 @@ class ViewportChrome(QObject):
         if bool(allowed) != self._botAllowed:
             self._botAllowed = bool(allowed)
             self._refresh()
+
+    # R11.26 B1: the right edge carries the options bar of the selected graphic
+    def setRightWidget(self, widget: Optional[QWidget]) -> None:
+        """TB-RIGHT content above the pin."""
+        old = self._rightWidget
+        if old is not None and old is not widget:
+            self._bars['right'].contentLayout().removeWidget(old)
+            old.hide()
+        self._rightWidget = widget
+        self._buildLayouts()
+        self._refresh()
+
+    def rightWidget(self) -> Optional[QWidget]:
+        return self._rightWidget
+
+    def setRightAllowed(self, allowed: bool) -> None:
+        """False: nothing to show there (another page, no graphic): no bar and no blue mark."""
+        if bool(allowed) != self._rightAllowed:
+            self._rightAllowed = bool(allowed)
+            if self._rightWidget is not None:
+                self._rightWidget.setVisible(self._rightAllowed)
+            self._refresh()
+
+    def setHeld(self, edge: str, held: bool) -> None:
+        """Keep ``edge``'s bar out while what it opened is open; let go, it hides like any unpinned bar."""
+        bar = self._bars[edge]
+        if bool(held) == bar.isHeld():
+            return
+        bar.setHeld(held)
+        if held:
+            self._timers[edge].stop()
+        elif bar.isPeeked() and not bar.isPinned():
+            self._timers[edge].start()
 
     def railMerged(self) -> bool:
         return self._merged
@@ -1391,61 +1223,25 @@ class ViewportChrome(QObject):
             btn.blockSignals(True)
             btn.setChecked(bool(pinned))
             btn.blockSignals(False)
+        btn.setToolTip(PIN_TIPS[bool(pinned)])   # RG-211: the tip says what a click does now
         if pinned:
             self._timers[edge].stop()
         if changed:
             self.pinToggled.emit(edge, bool(pinned))
 
-    def setToolMode(self, mode: str) -> None:
-        if mode not in I.TOOL_MODES:
-            raise ValueError(f'unknown tool mode {mode!r}')
-        if mode == self._mode:
-            return
-        self._mode = mode
-        self._applyMode()
-        self._refresh()
-        self.toolModeChanged.emit(mode)
-
-    def toggleToolbox(self) -> None:
-        """The T key: in float mode collapse/expand; in edges mode go to float."""
-        if self._mode == 'edges':
-            self.setToolMode('float')
-            return
-        self._swapToolbox(not self._toolbox.isCollapsed())
-        self.toolboxCollapsedChanged.emit(self._toolbox.isCollapsed())
-
-    def _swapToolbox(self, collapsed: bool) -> None:
-        """Collapse / expand: only the toolbox changes, so only it is placed
-        (re-placing every overlay made the Tools button open slowly), with
-        its repaint held until it has its final size."""
-        tb = self._toolbox
-        tb.setUpdatesEnabled(False)
-        try:
-            tb.setCollapsed(collapsed)
-            if self._regions is not None and self._mode == 'float':
-                self._placeToolbox()
-            else:
-                self._refresh()
-        finally:
-            tb.setUpdatesEnabled(True)
-
-    def setToolboxCollapsed(self, collapsed: bool) -> None:
-        if self._toolbox.isCollapsed() != bool(collapsed):
-            self._swapToolbox(bool(collapsed))
-            self.toolboxCollapsedChanged.emit(bool(collapsed))
-
     def applyRegions(self, regions: I.Regions) -> None:
         self._regions = regions
         self._vp = regions.vp
+        if regions.clear.w > 0:
+            self._bars['top'].setSpan(regions.clear.x, regions.clear.right)
         self._syncMerged(regions)
         self._host.applyRegions(regions)
-        self._placeToolbox()
 
     def _syncMerged(self, regions: I.Regions) -> None:
         """One bar while its tools fit between the panels; the side rail takes the
         rail's tools back when they do not, so no tool is ever cut off."""
         room = regions.tbTop.w - 2 * BAR_GAP
-        if self._mode == 'float' or room <= 0:
+        if room <= 0:
             return
         lay = self._bars['top']._layout
         lay.invalidate()
@@ -1458,7 +1254,7 @@ class ViewportChrome(QObject):
         merged = need <= room
         if merged != self._merged:
             self._merged = merged
-            self._applyMode()
+            self._applyLayouts()
             self.railMergedChanged.emit(merged)
 
     # -- peek -------------------------------------------------------------------------
@@ -1473,12 +1269,12 @@ class ViewportChrome(QObject):
                 self._timers[e].stop()
                 if not bar.isPeeked():
                     bar.setPeeked(True)
-            elif bar.isPeeked() and not self._timers[e].isActive():
+            elif bar.isPeeked() and not bar.isHeld() and not self._timers[e].isActive():
                 self._timers[e].start()
 
     def pointerLeft(self) -> None:
         for e, bar in self._bars.items():
-            if bar.isPeeked() and not bar.isPinned() and not self._timers[e].isActive():
+            if bar.isPeeked() and not bar.isPinned() and not bar.isHeld() and not self._timers[e].isActive():
                 self._timers[e].start()
 
     def _onFrameDestroyed(self, *_):
@@ -1513,137 +1309,75 @@ class ViewportChrome(QObject):
         if edge == 'top':
             return QRect(r.x(), r.y(), r.width(), z)
         if edge == 'bot':
-            return QRect(r.x(), r.y() + r.height() - z, r.width(), z)
+            bar = self._bars['bot'].geometry()       # the output chip covers the viewport's own last pixels
+            bottom = bar.y() + bar.height() if bar.height() > 0 and self._regions is not None else r.y() + r.height()
+            return QRect(r.x(), bottom - z, r.width(), r.y() + r.height() - bottom + z)
         return QRect(r.x() + r.width() - z, r.y(), z, r.height())
 
     def _hideNow(self, edge: str) -> None:
         bar = self._bars[edge]
-        if not bar.isPinned():
+        popup = QApplication.activePopupWidget()
+        owner = popup.parentWidget() if popup is not None else None
+        if owner is not None and (bar.isAncestorOf(owner) or any(
+                w is not None and w.isAncestorOf(owner) for w in ((self._botWidget if edge == 'bot' else None),))):
+            self._timers[edge].start()          # RG-203: not while a list of the bar is open
+            return
+        if not bar.isPinned() and not bar.isHeld():
             bar.setPeeked(False)
 
     def _edgeAllowed(self, edge: str) -> bool:
         if edge == 'bot':
             return self._botAllowed
         if edge == 'right' and self._merged:
-            return False
-        return not (self._mode == 'float' and edge in ('top', 'right'))
-
-    def _syncTitles(self) -> None:
-        floatMode = self._mode == 'float'
-        for g in [*self._groups.values(), self._slotHost]:
-            # a group with nothing in it (Display before a results page) shows no
-            # title; the BG row has none either: it carries its inline "BG" label
-            # in both modes (mockup: `<div class="tbr" style="margin-top:4px">${bg}`)
-            g.title.setVisible(floatMode and _hasContent(g) and g.groupName != 'BG')
+            return self._rightWidget is not None and self._rightAllowed
+        return True
 
     def _refresh(self) -> None:
-        # slots shown after the layout was built (Select, Probe in Measure)
-        self._syncTitles()
         for e, bar in self._bars.items():
             bar.setWanted(self._shown[e] and self._edgeAllowed(e))
-        self._toolbox.setWanted(self._mode == 'float')
         if self._regions is not None:
             self._host.applyRegions(self._regions)
-            self._placeToolbox()
         else:
             for e, bar in self._bars.items():
                 if not bar.chromeWantsShown():
                     bar.hide()
-            if self._mode != 'float':
-                self._toolbox.hide()
-
-    def _placeToolbox(self) -> None:
-        tb = self._toolbox
-        if self._mode != 'float' or self._regions is None:
-            return
-        # Select and Probe move from TB-RIGHT into the Measure row while hidden;
-        # showing them later invalidates the group's outer layout only, so the
-        # nested row keeps the hint it cached for one cell. Re-ask every row.
-        for g in [*self._groups.values(), self._slotHost]:
-            for lay in (getattr(g, 'row', None), g.layout()):
-                if lay is not None:
-                    lay.invalidate()
-            if g.layout() is not None:
-                g.layout().activate()
-        self._toolbox.bodyLayout().invalidate()
-        self._toolbox.bodyLayout().activate()
-        size = tb.sizeHint()
-        if tb.size() != size:
-            tb.resize(size)
-        vp = self._regions.vp
-        if tb.userPos() is not None:
-            pos = QPoint(tb.userPos())
-        else:
-            r = self._regions.tbox
-            pos = QPoint(r.x, r.y)
-        if not vp.isEmpty():
-            pos.setX(max(vp.x, min(pos.x(), vp.right - size.width())))
-            pos.setY(max(vp.y, min(pos.y(), vp.bottom - size.height())))
-        if tb.pos() != pos:
-            tb.move(pos)
-        if not tb.isVisible():
-            tb.show()
-        parent = tb.parentWidget()
-        stack = ([c for c in parent.children() if isinstance(c, QWidget) and c.isVisible()]
-                 if parent is not None else [])
-        if not stack or stack[-1] is not tb:
-            tb.raise_()
 
     def _buildLayouts(self) -> None:
-        """(Re)seat the groups: top bar in edges mode, toolbox body in float mode."""
+        """(Re)seat the groups on the bars."""
         for e in I.EDGES:
             lay = self._bars[e].contentLayout()
             while lay.count():
                 lay.takeAt(0)
-        body = self._toolbox.bodyLayout()
-        while body.count():
-            body.takeAt(0)
         self._seatSlots()
-        if self._mode == 'float':
-            for k in ('show', 'camera', 'measure', 'slots'):
-                self._seps[k].hide()
-
         top = self._bars['top'].contentLayout()
         right = self._bars['right'].contentLayout()
-        floatMode = self._mode == 'float'
-        self._syncTitles()
-        bgLay = self._groups['BG'].layout()
-        bgLay.setContentsMargins(0, 4 if floatMode else 0, 0, 0)
-        display = self._groups['Display']
-        if floatMode:
-            # the toolbox's select spans the body (.tbox select{width:100%})
-            display.setFixedWidth(TOOLBOX_W - 2 - 16)
-        else:
-            display.setMinimumWidth(0)
-            display.setMaximumWidth(16777215)
-        if floatMode:
-            # left-aligned at their own width: rows do not spread their buttons
-            for gname in _FLOAT_ORDER:
-                body.addWidget(self._groups[gname], 0, Qt.AlignmentFlag.AlignLeft)
-            body.addWidget(self._slotHost, 0, Qt.AlignmentFlag.AlignLeft)
-        else:
-            # mockup tbTop: show | cam | ruler | rmode BG  (no rule before BG)
-            rules = {'Camera': 'show', 'Measure': 'camera', 'Display': 'measure'}
-            for gname, _c in GROUPS:
-                if gname in rules:
-                    sep = self._seps[rules[gname]]
-                    sep.setParent(self._bars['top']._content)
-                    top.addWidget(sep)
-                    sep.show()
-                top.addWidget(self._groups[gname])
-            sep = self._seps['slots']
-            sep.setParent(self._bars['top']._content)
-            sep.setVisible(self._merged)
-            if self._merged:
+        self._groups['BG'].layout().setContentsMargins(0, 0, 0, 0)
+        # mockup tbTop: show | cam | ruler | rmode BG  (no rule before BG)
+        rules = {'Camera': 'show', 'Measure': 'camera', 'Display': 'measure'}
+        for gname, _c in GROUPS:
+            if gname in rules:
+                sep = self._seps[rules[gname]]
+                sep.setParent(self._bars['top']._content)
                 top.addWidget(sep)
-                top.addWidget(self._slotHost)
-            else:
-                right.addWidget(self._slotHost)
-                right.addStretch(1)
-                right.addWidget(self._pinBtns['right'])
-            top.addStretch(1)
-            top.addWidget(self._modeBtn)
-            top.addWidget(self._pinBtns['top'])
+                sep.show()
+            top.addWidget(self._groups[gname])
+        sep = self._seps['slots']
+        sep.setParent(self._bars['top']._content)
+        sep.setVisible(self._merged)
+        if self._merged:
+            top.addWidget(sep)
+            top.addWidget(self._slotHost)
+        else:
+            right.addWidget(self._slotHost)
+        if self._rightWidget is not None:
+            self._rightWidget.setParent(self._bars['right']._content)
+            right.addWidget(self._rightWidget)
+            self._rightWidget.setVisible(self._rightAllowed)
+        if not self._merged or self._rightWidget is not None:
+            right.addStretch(1)
+            right.addWidget(self._pinBtns['right'], 0, Qt.AlignmentFlag.AlignHCenter)
+        top.addStretch(1)
+        top.addWidget(self._pinBtns['top'])
         bot = self._bars['bot'].contentLayout()
         if self._botWidget is not None:
             self._botWidget.setParent(self._bars['bot']._content)
@@ -1652,12 +1386,12 @@ class ViewportChrome(QObject):
         else:
             bot.addStretch(1)
         bot.addWidget(self._pinBtns['bot'])
-        row = floatMode or self._merged
+        row = self._merged
         self._seps['right'].setVertical(row)
         self._slotLayout.setDirection(QBoxLayout.Direction.LeftToRight
                                       if row else QBoxLayout.Direction.TopToBottom)
 
-    def _applyMode(self) -> None:
+    def _applyLayouts(self) -> None:
         self._buildLayouts()
         for g in [*self._groups.values(), self._slotHost]:
             g.show()
@@ -1676,7 +1410,6 @@ class ViewportChrome(QObject):
         for w in self._bars.values():
             w.setStyleSheet(css)
         self._styleStrips()
-        self._toolbox.restyle()
         # owner spec 2026-12-07 point 6: a live theme switch re-applies the
         # sheets; the buttons keep the size they were built with, hidden
         # ones included (now, and once the re-polish has settled)
@@ -1686,7 +1419,7 @@ class ViewportChrome(QObject):
     def _chromeButtons(self) -> list:
         from PySide6.QtWidgets import QAbstractButton
         out = []
-        for host in [*self._bars.values(), self._toolbox]:
+        for host in self._bars.values():
             try:
                 out.extend(host.findChildren(QAbstractButton))
             except RuntimeError:     # a bar already deleted
@@ -1695,7 +1428,7 @@ class ViewportChrome(QObject):
 
     def _reassertButtonSizes(self) -> None:
         """Owner spec 2026-12-07 point 6 (FoamMesh ViewportRail's
-        _reassertButtonSizes): every tool-bar and Tools-box button keeps the
+        _reassertButtonSizes): every tool-bar button keeps the
         fixed size it first settled at, visible or hidden. A dimension is
         held only where the button was fixed in it (min == max); a button
         whose text sets its width keeps a free width."""
@@ -1738,3 +1471,58 @@ def _bothAlive(obj, frame) -> bool:
         return bool(shiboken6.isValid(obj)) and (frame is None or bool(shiboken6.isValid(frame)))
     except TypeError:          # not a shiboken object (tests)
         return True
+
+
+# RG-46 (R11.26): the canvas is a native window, and so is a bar above it. When a bar is moved,
+# hidden or clipped to its nub, Windows uncovers a piece of the canvas, but nothing asked the canvas
+# to draw again: the last picture of the bar stayed there ("atest ime." beside the Output card).
+class _CanvasUncovered(QObject):
+    """Asks for ONE new picture of the canvas after bars moved, closed or were clipped."""
+
+    def __init__(self, chrome):
+        super().__init__(chrome)
+        self._chrome = chrome
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(0)
+        self._timer.timeout.connect(self.draw)
+        for bar in chrome._bars.values():
+            bar.installEventFilter(self)
+
+    @qtGuard(False)
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() in (QEvent.Type.Hide, QEvent.Type.Move, QEvent.Type.Resize):
+            self.ask()
+        return False
+
+    def ask(self) -> None:
+        if not getattr(self._chrome, '_dead', False) and self._chrome._renderingView is not None:
+            self._timer.start()
+
+    def draw(self) -> None:
+        view = self._chrome._renderingView
+        if getattr(self._chrome, '_dead', False) or view is None or not _bothAlive(view, self._chrome._frame):
+            return
+        refresh = getattr(view, 'refresh', None)
+        if callable(refresh) and view.isVisible():
+            refresh()
+        for child in view.findChildren(QWidget):    # a readout or button the bar stood on
+            if child.isVisible() and child.height() < 60:
+                child.update()
+
+
+_chromeInitLocal, _hideNowLocal = ViewportChrome.__init__, ViewportChrome._hideNow
+
+
+def _chromeInit(self, *args, **kwargs):
+    _chromeInitLocal(self, *args, **kwargs)
+    self._uncovered = _CanvasUncovered(self)
+
+
+def _hideNowUncovers(self, edge):
+    _hideNowLocal(self, edge)                # a mask change sends no event of its own
+    self._uncovered.ask()
+
+
+_chromeInit.__wrapped__, _hideNowUncovers.__wrapped__ = _chromeInitLocal, _hideNowLocal
+ViewportChrome.__init__, ViewportChrome._hideNow = _chromeInit, _hideNowUncovers

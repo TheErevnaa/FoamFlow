@@ -268,7 +268,7 @@ class Graphic:
 
     def getValueRange(self, useNodeValues: bool, relevantScaffoldsOnly: bool) -> tuple[float, float]:
         if len(self.displayItems) == 0:
-            return 0, 1
+            return getattr(self, 'rangeWithoutSurfaces', (0, 1))        # RG-180: loaded streamlines
 
         rMin = float('inf')
         rMax = float('-inf')
@@ -371,7 +371,7 @@ async def readGraphicMesh(graphic, time: str = None, scaffolds=None) -> GraphicM
     import logging
     from foamflow import volume_ops
     from foamflow.base.render.time_cache import schedulePrefetch
-    from foamflow.volume_ops import _case_volume
+    from foamflow.volume_ops import _case_volume; from foamflow.volume_ops.rules import withPointFields
     from foamflow.services.results.results_context import TimeUnavailable
     from foamflow.services.results.results_service import ResultsService
 
@@ -435,7 +435,7 @@ async def readGraphicMesh(graphic, time: str = None, scaffolds=None) -> GraphicM
                            'its display item is skipped', graphic.uuid, uid)
             dataSets[uid] = None
             continue
-        dataSets[uid] = await scaffold.getDataSet(polyMesh)
+        dataSets[uid] = await withPointFields(await scaffold.getDataSet(polyMesh))   # RG-83
 
     try:
         schedulePrefetch(caseRoot, timeValue, context.time_values())
@@ -698,3 +698,31 @@ def regionView(mBlock, region: str):
         if name is not None:
             out.GetMetaData(i).Set(vtkCompositeDataSet.NAME(), name)
     return out
+
+
+# ---- R11.26 D6: an edit of a shared colour scale reaches every graphic that shares it ---- #
+_saveOne = Graphic.saveToCoreDB
+
+
+def _saveWithSharers(self):
+    _saveOne(self)
+    if not (self.renderOptions or {}).get('colormap.linkGroup'):
+        return
+    from foamflow.base.graphic import colour_sharing
+    from foamflow.base.graphic.graphics_db import GraphicsDB
+    from foamflow.core_utils import tasks
+    changed, left = colour_sharing.follow(self, list(GraphicsDB().getVisualReports().values()))
+    if left:
+        _saveOne(self)
+    for other in changed:
+        _saveOne(other)
+        if hasattr(other, 'instanceUpdated'):
+            redraw = other.instanceUpdated.emit(other.uuid)
+            try:
+                tasks.spawn(redraw, owner=tasks.PROJECT, name='shared colour scale')
+            except RuntimeError:            # no event loop: nothing is on screen
+                redraw.close()
+
+
+_saveWithSharers.__doc__ = _saveOne.__doc__
+Graphic.saveToCoreDB = _saveWithSharers

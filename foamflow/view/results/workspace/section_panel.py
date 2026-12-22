@@ -194,7 +194,7 @@ class SectionPanel(QWidget):
 
     def _build(self):
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setContentsMargins(8, 8, 8, 8)
         outer.setSpacing(6)
 
         # ---- Normal
@@ -275,7 +275,7 @@ class SectionPanel(QWidget):
         self._more.setText(self._moreText(False))
         self._more.setCheckable(True)
         self._more.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        self._more.setToolTip(self.tr('Show or hide the origin and normal fields'))
+        self._more.setToolTip(self.tr('Show or hide the direction, origin, lock, copy and sweep controls'))
         self._more.setAutoRaise(True)
         self._more.toggled.connect(self._onMore)
         outer.addWidget(self._more, 0, Qt.AlignmentFlag.AlignLeft)
@@ -362,8 +362,8 @@ class SectionPanel(QWidget):
         lay.addWidget(self._sweepExport)
         self._status = self._name(QLabel(''), 'Status')
         self._status.setWordWrap(True)
-        lay.addWidget(self._status)
         outer.addWidget(box)
+        outer.addWidget(self._status)
 
         row = QHBoxLayout()
         row.addStretch(1)
@@ -678,3 +678,53 @@ def resolvePlaneScaffold(ref) -> Optional[UUID]:
         if getattr(item, 'visibility', True):
             return scaffoldUuid
     return planes[0][0]
+
+
+# ---------------------------------------------------------------------------
+# R11.26: a click on a plane in the 3D view opens this panel, so it opens small: its name, the position and the
+# one-click graphics. Direction, origin, lock, copy, sweep and the other sections are under More.
+_buildAll = SectionPanel._build
+_onMoreFields = SectionPanel._onMore
+
+
+def _buildCompact(self):
+    _buildAll(self)
+    outer = self.layout()
+    self._title = self._name(QLabel(self.tr('Section plane')), 'Title')
+    self._title.setProperty('role', 'title')
+    font = self._title.font()
+    font.setBold(True)
+    self._title.setFont(font)
+    outer.insertWidget(0, self._title)
+    position = self.findChild(QGroupBox, PREFIX + 'PositionGroup')
+    outer.removeWidget(position)
+    outer.insertWidget(1, position)
+    quick = self.findChild(QGroupBox, PREFIX + 'QuickGroup')
+    outer.removeWidget(quick)
+    outer.insertWidget(2, quick)
+    outer.removeWidget(self._more)
+    outer.insertWidget(3, self._more, 0, Qt.AlignmentFlag.AlignLeft)
+    self._onMore(False)
+
+
+def _extraGroups(self):
+    return [g for g in self.findChildren(QGroupBox, options=Qt.FindChildOption.FindDirectChildrenOnly)
+            if g.objectName() not in (PREFIX + 'PositionGroup', PREFIX + 'QuickGroup', PREFIX + 'MoreGroup')]
+
+
+def _onMoreAll(self, on: bool):
+    _onMoreFields(self, on)
+    for group in _extraGroups(self):
+        group.setVisible(on and bool(getattr(group, 'rows', lambda: True)()))
+    self.layout().activate()
+    if self.isVisible():
+        self.adjustSize()
+
+
+def _setPlaneName(self, name: str) -> None:
+    self._title.setText(name or self.tr('Section plane'))
+
+
+SectionPanel._build = _buildCompact
+SectionPanel._onMore = _onMoreAll
+SectionPanel.setPlaneName = _setPlaneName

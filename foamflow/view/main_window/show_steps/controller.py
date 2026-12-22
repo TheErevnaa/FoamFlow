@@ -104,7 +104,13 @@ def _seconds_setting() -> float:
 def _lazy(name):
     """``show_steps.<name>`` (lane A's locator, lane C's actions), or None while it is not there."""
     try:
-        return __import__(f'{__package__}.{name}', fromlist=[name])
+        if name == 'actions':
+            from foamflow.view.main_window.show_steps import actions as module
+        elif name == 'locator':
+            from foamflow.view.main_window.show_steps import locator as module
+        else:
+            return None
+        return module
     except ImportError:
         return None
 
@@ -412,6 +418,7 @@ class ShowStepsController:
         if widget is None:
             _gap(op_id, param, f'{name} not found')
             return False
+        _entry.openOptionsGroup(widget)
         _entry.reveal(widget)
         frame = _entry.flash(widget)
         if frame is not None:
@@ -524,10 +531,10 @@ class ShowStepsController:
         return None
 
     def _find(self, name: str, root):
-        from PySide6.QtWidgets import QApplication, QWidget
+        from PySide6.QtWidgets import QApplication, QWidget; from foamflow.view.widgets.xyz_boxes import rowWidget  # noqa: E702
         roots = [r for r in (self._dialogRoot, root, self._window()) if _entry._alive(r)]
         if name.startswith('@'):
-            return self._attr(name, roots)
+            return rowWidget(self._attr(name, roots))       # a vector field is shown as its X, Y, Z boxes
         roots += [t for t in QApplication.topLevelWidgets() if t.isVisible() and t not in roots]
         hidden = None
         for r in roots:
@@ -537,7 +544,7 @@ class ShowStepsController:
                 if widget.isVisible():
                     return widget
                 hidden = hidden or widget
-        return hidden
+        return rowWidget(hidden)
 
     # item attributes that name a row whose text is empty or decorated (live check 2026-12-20): the Boundary
     # Conditions tree draws each patch on a card (BoundaryItem.bcname(), no text); a Models row reads

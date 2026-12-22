@@ -1607,3 +1607,7 @@ for _name, _fn, _orig in (('__init__', _quantitiesInitGw6, _QuantitiesInitNoGw6)
     from functools import update_wrapper; update_wrapper(_fn, _orig)   # keep annotations (FF-0770)
     setattr(QuantitiesPage, _name, _fn)
 del _name, _fn, _orig
+
+
+# R11.26 (RG-107, RG-140, RG-142): the corrections of the page, over every layer above.
+from foamflow.view.results.workspace import quantities_page_r1126 as _r1126  # noqa: E402,F401

@@ -121,7 +121,7 @@ class ProbeResult:
     fields: Optional[list] = None   # VIEW-12: every field (viewport_geometry.FieldRow)
 
     def text(self) -> str:
-        x, y, z = self.position
+        x, y, z = plainPosition(self)
         lines = ['x %.4g  y %.4g  z %.4g' % (x, y, z)]
         if self.value is None:
             lines.append('no field on this surface')
@@ -225,6 +225,7 @@ def allFieldsAt(result) -> list:
     if result.fields is None:
         result.fields = viewport_geometry.fieldsAtPosition(result.dataset, result.cellId,
                                                            result.position)
+        result.fields.sort(key=lambda row: row.name != result.arrayName)    # RG-66: the field on screen first
     return result.fields
 
 
@@ -434,7 +435,7 @@ class PickToolController(QObject):
             header = 'Nothing under the pointer'
             rows = []
         else:
-            x, y, z = result.position
+            x, y, z = plainPosition(result)
             header = 'x %.6g   y %.6g   z %.6g   (cell %d)' % (x, y, z, result.cellId)
             rows = result.fields or []
         self._valuesDialog.setValues(header, rows)
@@ -566,3 +567,14 @@ def _pickResultsFirst(picker, renderer, x, y) -> bool:
     finally:
         for actor in mesh:
             actor.PickableOn()
+
+
+def plainPosition(result) -> tuple:
+    """The probed point with round-off as 0 (RG-66: z read -5.975e-10 on a plane at z = 0)."""
+    try:
+        b = result.dataset.GetBounds()
+        size = max(b[1] - b[0], b[3] - b[2], b[5] - b[4])
+    except (AttributeError, TypeError):
+        size = 0.0
+    size = max(size, *(abs(v) for v in result.position))
+    return tuple(0.0 if abs(v) < 1e-7 * size else v for v in result.position)

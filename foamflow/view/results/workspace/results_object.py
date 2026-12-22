@@ -106,4 +106,7 @@ class ResultsObjectRef:
     payload: Optional[Any] = None
 
     def label(self) -> str:
-        return self.title if not self.subtitle else f'{self.title}: {self.subtitle}'
+        # RG-61: "pathlines-1: pathlines" says the same word twice
+        said = self.subtitle and self.title.lower().replace(' ', '').startswith(
+            self.subtitle.lower().replace(' ', '').rstrip('s'))
+        return self.title if not self.subtitle or said else f'{self.title}: {self.subtitle}'

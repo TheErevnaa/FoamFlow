@@ -377,15 +377,15 @@ class ScenesPage(QWidget):
         return root
 
     def _graphicName(self, uid) -> str:
-        resolve = getattr(type(self._workspace), '_resolveGraphic', None)
+        resolve = getattr(self._workspace, '_resolveGraphic', None)
         if resolve is not None:
             try:
-                graphic = resolve(self._workspace, uid)
+                graphic = resolve(_asUuid(uid))     # a static method: passing the page as well failed every time
                 if graphic is not None and getattr(graphic, 'name', ''):
                     return graphic.name
             except Exception:
                 logger.debug('_graphicName: ignored', exc_info=True)
-        return str(uid)[:8]
+        return self.tr('a deleted graphic')     # RG-108: never its internal number
 
     def _entryCard(self, kind, key, title, origin, graphics, camera, look, payload) -> QWidget:
         from foamflow.view.results.graphics import scene_tools as st
@@ -414,9 +414,9 @@ class ScenesPage(QWidget):
         headRow.addWidget(source)
         box.addWidget(head)
 
-        chips = QHBoxLayout()
+        chipHost = QWidget()                        # RG-108: both rows wrap in a narrow panel
+        chips = WrapRowLayout(chipHost, spacing=3)
         chips.setContentsMargins(10, 6, 10, 6)
-        chips.setSpacing(3)
         saved = st.savedAttributes(kind, graphics, camera, look)
         for attr, text in st.SCENE_ATTRIBUTES:
             on = bool(saved[attr])
@@ -428,9 +428,11 @@ class ScenesPage(QWidget):
                             else self.tr('Not saved: the current setting is kept'))
             chips.addWidget(chip)
         chips.addStretch(1)
-        box.addLayout(chips)
+        box.addWidget(chipHost)
 
-        row = QHBoxLayout()
+        about, buttonHost = QHBoxLayout(), QWidget()
+        about.setContentsMargins(10, 4, 10, 0)
+        row = WrapRowLayout(buttonHost, spacing=4)
         row.setContentsMargins(10, 4, 10, 8)
         if graphics:
             text = self.tr('Graphics: ') + ', '.join(self._graphicName(u) for u in graphics)
@@ -439,11 +441,12 @@ class ScenesPage(QWidget):
         if kind == 'scene':
             thumb = self._sceneThumbLabel(name, payload)
             if thumb is not None:
-                row.addWidget(thumb)
+                about.addWidget(thumb)
         shown = QLabel(text)
+        shown.setWordWrap(True)
         shown.setObjectName(name + '.graphics')
         shown.setProperty('muted', True)
-        row.addWidget(shown, 1)
+        about.addWidget(shown, 1)
         apply_, update, image, delete = self._entryActions(kind, key, payload)
         row.addWidget(self._button(name + '.apply', self.tr('Apply'), apply_))
         row.addWidget(self._button(name + '.update', self.tr('Update from view'), update))
@@ -454,7 +457,8 @@ class ScenesPage(QWidget):
         if kind == 'scene':   # P4 SCN-04: rename and duplicate
             from foamflow.view.results.workspace.scene_manage import addSceneCardButtons
             addSceneCardButtons(self, row, name, payload)
-        box.addLayout(row)
+        box.addLayout(about)
+        box.addWidget(buttonHost)
         return frame
 
     def _entryActions(self, kind, key, payload):
@@ -764,6 +768,7 @@ class ScenesPage(QWidget):
         form.addRow(tr('Stamp'), stamp)
         self._stampCorner = self._corners('stampCorner', lambda: self._writeStamp())
         form.addRow(tr('Stamp corner'), self._stampCorner)
+        from .scene_notes import install as _installNotes; _installNotes(self, form)  # noqa: E702  RG-106
         self._annForm = form
 
         # Mirror and periodic repeats
@@ -867,9 +872,10 @@ class ScenesPage(QWidget):
         form = self._group(outer, 'publication', 'Publication preset')
         form.addRow(tr('Apply'), self._reg('publication', self._button(
             '', tr('Publication preset'), lambda: self._viaView('_applyPublicationPreset'))))
+        form.addRow('', self._reg('publicationUndo', self._button(
+            '', tr('Undo publication preset'), lambda: self._viaView('_undoPublicationPreset'))))
         form.addRow(tr('Sets'), self._info('publicationInfo', tr(
-            'White-paper background, black text, 300 DPI screenshots, legend with '
-            '6 labels, full detail')))
+            'White background, no mesh lines, legends upright beside the model')))
         outer.addStretch(1)
         # long form rows put the field under the label, combos give way:
         # the tools must fit the floating sheet without a sideways scroll
@@ -958,7 +964,8 @@ class ScenesPage(QWidget):
                     '' if graphic is not None else self.tr('Display a Graphics object first.'))
             renderer = st._sceneRenderer(view) if view is not None else None
             try:
-                parallel = bool(renderer.GetActiveCamera().GetParallelProjection())
+                from foamflow.base.render.camera_lens import userParallel   # a straight view is flat by itself
+                parallel = userParallel(renderer.GetActiveCamera())
             except Exception:
                 parallel = P.getBool(props, 'views.parallel')
             self._parallel.setChecked(parallel)
@@ -1123,8 +1130,8 @@ class ScenesPage(QWidget):
         view = self._quietView()
         graphic = getattr(view, '_graphic', None)
         data = st.annotationData(graphic) if graphic is not None else {}
-        data['texts'] = st.parseAnnotationLines(self._annText.toPlainText(),
-                                                getattr(self, '_annItems', ()))
+        from .scene_notes import noteTexts
+        data['texts'] = noteTexts(self, self._annText.toPlainText())     # RG-106: the rows of the notes form
         data['ruler'] = self._ruler.isChecked()
         data['logoFile'] = self._logoPath
         data['logo'] = self._logoPath if self._logo.isChecked() else ''
@@ -1559,7 +1566,11 @@ def applySceneToWorkspace(workspace, scene) -> list:
         opener = getattr(workspace, '_openScene', None)
         if opener is None:
             raise RuntimeError('this view cannot open a saved scene')
-        opener(scene)
+        workspace._sceneForPicture = True      # the saved eyes stay as they are
+        try:
+            opener(scene)
+        finally:
+            workspace._sceneForPicture = False
     elif camera and viewport is not None:
         viewport.restoreCamera(camera)
     if not look or viewport is None:

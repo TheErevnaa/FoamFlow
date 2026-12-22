@@ -46,7 +46,7 @@ from resources import resource
 
 from foamflow.view.widgets.overlay_frame import OverlayFrame
 
-from foamflow.view.results.graphics.display_control import ColorMode, DisplayMode, DisplayControl, Column
+from foamflow.view.results.graphics.display_control import ColorMode, DisplayMode, DisplayControl, Column, applyLegendVisibility
 from widgets.progress_dialog import ProgressDialog
 
 
@@ -137,12 +137,12 @@ class VisualReportView(RenderingView):
         self._colormap = ScalarBarWidget(self, graphic, self._colormapDoubleClicked)
         self._colormap.SetInteractor(self._view.interactor())
 
-        actor: vtkScalarBarActor = self._colormap.GetScalarBarActor()
+        actor: vtkScalarBarActor = self._colormap.GetScalarBarActor(); self._legendActor = actor   # kept: it carries its number format
         actor.SetLookupTable(self._lookupTable)
         actor.UnconstrainedFontSizeOn()
 
         actor.SetTitle(graphic.fieldDisplayName if graphic is not None else '')
-        actor.SetLabelFormat('%-#6.5g')  # VTK default is "%-#6.3g". Now change the number of significant digits to "5"
+        _labelfmt.dress(actor, _labelfmt.DEFAULT_FORMAT)   # one number rule for every legend
 
         titleTextProp: vtkTextProperty = actor.GetTitleTextProperty()
         titleTextProp.SetFontFamily(VTK_FONT_FILE)
@@ -173,7 +173,7 @@ class VisualReportView(RenderingView):
         from foamflow.view.results.graphics import interactor_styles
         interactor_styles.applyPreset(self._view, interactor_styles.currentPreset())
         from foamflow.view.results.graphics import viewport_interaction as _vpa; _vpa.install(self)  # P4 vpa: VIEW-02/05/12/13/14/21/24/25/30
-        legend_clearance.install(self)   # V-01: legends keep clear of the shell's floating panels
+        _installLegendClicks(self); legend_clearance.install(self)   # V-01: legends keep clear of the shell's floating panels
 
         # R7-T1: coarse rendering while interacting, full-res when still
         from foamflow.base.render.performance import enableInteractionLOD
@@ -346,6 +346,8 @@ class VisualReportView(RenderingView):
         self._graphicLegendVisible.clear()
 
     def _clearGraphicSceneItems(self):
+        from foamflow.view.results.graphics import particles_panel
+        particles_panel.detachLegends(self._sceneManager)
         for key in tuple(self._sceneManager.items()):
             self._sceneManager.removeItem(key)
         self._sceneManager.clearTextAnnotations()
@@ -486,8 +488,13 @@ class VisualReportView(RenderingView):
         graphic = graphic or self._graphic
         if graphic is None:
             return
-        lookupTable = lookupTable or self._graphicLookupTables.get(
-            graphic.uuid, self._lookupTable)
+        if lookupTable is None:
+            lookupTable = self._graphicLookupTables.get(graphic.uuid)
+            if lookupTable is None:
+                primary = self._graphic
+                if primary is None or getattr(primary, 'uuid', None) != graphic.uuid:
+                    return   # RG-206: a graphic without a table here (one just removed) never recolours the primary legend
+                lookupTable = self._lookupTable
         levels = graphic.numberOfLevels
 
         actor = scalarBarActor
@@ -504,8 +511,8 @@ class VisualReportView(RenderingView):
             actor.SetMaximumNumberOfColors(levels)
             actor.SetNumberOfLabels(_props.getInt(
                 graphic.renderOptions, 'colormap.labels', 5))
-            actor.SetLabelFormat(_labelfmt.adaptive(_labelfmt.safe(_props.getStr(graphic.renderOptions, 'colormap.format', '%-#6.5g')),
-                *lookupTable.GetRange()[:2], actor.GetNumberOfLabels()))  # P3 G-10: ticks print apart
+            # the numbers follow the range set below (label_format.dress)
+            _legendUnits.labelFormat(actor, graphic)
 
         representation = (self._colormap.GetScalarBarRepresentation()
                           if graphic is self._graphic else None)
@@ -596,7 +603,7 @@ class VisualReportView(RenderingView):
             lookupTable.SetTableRange(*_legendUnits.storedRange(
                 graphic, float(graphic.customRangeMin), float(graphic.customRangeMax)))
         else:
-            lookupTable.SetTableRange(graphic.rangeMin, graphic.rangeMax)
+            lookupTable.SetTableRange(graphic.rangeMin, graphic.rangeMax)   # round-off ends: label_format
 
         # W2-E A-14: above and below are independent options.
         # FF-0805: colours and switches, one rule for both paths.
@@ -629,6 +636,7 @@ class VisualReportView(RenderingView):
     async def _reportUpdated(self, uuid: UUID):
         signature = _pipelineSignature(self._graphic, self._controls)   # G-14: one pass per change
         if signature is None or signature != getattr(self, '_lastPipelineSignature', None):
+            self._updateLookupTable(); self._view.refresh()    # RG-65: the legend first, the data may take long
             for control in list(self._controls.values()):
                 await control.updateScaffoldInfo()
             self._updateLookupTable()
@@ -682,7 +690,8 @@ class VisualReportView(RenderingView):
         self._vectorsPanelAction.setVisible(single)
         self._exportPathlinesAction.setVisible(single and controls[0].streamlinesOn)
 
-        self._menu.exec(pos)
+        from foamflow.view.results.graphics import legends_on_view
+        legends_on_view.withShareActions(self._menu, getattr(controls[0], '_graphic', None) or self._graphic).exec(pos)
 
     def _showContextMenu(self, pos):
         self._executeContextMenu(self._treeWidget.mapToGlobal(pos))
@@ -693,7 +702,7 @@ class VisualReportView(RenderingView):
         x = pos.x() * ratio
         y = (self._view.height() - pos.y() - 1) * ratio
         actor = self._view.pickActor(x, y)
-        if actor:
+        if actor and _isOwnRow(self, actor):
             self._actorPicked(actor, False, True)
             self._executeContextMenu(self._view.mapToGlobal(pos))
         else:
@@ -708,7 +717,8 @@ class VisualReportView(RenderingView):
             from foamflow.view.results.graphics import viewport_interaction as _vpa; _vpa.extendSceneMenu(self, menu)  # P4 vpa
             menu.exec(globalPos)
             return
-        menu.addAction(self.tr('Time / Animation...'), self._openTimeToolbar)
+        from foamflow.view.results.graphics import time_playback
+        time_playback.fillMenu(menu.addMenu(self.tr('Time / Animation')), self, self.tr)
         menu.addSeparator()
         from foamflow.view.results.workspace.graphic_custom import gateDataEntry; gateDataEntry(menu.addAction(self.tr('Particle tracks...'), self._openParticlesPanel), 'particleTracks')  # OLD-P3-D3
         gateDataEntry(menu.addAction(self.tr('Zone Surfaces...'), self._openZonesPanel), 'custom:zone')  # OLD-P3-D5
@@ -756,8 +766,8 @@ class VisualReportView(RenderingView):
         menu.addAction(self.tr('Annotations...'), self._openAnnotationsDialog)
         menu.addAction(self.tr('Lights...'), self._openLightsDialog)
         menu.addAction(self.tr('Volume Rendering...'), self._openVolumeDialog)  # P4 GFX-25
-        menu.addAction(self.tr('Import ParaView Colormap (.json)...'), self._importColormap)
-        logAction = menu.addAction(self.tr('Log-scale Colormap'))
+        menu.addAction(self.tr('Import ParaView Colour Map (.json)...'), self._importColormap)
+        logAction = menu.addAction(self.tr('Log-scale Colour Map'))
         logAction.setCheckable(True)
         logAction.setChecked(_p.getBool(self._graphic.renderOptions, 'colormap.log'))
         logAction.toggled.connect(self._toggleLogColormap)
@@ -783,11 +793,10 @@ class VisualReportView(RenderingView):
                                             self._videoController,
                                             applyTime=self._applyGlobalGraphicTime,
                                             controller=controller)
+            self._timeToolbar.useAsTools()        # RG-88: no window; the time bar's menu uses it
         else:
             self._timeToolbar.setController(controller)   # no-op when current
         self._timeToolbar.syncRecordingState()
-        self._timeToolbar.show()
-        self._timeToolbar.raise_()
 
     # Public entry points used by the Results workspace (Fluent rework,
     # increment 4): the workspace embeds this view and drives Scene / Animations
@@ -841,6 +850,7 @@ class VisualReportView(RenderingView):
         if sceneManager is not None and hasattr(sceneManager, 'updateTime'):
             sceneManager.updateTime(float(timeValue))
             await self._refreshOilFlowNow()   # W2-H item 1: oil flow is a scene item
+            await _retimeOverlayParts(self)
         return applied
 
     def openSceneMenu(self, globalPos=None):
@@ -1052,20 +1062,20 @@ class VisualReportView(RenderingView):
         dialog.open()
 
     def _applyPublicationPreset(self):
-        self._sceneManager.applyBackgroundPreset('white-paper')
-        self._graphic.renderOptions['scene.background'] = 'white-paper'
-        self._graphic.renderOptions['colormap.orientation'] = 'horizontal'
-        self._graphic.renderOptions['colormap.x'] = '0.30'
-        self._graphic.renderOptions['colormap.y'] = '0.03'
-        self._graphic.renderOptions['colormap.w'] = '0.40'
-        self._graphic.renderOptions['colormap.h'] = '0.08'
-        for control in self._controls.values():
-            control.displayItem.edges = True
-            control.displayItem.properties['edge.color'] = '#000000'
-            control._applyDisplayMode()
-        _gfx.save(self._graphic)
-        self._updateLookupTable()
-        self._view.refresh()
+        """RG-114: white paper, no cell edges, the legends beside the model; the parts are in
+        publication_preset.
+
+        One click changed the background, every cell edge (black lines on a fine
+        mesh hide the colours) and the legend place, and nothing gave them back:
+        the look before is kept, and `_undoPublicationPreset` restores it.
+        """
+        from foamflow.view.results.graphics import publication_preset
+        publication_preset.apply(self)
+
+    def _undoPublicationPreset(self) -> bool:
+        """Back to the look before the preset, in one step."""
+        from foamflow.view.results.graphics import publication_preset
+        return publication_preset.undo(self)
 
     def _toggleStamp(self, on):
         """R5-T2: case + time auto-stamp; updated by the time toolbar."""
@@ -1087,7 +1097,7 @@ class VisualReportView(RenderingView):
             return self._sceneManager.setTimeStamp(None)
         self._sceneManager.setTimeStamp(st.stampText(self._graphic, st._caseName(), st.P.getBool(props, 'scene.stamp.case', True), st.P.getBool(props, 'scene.stamp.time', True)))  # noqa: E501
         stamp, corner = getattr(self._sceneManager, '_timeStamp', None), props.get('scene.stamp.corner')
-        if stamp is not None and corner in st.CORNER_KEYS: st.placeInCorner(stamp, corner, 0)  # noqa: E701
+        if stamp is not None: st.placeInCorner(stamp, corner if corner in st.CORNER_KEYS else 'bottom-left', 0)  # noqa: E701
 
     def _toggleLogColormap(self, on):
         self._graphic.renderOptions['colormap.log'] = 'true' if on else 'false'
@@ -1117,7 +1127,7 @@ class VisualReportView(RenderingView):
         import json
         from PySide6.QtWidgets import QFileDialog, QMessageBox
         fileName, _ = QFileDialog.getOpenFileName(
-            self, self.tr('Import Colormap'), '', 'ParaView colormap (*.json)')
+            self, self.tr('Import Colour Map'), '', 'ParaView colour map (*.json)')
         if not fileName:
             return
         try:
@@ -1126,7 +1136,7 @@ class VisualReportView(RenderingView):
             rgbPoints, presetName = _gfxRules.read_colormap_preset(fileName)
             preset = {'Name': presetName}
         except Exception as exc:
-            QMessageBox.warning(self, self.tr('Import Colormap'),
+            QMessageBox.warning(self, self.tr('Import Colour Map'),
                                 self.tr('Could not read preset: {}').format(exc))
             return
         self._graphic.renderOptions['colormap.imported'] = json.dumps(rgbPoints)
@@ -1185,6 +1195,7 @@ class VisualReportView(RenderingView):
         W2-E B-22: ``quiet`` (restore) logs instead of opening a modal."""
         from PySide6.QtWidgets import QMessageBox
         from foamflow.base.render.sources import SetsVtkSource
+        from foamflow.view.results.graphics import graphic_eye
         from foamflow.services.results import result_files
         pp = result_files.post_processing_root()   # W3-B / D-28
         setsDirs = SetsVtkSource.discover(pp)
@@ -1206,7 +1217,10 @@ class VisualReportView(RenderingView):
             item = SetsVtkSource(setsDir, name=key)
             self._sceneManager.addItem(key, item)
             item.setColorField(getSolverFieldName(self._graphic.field), self._lookupTable)
+            graphic_eye.takeSceneRange(self._graphic, item)
         self._graphic.renderOptions['setsVtk.enabled'] = 'true'
+        graphic_eye.syncScene(self._graphic, self._sceneManager)
+        self._updateLookupTable()
         if not quiet:  # the "load all" menu action draws every directory
             self._graphic.renderOptions.pop('setsVtk.dirs', None)
         _gfx.save(self._graphic)
@@ -1222,8 +1236,8 @@ class VisualReportView(RenderingView):
             self._updateStamp()
             self._applyLights()
             bg = self._graphic.renderOptions.get('scene.background')
-            if bg:
-                self._sceneManager.applyBackgroundPreset(bg)
+            if bg or getattr(self._view.renderer(), '_ffBackground', None):      # the last graphic's own is not kept
+                self._sceneManager.applyBackgroundPreset(bg or 'default')
             if propsutil0.getBool(self._graphic.renderOptions, 'views.parallel'):
                 self._sceneManager.setParallelProjection(True)
             if self._graphic.renderOptions.get('viewports.layout'):
@@ -1440,11 +1454,11 @@ class VisualReportView(RenderingView):
             lookupTable = vtkLookupTable()
             scalarBar = vtkScalarBarActor()
             scalarBar.SetLookupTable(lookupTable)
-            scalarBar.UnconstrainedFontSizeOn()
+            scalarBar.UnconstrainedFontSizeOn(); _legendFonts(scalarBar)
             self._graphicLookupTables[uid] = lookupTable
             self._overlayGraphics[uid] = graphic
             self._overlayScalarBars[uid] = scalarBar
-            self._graphicLegendVisible[uid] = True
+            self._graphicLegendVisible[uid] = True; self.__dict__.get('_sceneHidden', set()).discard(uid)
             self._view.renderer().AddActor2D(scalarBar)
             self._updateLookupTable(graphic, lookupTable, scalarBar)
             controls = []
@@ -1453,6 +1467,7 @@ class VisualReportView(RenderingView):
                 controls.append(self._createDisplayControl(item, graphic))
             self._overlayGraphicControls[uid] = controls
             _connectOverlaySignals(self, graphic)   # W2-E A-16
+            _drawOverlayParts(self, graphic); _followShownTime(self, graphic); self.__dict__['_legendFront'] = uid
             self._restackScalarBars()
             self._view.refresh()
             return True
@@ -1464,27 +1479,35 @@ class VisualReportView(RenderingView):
 
     def applyGraphicDisplayProperties(self, graphicUuid: UUID, *, visible=True,
                                       opacity=1.0) -> bool:
+        from foamflow.view.results.graphics import graphic_eye
         matched = False
         for control in self._controls.values():
             if getattr(control, 'graphicUuid', None) == graphicUuid:
                 control.applySceneDisplay(visible=visible, opacity=opacity)
+                graphic = getattr(control, '_graphic', None)
                 matched = True
+        parts = _viewGraphic(self, graphicUuid)
+        if parts is not None and (graphic_eye.hasSceneParts(parts) or graphic_eye.hasParticles(parts)):
+            from foamflow.view.results.graphics import overlay_parts
+            scene = self._sceneManager if parts is self._graphic else overlay_parts.layer(self, graphicUuid)
+            graphic_eye.syncScene(parts, scene, visible)
+            if not matched:
+                graphic, matched = parts, True
         if matched:
             self._graphicLegendVisible[graphicUuid] = bool(visible)
-            if self._graphic is not None and graphicUuid == self._graphic.uuid:
-                if visible and self._legendsVisible:
-                    self._colormap.On()
-                else:
-                    self._colormap.Off()
-            actor = self._overlayScalarBars.get(graphicUuid)
-            if actor is not None:
-                actor.SetVisibility(bool(visible and self._legendsVisible))
+            hidden = self.__dict__.setdefault('_sceneHidden', set())
+            (hidden.discard if visible else hidden.add)(graphicUuid)
+            _rescaleGroup(self, graphic)
+            if visible and graphic is not None:
+                applyLegendVisibility(self, graphic)
+            if visible and graphic is not None and graphic_eye.isShown(graphic):
+                self._drawMissingParts(graphicUuid)
             self._restackScalarBars()
             self._view.refresh()
         return matched
 
     def _removeOverlayLegend(self, uid: UUID) -> None:
-        _disconnectOverlaySignals(self, uid)   # W2-E A-16
+        _disconnectOverlaySignals(self, uid); _clearOverlayParts(self, uid)   # W2-E A-16
         actor = self._overlayScalarBars.pop(uid, None)
         if actor is not None:
             try:
@@ -1503,17 +1526,6 @@ class VisualReportView(RenderingView):
     def setLegendsVisible(self, visible: bool) -> None:
         """Viewport-toolbar global legend toggle."""
         self._legendsVisible = bool(visible)
-        if self._graphic is not None:
-            primaryVisible = self._graphicLegendVisible.get(
-                self._graphic.uuid, True)
-            if self._legendsVisible and primaryVisible:
-                self._colormap.On()
-            else:
-                self._colormap.Off()
-        for uid, actor in self._overlayScalarBars.items():
-            actor.SetVisibility(bool(
-                self._legendsVisible
-                and self._graphicLegendVisible.get(uid, True)))
         self._restackScalarBars()
         self._view.refresh()
 
@@ -1523,51 +1535,8 @@ class VisualReportView(RenderingView):
         GH RT T4: a primary legend with a stored placement (orientation,
         position) keeps it and the others stack around it; the automatic ones
         stack inside CLEAR (the canvas not under a floating sheet)."""
-        entries = []
-        avoid = []
-        if (self._graphic is not None and self._legendsVisible
-                and self._graphicLegendVisible.get(self._graphic.uuid, True)):
-            options = getattr(self._graphic, 'renderOptions', None) or {}
-            if legend_layout.isUserPlaced(options):
-                representation = self._colormap.GetScalarBarRepresentation()
-                _orientation, *rect = _placeStored(representation, options)
-                avoid.append(rect)
-            else:
-                entries.append(('primary', self._colormap))
-        for uid, actor in self._overlayScalarBars.items():
-            if (self._legendsVisible
-                    and self._graphicLegendVisible.get(uid, True)):
-                entries.append((uid, actor))
-        shown = bool(self._legendsVisible and self._graphic is not None
-                     and self._graphicLegendVisible.get(self._graphic.uuid, True))
-        for control in getattr(self, '_controls', {}).values():     # R5-GFX-05: arrows' own legend
-            bar = getattr(control, '_vectorLegend', None)
-            if bar is not None:
-                bar.SetVisibility(int(shown))
-                if shown:
-                    entries.append((('arrows', id(control)), bar))
-            # GH LX (RS B3): the lines' own legend (time of flight / seed ID)
-            bar = getattr(control, '_streamLegend', None)
-            if bar is not None:
-                lines = getattr(control, '_streamActor', None)
-                visible = shown and lines is not None and bool(lines.GetVisibility())
-                bar.SetVisibility(int(visible))
-                if visible:
-                    entries.append((('lines', id(control)), bar))
-        entries.extend(_particleBarEntries(self))      # FF-0751: dpm particle / track bars
-        # R5-SCN-04: right of the axis triad (viewport 0..0.18); GH RT T4: inside CLEAR
-        slots = legend_layout.stackSlots(len(entries), legend_layout.clearFractions(), avoid)
-        for (key, scalarBar), (x, y, w, h) in zip(entries, slots):
-            if key == 'primary':
-                representation = scalarBar.GetScalarBarRepresentation()
-                representation.SetOrientation(VTK_ORIENT_HORIZONTAL)
-                representation.SetPosition(x, y)
-                representation.SetPosition2(w, h)
-            else:
-                scalarBar.SetOrientationToHorizontal()
-                scalarBar.SetPosition(x, y)
-                scalarBar.SetWidth(w)
-                scalarBar.SetHeight(h)
+        from foamflow.view.results.graphics import legends_on_view
+        legends_on_view.restack(self)
 
     def _legendBars(self):
         """(vtkScalarBarActor, renderOptions) for every legend on this canvas."""
@@ -1580,10 +1549,10 @@ class VisualReportView(RenderingView):
             graphic = overlays.get(uid)
             out.append((actor, getattr(graphic, 'renderOptions', None) or {}))
         for control in getattr(self, '_controls', {}).values():
-            bar = getattr(control, '_vectorLegend', None)
-            if bar is not None:
-                graphic = getattr(control, '_graphic', None)
-                out.append((bar, getattr(graphic, 'renderOptions', None) or {}))
+            for bar in (getattr(control, '_vectorLegend', None), getattr(control, '_streamLegend', None)):
+                if bar is not None:
+                    graphic = getattr(control, '_graphic', None)
+                    out.append((bar, getattr(graphic, 'renderOptions', None) or {}))
         return out + [(bar, {}) for _key, bar in _particleBarEntries(self)]   # FF-0751
 
     def _applyLegendTextColour(self, *_args) -> None:
@@ -1652,9 +1621,9 @@ class VisualReportView(RenderingView):
 
         self._opacityAction: QAction = menu.addAction(self.tr('Opacity'), self._openOpacityDialog)
 
-        self._colorAction: QAction = menu.addAction(self.tr('Color'), self._openColorDialog)
+        self._colorAction: QAction = menu.addAction(self.tr('Colour'), self._openColorDialog)
 
-        self._colorModeMenu: QMenu = menu.addMenu(self.tr('Color Mode'))
+        self._colorModeMenu: QMenu = menu.addMenu(self.tr('Colour Mode'))
 
         self._solidColorAction: QAction = self._colorModeMenu.addAction(self.tr('Solid'), self._solidColorMode)
         self._solidColorAction.setCheckable(True)
@@ -1697,7 +1666,7 @@ class VisualReportView(RenderingView):
         self._pathlinesPanelAction: QAction = menu.addAction(
             self.tr('Streamline options...'), self._openPathlinesPanel)
         self._vectorsPanelAction: QAction = menu.addAction(
-            self.tr('Vector Options...'), self._openVectorsPanel)
+            self.tr('Vector options...'), self._openVectorsPanel)
         self._filtersPanelAction: QAction = menu.addAction(
             self.tr('Filters && Contours...'), self._openFiltersPanel)
         self._exportPathlinesAction: QAction = menu.addAction(
@@ -1949,7 +1918,8 @@ class VisualReportView(RenderingView):
             return False
         for did in list(self._overlayGraphicControls.pop(uid, [])):
             self.removeDisplayControl(did)
-        self._removeOverlayLegend(uid)
+        gone = self._overlayGraphics.get(uid)
+        self._removeOverlayLegend(uid); _rescaleGroup(self, gone)
         self._restackScalarBars()
         self._view.refresh()
         return True
@@ -2025,8 +1995,25 @@ def _connectOverlaySignals(view, graphic) -> None:
         view._syncViewports()
         view._view.refresh()
 
+    async def updated(_uuid):
+        """RG-65: an edit of an overlaid graphic reaches its legend and its parts too."""
+        controls = {did: view._controls[did] for did in view._overlayGraphicControls.get(uid, [])
+                    if did in view._controls}
+        signature = _pipelineSignature(graphic, controls)
+        if signature is None or signature != view.__dict__.setdefault('_overlaySignatures', {}).get(uid):
+            view._updateLookupTable(graphic)
+            view._view.refresh()
+            for control in controls.values():
+                await control.updateScaffoldInfo()
+            if uid not in view._overlayGraphicControls:
+                return
+            view._updateLookupTable(graphic)
+            view._overlaySignatures[uid] = signature
+        view._view.refresh()
+
     pairs = []
-    for signal, slot in ((getattr(graphic, 'displayItemAdded', None), added),
+    for signal, slot in ((getattr(graphic, 'instanceUpdated', None), updated),
+                         (getattr(graphic, 'displayItemAdded', None), added),
                          (getattr(graphic, 'displayItemRemoving', None), removing)):
         if signal is not None:
             signal.asyncConnect(slot)
@@ -2253,7 +2240,7 @@ def _autoUnitTitle(graphic, title: str) -> str:
         if display.kinematic and title.startswith(text):   # GH U-2: the switch is on
             kinematic = _legendUnits.field_units.kinematicText(text)
             title, text = kinematic + title[len(text):], kinematic
-        return vector_colour.titleWithAutoUnit(title, text, display.unit)
+        return vector_colour.titleWithAutoUnit(title, text, '' if display.unit == '-' else display.unit)
     except Exception:   # noqa: BLE001 - a missing unit never breaks the legend
         logger.debug('legend unit not found', exc_info=True)
         return title
@@ -2461,8 +2448,8 @@ class GraphicViewsProvider:
     def showTimeToolbar(self, graphic=None) -> dict:
         view = self.view(graphic)
         view._openTimeToolbar()
-        bar = getattr(view, '_timeToolbar', None)
-        return {'shown': bar is not None and bar.isVisible()}
+        from foamflow.view.results.graphics.time_strip import revealTimeStrip
+        return {'shown': revealTimeStrip(view)}
 
     # -- results.graphic_view.oil_flow / oil_flow_clear (Oil-flow (wall) pathlines...)
     @staticmethod
@@ -2605,8 +2592,10 @@ class GraphicViewsProvider:
 
     # -- results.graphic_view.tool_cancel (Esc: leave the active tool)
     def cancelTool(self, graphic=None) -> dict:
-        _view, tools = self._tools(graphic)
+        view, tools = self._tools(graphic)
         tools.cancelTool()
+        from foamflow.view.results.graphics.time_playback import stopOrbit
+        stopOrbit(view)
         return {'tool': tools.tool()}
 
     # -- results.graphic_view.shortcuts / shortcut_press (Keyboard Shortcuts, the letter keys)
@@ -2673,13 +2662,14 @@ class GraphicViewsProvider:
 
     @staticmethod
     def _playback(controller) -> dict:
-        return {'playing': bool(controller.isPlaying()), 'loop': bool(controller.isLoop()),
+        return {'playing': bool(controller.isPlaying() or controller.isPreparing()), 'loop': bool(controller.isLoop()),
                 'fps': float(controller.fps()), 'play_mode': controller.playMode(),
                 'follow_latest': bool(controller.isFollowLatest()), 'index': int(controller.currentIndex()),
-                'count': int(controller.count()), 'time': controller.timeText()}
+                'count': int(controller.count()), 'time': controller.timeText(),
+                'colour_range': str(controller.playbackRange())}
 
     def setPlayback(self, play=None, loop=None, fps=None, play_mode=None, follow_latest=None,
-                    graphic=None) -> dict:
+                    colour_range=None, graphic=None) -> dict:
         _view, controller = self._controller(graphic)
         if fps is not None:
             controller.setFps(float(fps))
@@ -2689,7 +2679,9 @@ class GraphicViewsProvider:
             controller.setPlayMode(play_mode)
         if follow_latest is not None:
             controller.setFollowLatest(bool(follow_latest))
-        if play is not None and bool(play) != bool(controller.isPlaying()):
+        if colour_range is not None:
+            controller.setPlaybackRange(colour_range)
+        if play is not None and bool(play) != bool(controller.isPlaying() or controller.isPreparing()):
             controller.play() if play else controller.pause()
         return self._playback(controller)
 
@@ -2706,13 +2698,9 @@ class GraphicViewsProvider:
         renderer = view._sceneManager.renderer()
         frames = 0
         if kind == 'orbit':
-            from foamflow.view.results.graphics.scene_tools import makeOrbitFrames, orbitFramesOf
-            for _ in makeOrbitFrames(renderer, nFrames=orbitFramesOf(g)):
-                view._view.refresh()
-                if video is not None and video.recording:
-                    video.grab()
-                frames += 1
-                await asyncio.sleep(0)
+            from foamflow.view.results.graphics.scene_tools import orbitFramesOf
+            from foamflow.view.results.graphics.time_playback import orbitFrames
+            frames = await orbitFrames(renderer, orbitFramesOf(g), view._view.refresh, video, view)
             return {'kind': kind, 'frames': frames}
         from foamflow.base.graphic import props_xml as P
         from foamflow.base.render.animation import CameraAnimator, CameraKeyframe
@@ -2954,7 +2942,9 @@ def _particleBarEntries(view) -> list:
     out = []
     if scene is None:
         return out
-    for key in (ITEM_KEY, TRACKS_KEY):
+    from foamflow.view.results.graphics.overlay_parts import split
+    others = [k for k in getattr(scene, 'items', dict)() if split(k)[0] and split(k)[1] in (ITEM_KEY, TRACKS_KEY)]
+    for key in (ITEM_KEY, TRACKS_KEY, *others):
         item = scene.item(key)
         bar = getattr(item, 'scalarBarActor', None) if item is not None else None
         if bar is not None:
@@ -2965,9 +2955,10 @@ def _particleBarEntries(view) -> list:
 def _restackOnNewParticleBars(view) -> None:
     """Before a render: restack once when the set of particle bars changed
     (built, rebuilt or removed by applyParticleOptions)."""
-    ids = tuple(id(bar) for _key, bar in _particleBarEntries(view))
-    if ids != getattr(view, '_particleBarIds', ()):
-        view._particleBarIds = ids
+    from foamflow.view.results.graphics import legends_on_view
+    now = legends_on_view.state(view)
+    if now != getattr(view, '_legendState', ()):
+        view._legendState = now
         view._restackScalarBars()
 
 
@@ -3156,7 +3147,9 @@ def _tellEmptyPlaneCuts(self) -> None:
         from foamflow.base.scaffold import plane_cut
         from foamflow.services.results.results_service import ResultsService
         from foamflow.view.results.graphics import results_notice
-        for record in plane_cut.emptyPlaneCuts(graphic):
+        from foamflow.view.results.workspace import empty_cut_notice
+        records = plane_cut.emptyPlaneCuts(graphic); empty_cut_notice.sync(self, records)  # RG-149  # noqa: E702
+        for record in records:
             if ResultsService.instance().notice_once(plane_cut.noticeKey(graphic, record)):
                 results_notice.tell(f"Graphic '{graphic.name}', surface '{record['name']}': "
                                     f"{record['reason']}", self)
@@ -3176,7 +3169,7 @@ def _v3BuildGraphicControls(self, graphic, *, fit=False) -> None:
 
 
 async def _v3ScaffoldUpdated(self, uuid):
-    await _v3ScaffoldUpdatedBase(self, uuid)
+    await _v3ScaffoldUpdatedBase(self, uuid); await _updateOtherDrawings(self, uuid)
     self._tellEmptyPlaneCuts()
 
 
@@ -3201,3 +3194,278 @@ VisualReportView._buildGraphicControls = _v3BuildGraphicControls
 VisualReportView._scaffoldUpdated = _v3ScaffoldUpdated
 VisualReportView._reportUpdated = _v3ReportUpdated
 VisualReportView._displayItemAdded = _v3DisplayItemAdded
+
+
+import weakref  # noqa: E402
+from foamflow.base.graphic import graphics_db  # noqa: E402
+
+# R11.26: the open views, for the graphics that are not on screen when a surface moves (graphics_db._surfaceMoved).
+_OPEN_VIEWS = weakref.WeakSet()
+_connectSignalsSlotsUnlisted = VisualReportView._connectSignalsSlots
+
+
+def _connectSignalsSlotsListed(self):
+    _connectSignalsSlotsUnlisted(self)
+    _OPEN_VIEWS.add(self)
+
+
+def _drawnItems(surface: UUID) -> set:
+    out = set()
+    for view in list(_OPEN_VIEWS):
+        control = view._controls.get(view._scaffold2displayControl.get(surface))
+        if control is not None:
+            out.add(id(control.displayItem))
+    return out
+
+
+VisualReportView._connectSignalsSlots = _connectSignalsSlotsListed
+graphics_db.drawnItems = _drawnItems
+
+
+#: ``point -> bool``: the right-click is on a surface sheet, whose own menu opens (workspace.pick_to_select).
+sheetUnder = None
+_showContextMenuOnGraphics = VisualReportView._showContextMenuOnRenderingView
+
+
+def _showContextMenuUnlessSheet(self, pos):
+    from foamflow.view.results.graphics import legends_on_view
+    legend = legends_on_view.hit(self, pos)
+    if legend is not None and legend.graphic is not None:
+        self._legendMenu = legends_on_view.legendMenu(self, legend)
+        self._legendMenu.popup(self._view.mapToGlobal(pos))
+    elif sheetUnder is None or not sheetUnder(pos):
+        _showContextMenuOnGraphics(self, pos)
+
+
+VisualReportView._showContextMenuOnRenderingView = _showContextMenuUnlessSheet
+
+
+def _legendFonts(bar) -> None:
+    """The first legend's fonts on every other one (they were in VTK's bold italic Arial)."""
+    for look, name, size in ((bar.GetTitleTextProperty(), 'Pretendard-Bold.ttf', 15),
+                             (bar.GetLabelTextProperty(), 'PretendardVariable.ttf', 13)):
+        look.SetFontFamily(VTK_FONT_FILE)
+        look.SetFontFile(str(resource.file(name)))
+        look.SetFontSize(size)
+        look.BoldOff()
+        look.ItalicOff()
+        look.ShadowOff()
+
+
+# ---- R11.26: the eye of a graphic (RG-53/54/110/122) and one reset for a closed project (RG-128) ---- #
+def _controlsOf(view, uid) -> list:
+    return [c for c in view._controls.values() if getattr(c, 'graphicUuid', None) == uid]
+
+
+def _viewGraphic(view, uid):
+    if view._graphic is not None and view._graphic.uuid == uid:
+        return view._graphic
+    return view._overlayGraphics.get(uid)
+
+
+def _setGraphicShown(self, uid, shown: bool) -> bool:
+    """The one switch of a graphic: faces, arrows, lines, particles, labels and legend together. Writes the eye into
+    the graphic; the caller saves it."""
+    from foamflow.view.results.graphics import graphic_eye
+    graphic = _viewGraphic(self, uid)
+    if graphic is None:
+        return False
+    graphic_eye.setShown(graphic, shown)
+    self.syncGraphicShown(uid)
+    return True
+
+
+def _graphicShown(self, uid) -> bool:
+    from foamflow.view.results.graphics import graphic_eye
+    graphic = _viewGraphic(self, uid)
+    return graphic is not None and self._graphicLegendVisible.get(uid) is not None and graphic_eye.isShown(graphic)
+
+
+def _syncGraphicShown(self, uid) -> None:
+    """Draw ``uid`` as its eye says (after the eye was written into the graphic)."""
+    from foamflow.view.results.graphics import graphic_eye
+    graphic = _viewGraphic(self, uid)
+    if graphic is None:
+        return
+    for control in _controlsOf(self, uid):
+        graphic_eye.sync(control)
+        control._updateColorColumn()
+    self._drawMissingParts(uid)
+    if not (graphic_eye.hasSceneParts(graphic) or graphic_eye.hasParticles(graphic)):
+        pass
+    elif graphic is self._graphic:
+        _syncParticles(self, graphic, self._sceneManager)
+        graphic_eye.syncScene(graphic, self._sceneManager)
+    else:
+        from foamflow.view.results.graphics import overlay_parts
+        _syncParticles(self, graphic, overlay_parts.layer(self, uid))
+        graphic_eye.syncScene(graphic, overlay_parts.layer(self, uid))
+    self._graphicLegendVisible[uid] = True
+    self.__dict__.get('_sceneHidden', set()).discard(uid)
+    applyLegendVisibility(self, graphic)
+    _rescaleGroup(self, graphic)
+    self._restackScalarBars()
+    self._view.refresh()
+
+
+def _rescaleGroup(view, graphic) -> None:
+    """A shared scale covers the shown members: one more or one less changes the range."""
+    from foamflow.base.graphic import colour_sharing
+    from foamflow.view.results.graphics.colormap_view_hooks import viewGraphics
+    if graphic is not None and colour_sharing.groupOf(graphic):
+        primary = getattr(getattr(view, '_graphic', None), 'uuid', None)
+        for member in colour_sharing.members(graphic, viewGraphics(view)):
+            if member.uuid == primary or member.uuid in view._graphicLookupTables:   # RG-206: only those still drawn here
+                view._updateLookupTable(member)
+
+
+def _drawMissingParts(self, uid) -> None:
+    """Arrows or lines of a graphic that was opened with its eye off are built now."""
+    from foamflow.core_utils import tasks
+    from foamflow.view.results.graphics import graphic_eye
+    for control in _controlsOf(self, uid):
+        if hasattr(control, '_displayItem') and graphic_eye.missingParts(control):
+            try:
+                running = [t for t in self.__dict__.get('_partTasks', []) if not t.done()]
+                self._partTasks = running + [tasks.spawn(control.executePipeline(), owner=self,
+                                                         name='draw the parts of a graphic')]
+            except RuntimeError:        # no event loop: the next pipeline run draws them
+                logger.debug('no event loop to draw the missing parts', exc_info=True)
+
+
+def _drawOverlayParts(view, graphic) -> None:
+    from foamflow.view.results.graphics import overlay_parts
+    overlay_parts.draw(view, graphic)
+
+
+def _clearOverlayParts(view, uid) -> None:
+    from foamflow.view.results.graphics import overlay_parts
+    overlay_parts.clear(view, uid)
+
+
+async def _retimeOverlayParts(view) -> None:
+    from foamflow.view.results.graphics import overlay_parts
+    await overlay_parts.retime(view)
+
+
+def _syncParticles(view, graphic, scene) -> None:
+    from foamflow.view.results.graphics import graphic_eye
+    from foamflow.view.results.graphics.particles_panel import ITEM_KEY, TRACKS_KEY, applyParticleOptions
+    if not graphic_eye.hasParticles(graphic):
+        return
+    if (scene.item(ITEM_KEY) is not None, scene.item(TRACKS_KEY) is not None) == graphic_eye.particleParts(graphic):
+        return
+    from foamflow.services.results import result_files
+    try:
+        applyParticleOptions(graphic, scene, result_files.case_root())
+    except Exception:   # noqa: BLE001 - a missing particle file never stops the eye
+        logger.warning('particles could not follow the eye', exc_info=True)
+
+
+def _resetForClosedProject(self) -> None:
+    """Nothing of the closed project stays on the persistent canvas."""
+    from foamflow.view.results.graphics import particles_panel
+    if self._graphic is not None:
+        self.unbindGraphic()
+    particles_panel.detachLegends(self._sceneManager)
+    self.clearBaseMesh(refresh=False)
+    self._sceneManager.setParallelProjection(False)
+    self._view._applyThemeBackground()
+    for name in ('_legendFront', '_sceneHidden', '_legendSuffix', '_legendSignature', '_legendState'):
+        self.__dict__.pop(name, None)
+    self._restackScalarBars()
+    self._view.refresh()
+
+
+VisualReportView.setGraphicShown = _setGraphicShown
+VisualReportView.graphicShown = _graphicShown
+VisualReportView.syncGraphicShown = _syncGraphicShown
+VisualReportView._drawMissingParts = _drawMissingParts
+VisualReportView.resetForClosedProject = _resetForClosedProject
+
+
+def _installLegendClicks(view) -> None:
+    from foamflow.view.results.graphics import legends_on_view
+    legends_on_view.install(view)
+
+
+# R11.26: the case/time stamp takes the same colour as the legend texts, so it reads on any background.
+_legendTextColourOnly = VisualReportView._applyLegendTextColour
+
+
+def _legendAndStampTextColour(self, *args) -> None:
+    _legendTextColourOnly(self, *args)
+    try:
+        scene_tools.tintStamp(self, legend_layout.textColourFor(self._view.renderer().GetBackground()))
+    except Exception:   # noqa: BLE001 - a text colour never stops a render
+        logger.debug('stamp text colour not applied', exc_info=True)
+
+
+VisualReportView._applyLegendTextColour = _legendAndStampTextColour
+
+
+# R11.26 RG-71: one editor. The right-click windows that repeated the graphic editor open it on the matching tab.
+def _installOneEditor() -> None:
+    from foamflow.view.results.workspace import page_layout
+    page_layout.installOnView(VisualReportView)
+
+
+_installOneEditor()
+
+
+def _isOwnRow(view, actor) -> bool:
+    """``actor`` is a part of a graphic on the view; the case walls and marks are not: they give the scene menu."""
+    try:
+        return UUID(actor.GetObjectName()) in view._controls
+    except (ValueError, TypeError):
+        return False
+
+
+async def _updateOtherDrawings(view, uuid) -> None:
+    """A changed surface is redrawn by every graphic on the view that uses it: ``_scaffold2displayControl`` knows
+    only the first graphic's, so a second graphic kept the old plane."""
+    if _SUPPRESSED_SCAFFOLD_UPDATES.get(uuid, 0) > 0:
+        return
+    own = view._scaffold2displayControl.get(uuid)
+    scaffold = ScaffoldsDB().findScaffold(uuid)
+    if scaffold is None:
+        return
+    drawn = False
+    for did, control in list(view._controls.items()):
+        item = getattr(control, 'displayItem', None)
+        mesh = getattr(getattr(control, '_graphic', None), 'polyMesh', None)
+        if did == own or mesh is None or getattr(item, 'scaffoldUuid', None) != uuid:
+            continue
+        item.dataSet = await scaffold.getDataSet(mesh)
+        if view._controls.get(did) is control:          # still on the view after the cut
+            await control.updateScaffoldInfo()
+            drawn = True
+    if drawn:
+        view._view.refresh()
+
+
+# RG-158 (R11.26): a graphic opens at the latest time. Added to a view whose time bar stands at another
+# time it kept its own: two times in one picture, one of them unlabelled.
+def _followShownTime(view, graphic) -> None:
+    """Bring a graphic just added to ``view`` to the time the view shows."""
+    active = getattr(view, '_graphic', None)
+    shown = getattr(active, 'time', None)
+    if not isinstance(shown, str) or not isinstance(getattr(graphic, 'time', None), str) or graphic.time == shown:
+        return
+    from foamflow.core_utils import tasks
+    uid = graphic.uuid
+
+    async def follow():
+        previous, graphic.time = graphic.time, shown
+        await _readGraphicAtTime(graphic, previous)
+        if view._overlayGraphics.get(uid) is not graphic or graphic.time != shown:
+            return          # taken off the view, or the bar moved on meanwhile
+        for did in tuple(view._overlayGraphicControls.get(uid, ())):
+            control = view._controls.get(did)
+            if control is not None:
+                await control.updateScaffoldInfo()
+        view._updateLookupTable(graphic)
+        _drawOverlayParts(view, graphic)
+        view._view.refresh()
+
+    tasks.spawn(follow(), owner=view, name='added graphic follows the shown time')

@@ -4,17 +4,16 @@
 A plane clip uses the shared ``PlaneManipulator`` (GH S18 / WC): the sheet is
 sized to the data and the origin is never clamped.  While the plane is
 dragged the control's props are clipped by their mappers (``ClipPreview``);
-the exact clip runs once, on release, and replaces the preview.  Box and
-sphere clips keep the stock VTK widgets.
+the exact clip runs once, on release, and replaces the preview.  A box
+clip keeps the stock VTK widget; a sphere has a dot at its centre and on its rim.
 """
 from __future__ import annotations
 
 import logging
 
 from vtkmodules.vtkCommonCore import vtkCommand
-from vtkmodules.vtkInteractionWidgets import (vtkBoxRepresentation, vtkBoxWidget2,
-                                              vtkSphereRepresentation,
-                                              vtkSphereWidget2)
+from vtkmodules.vtkInteractionWidgets import vtkBoxRepresentation, vtkBoxWidget2
+from widgets.rendering.sphere_handles import SphereHandles
 
 from foamflow.base.graphic import props_xml as P
 from foamflow.base.render.interaction.preview_clip import ClipPreview
@@ -91,11 +90,9 @@ class ClipWidgetController:
             rep.PlaceWidget(P.getFloats(props, 'clip.bounds', bounds))
             widget = vtkBoxWidget2()
         else:
-            rep = vtkSphereRepresentation()
-            rep.PlaceWidget(bounds)
+            widget = rep = SphereHandles(bounds, wire=True)
             rep.SetCenter(*P.getFloats(props, 'clip.origin', self._center(bounds)))
             rep.SetRadius(P.getFloat(props, 'clip.radius', self._radius(bounds)))
-            widget = vtkSphereWidget2()
 
         widget.SetInteractor(interactor)
         widget.SetRepresentation(rep)

@@ -287,6 +287,7 @@ class SectionToolController(QObject):
         self._filtered = []            # widgets carrying the event filter
         self._plane: Optional[SectionPlane] = None
         self._bounds = (0.0, 1.0, 0.0, 1.0, 0.0, 1.0)
+        self._owed = set()              # graphics moved while their cut was still being prepared
         self._step = 0.1
         self._cuts = {}                # graphic uuid -> (VolumeRef, section_cut.SectionHandle)
         self._prep = {}                # GH S11: graphic uuid -> (VolumeRef, task) preparing a large cut
@@ -476,10 +477,11 @@ class SectionToolController(QObject):
             '#sectionPanel { background: palette(window); border: 1px solid palette(mid);'
             ' border-radius: 6px; padding: 6px; }')
         self._panel.setFixedWidth(max(300, self._panel.preferredWidth()))
+        self._seatPanel()
         self._connectPanel(self._panel)
         self._syncPanel()
         from foamflow.view.results.workspace import section_multi
-        section_multi.attach(self)    # P4 VIEW-17: the Sections list
+        section_multi.attach(self); self._panel._onMore(False); self._panel.setPlaneName(self._planeName())    # P4 VIEW-17: the Sections list, under More
         self._panel.setStatus(self.tr('Drag the plane in the view, or type an offset.'))
         self._forwarder = _KeyForwarder(self)
         for widget in (host, getattr(rendering, '_widget', None)):
@@ -543,12 +545,14 @@ class SectionToolController(QObject):
                 pass
         self._filtered = []
         panel, self._panel = self._panel, None
+        self._unseatPanel(panel)
         if panel is not None:
             panel.hide()
             panel.setParent(None)
             panel.deleteLater()
         self._dropOffThread()
         self._clearCuts()
+        self._owed.clear()
         self._uuid = None
         self._plane = None
         self._burst = self._dragging = self._dirty = False
@@ -623,12 +627,37 @@ class SectionToolController(QObject):
         panel.sweepRequested.connect(self.startSweep)
         panel.closeRequested.connect(lambda: self._page.sectionAction().setChecked(False))
 
+    def _planeName(self) -> str:
+        from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
+        scaffold = ScaffoldsDB().findScaffold(self.planeUuid())
+        return getattr(scaffold, 'name', '') if scaffold is not None else ''
+
+    def _optionsBar(self):
+        from foamflow.view.results.workspace.options_bar import optionsBarOf
+        return optionsBarOf(self._page)
+
+    def _seatPanel(self) -> None:
+        """R11.26 RG-67: the plane's fields are the group "Section" of the options bar, not a second panel in
+        the corner of the Display list. Without the bar (a page on its own) they float as before."""
+        bar = self._optionsBar()
+        self._seated = bar is not None and bar.seatSection(self._panel)
+
+    def _unseatPanel(self, panel) -> None:
+        if getattr(self, '_seated', False):
+            self._seated = False
+            bar = self._optionsBar()
+            if bar is not None:
+                bar.unseatSection(panel)
+
     def _placePanel(self) -> None:
+        if getattr(self, '_seated', False):
+            self._optionsBar().panel.refit()
+            return
         panel, host = self._panel, getattr(self._page, '_viewport', None)
         if panel is None or host is None:
             return
         panel.adjustSize()
-        panel.move(QPoint(max(0, host.width() - panel.width() - 12), 12))
+        panel.move(QPoint(max(0, host.width() - panel.width() - 12), 48))     # below the Display button
         panel.raise_()
 
     def _syncPanel(self) -> None:
@@ -824,11 +853,18 @@ class SectionToolController(QObject):
         if own is not None:
             own.release()
 
-    def _boundsClip(self):
-        """``(bounds_min, bounds_max)`` of a bounded plane scaffold, else (None, None)."""
+    def _boundsClip(self, origin=None, normal=None):
+        """``(bounds_min, bounds_max)`` of a bounded plane scaffold, else (None, None);
+        moved with the section plane (RG-149)."""
+        from foamflow.base.scaffold.plane_scaffold import movedBox
         from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
         scaffold = ScaffoldsDB().findScaffold(self._uuid)
+        if origin is None and self._plane is not None:
+            origin, normal = self._plane.origin(), self._plane.normal
         try:
+            box = movedBox(scaffold, origin, normal) if scaffold is not None and origin is not None else None
+            if box is not None:
+                return list(box[0]), list(box[1])
             if scaffold is not None and scaffold.bounded:
                 return ([float(getattr(scaffold, f'boundsMin{a}')) for a in 'XYZ'],
                         [float(getattr(scaffold, f'boundsMax{a}')) for a in 'XYZ'])
@@ -836,8 +872,8 @@ class SectionToolController(QObject):
             logger.debug('section tool: plane bounds unreadable', exc_info=True)
         return None, None
 
-    def _applyBoundsClip(self, cut) -> None:
-        cut.set_bounds_clip(*self._boundsClip())
+    def _applyBoundsClip(self, cut, origin=None, normal=None) -> None:
+        cut.set_bounds_clip(*self._boundsClip(origin, normal))
 
     # -- GH S11 (FRZ-13): large meshes are cut in the VTK worker ------------ #
     @staticmethod
@@ -883,8 +919,8 @@ class SectionToolController(QObject):
                 return              # tool closed or mesh changed meanwhile: dropped
             self._prep.pop(key, None)
             self._installCut(key, ref, cut)
-            if self._dirty and self._plane is not None:
-                self._display(self._plane.origin(), self._plane.normal, exact=False)
+            if self._plane is not None and (self._dirty or key in self._owed):   # released before it was ready
+                self._display(self._plane.origin(), self._plane.normal, exact=not self._dirty)
 
         task = tasks.spawn(build(), owner=self, name='section cut prepare')
         holder['task'] = task
@@ -964,7 +1000,11 @@ class SectionToolController(QObject):
                     cut = self._readyCut(control, now=self._sweep is not None)
                     if cut is None:
                         preparing = True
+                        self._owed.add(control._graphic.uuid)
                         continue
+                    if exact:
+                        self._owed.discard(control._graphic.uuid)
+                    self._applyBoundsClip(cut, origin, normal)      # RG-149
                     if not local or (exact and self._sweep is None):
                         self._scheduleExact(control, cut, origin, normal, rescale=rescale,
                                             mode='exact' if exact else 'reduced')
@@ -975,6 +1015,7 @@ class SectionToolController(QObject):
                         pd, isExact = cut.preview_reduced(origin, normal), False
                 else:
                     cut = self._cutFor(control)
+                    self._applyBoundsClip(cut, origin, normal)      # RG-149
                     if exact:
                         pd, isExact = cut.cut(origin, normal), True
                     else:
@@ -1536,6 +1577,7 @@ async def _sweepFrame(self, sweep, i, origin, normal):
                 cut = await _readyCutAsync(self, control)
                 if cut is None:
                     continue
+                self._applyBoundsClip(cut, origin, normal)      # RG-149
                 pd = await cut.cutAsync(origin, normal, _sweepMode(self, control))
             except LookupError:     # the volume was replaced meanwhile
                 continue
@@ -1603,3 +1645,24 @@ _sweepTickAnyMode.__qualname__ = 'SectionToolController._sweepTick'
 _sweepTickAnyMode.__wrapped__ = _sweepTickLocal
 SectionToolController._sweepTick = _sweepTickAnyMode
 # ==== end of the R11.14 win tail block ==============================================================
+
+
+# RG-137: the frame of a bounded plane is as large as its box (it moves with the plane), not as the whole domain.
+_syncPanelOnly = SectionToolController._syncPanel
+
+
+def _syncPanelAndFrame(self, *args, **kwargs):
+    if self._gizmo is not None and self._plane is not None:
+        lo, hi = self._boundsClip()
+        bounds = tuple(self._bounds)
+        if lo is not None and hi is not None:
+            from types import SimpleNamespace
+            from .surface_editor_preview import boxInside
+            names = {f'bounds{end}{a}': v for end, corner in (('Min', lo), ('Max', hi)) for a, v in zip('XYZ', corner)}
+            bounds = boxInside(SimpleNamespace(bounded=True, **names), bounds)
+        if tuple(self._gizmo.bounds()) != tuple(float(v) for v in bounds):
+            self._gizmo.setBounds(bounds)
+    return _syncPanelOnly(self, *args, **kwargs)
+
+
+SectionToolController._syncPanel = _syncPanelAndFrame

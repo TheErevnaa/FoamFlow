@@ -156,7 +156,7 @@ class ShellController(QObject):
 
         try:
             from foamflow.view.results.graphics import viewport_framing
-            viewport_framing.setClearProvider(self._clearRects)
+            viewport_framing.setClearProvider(self._clearRects, self._legendRects)
         except Exception:
             logger.debug('viewport framing not installed', exc_info=True)
 
@@ -189,7 +189,7 @@ class ShellController(QObject):
 
     def legendAvoidRects(self) -> list:
         """V-01 (read-only): what floats over the viewport - the floating settings
-        panel, the floating Output or its pill, the floating toolbox, the panel's
+        panel, the floating Output or its pill, the panel's
         chip - as QRects in global screen pixels, for on-canvas overlays such as
         the Results legend to keep clear of. Empty in Classic."""
         from PySide6.QtCore import QPoint, QRect
@@ -197,11 +197,20 @@ class ShellController(QObject):
             return []
         regions = self._frame.regions()
         out = []
-        for r in (regions.sheet, regions.con, regions.tbox, regions.cchip, regions.schip):
+        for r in (regions.sheet, regions.con, regions.cchip, regions.schip):
             if r.isEmpty() or not r.intersects(regions.vp):
                 continue        # docked panels sit beside the viewport, not on it
             p = self._frame.mapToGlobal(QPoint(r.x, r.y))
             out.append(QRect(p.x(), p.y(), r.w, r.h))
+        bar = self._chrome._bars['bot'] if self._chrome is not None else None
+        if bar is not None and bar.chromeWantsShown():          # also while hidden: a legend must not jump as it opens
+            out.append(QRect(bar.mapToGlobal(QPoint(0, 0)), bar.size()))
+        # R11.26 B5: the options bar and its open group
+        options = getattr(getattr(self, '_tools', None), 'optionsBar', lambda: None)()
+        if options is not None and options.wanted():
+            for w in (self._chrome.bar('right'), options.panel if options.groupOpen() else None):
+                if w is not None and w.isVisible():
+                    out.append(QRect(w.mapToGlobal(QPoint(0, 0)), w.size()))
         return out
 
     def actions(self):
@@ -377,9 +386,6 @@ class ShellController(QObject):
         self._sheet.heightReset.connect(lambda: self._edit(sfh=0))
         self._chrome.pinToggled.connect(self._onPin)
         self._chrome.shownChanged.connect(self._onShown)
-        self._chrome.toolModeChanged.connect(lambda m: self._edit(tbMode=m))
-        self._chrome.toolboxCollapsedChanged.connect(lambda c: self._edit(tbCol=bool(c)))
-        self._chrome.toolboxMoved.connect(lambda x, y: self._edit(tbPos=[int(x), int(y)]))
         self._output.minimisedChanged.connect(lambda m: self._edit(con=not m))
         self._output.bandResized.connect(self._onBandResized)
         self._output.floatGeometryChanged.connect(
@@ -435,7 +441,13 @@ class ShellController(QObject):
         if self._sheet is None or self._lastPage is None:
             return
         value = getattr(self._lastPage, 'value', self._lastPage)
-        item = getattr(self._navigatorView, '_menu', {}).get(value)
+        menu = getattr(self._navigatorView, '_menu', {})
+        item = menu.get(value)
+        if item is None:
+            # R11.26 RG-26: Display States and View Settings are tabs of Scenes: name the page that is open
+            from foamflow.view.main_window.navigator_view import RESULTS_FOLDED_MENUS
+            folded = RESULTS_FOLDED_MENUS.get(value)
+            item = menu.get(folded.value) if folded is not None else None
         if item is None:
             return
         try:
@@ -498,8 +510,6 @@ class ShellController(QObject):
         if sheet.mode() != state.sheet:
             sheet.setMode(state.sheet)
         chrome = self._chrome
-        if chrome.toolMode() != state.tbMode:
-            chrome.setToolMode(state.tbMode)
         for edge in I.EDGES:
             want = bool(state.shown.get(edge, True))
             if chrome.isShown(edge) != want:
@@ -507,7 +517,6 @@ class ShellController(QObject):
             pin = bool(state.pins.get(edge, False))
             if chrome.isPinned(edge) != pin:
                 chrome.setPinned(edge, pin)
-        chrome.setToolboxCollapsed(bool(state.tbCol))
         out = self._output
         sizes = {k: getattr(state, k) for k in ('paneA', 'paneB', 'ratio', 'conTab',
                                                 'cfw', 'cfh', 'cfx', 'cfy')}
@@ -612,7 +621,8 @@ class ShellController(QObject):
             from foamflow.view.results.graphics import viewport_framing
             viewport_framing.framing().recentre(renderer, clear[0], clear[1])
             view = self._renderingView()
-            if view is not None:
+            refit = getattr(getattr(view, '_view', None), 'refitUntouched', None)
+            if view is not None and not (callable(refit) and refit(clear[0].h, clear[0].w)):
                 view.refresh()      # a floating panel moved: the canvas itself did not
             viewport_framing.clearChanged()
         except Exception:
@@ -643,10 +653,14 @@ class ShellController(QObject):
 
     # ---- framing ------------------------------------------------------------
 
-    def _clearRects(self):
+    def _legendRects(self):
+        """The free area as if the options of a graphic were closed; `legendAvoidRects` holds where they lie."""
+        return self._clearRects(self._frame.regionsWithoutOptions()) if self._free else None
+
+    def _clearRects(self, regions=None):
         if not self._free:
             return None
-        regions = self._frame.regions()
+        regions = regions or self._frame.regions()
         clear, vp = regions.clear, regions.vp
         if clear.isEmpty() or vp.isEmpty():
             return None
@@ -700,9 +714,24 @@ class ShellController(QObject):
         if inner is not None:
             need += page.verticalScrollBar().sizeHint().width() + 2 * page.frameWidth()
         need += sheet.width() - stack.width()
-        if need > self._state.sw:
-            self._edit(sw=int(need))
+        self._edit(sw=self._sheetWidthFor(int(need)))
         self._fitSheetHeight()
+
+    def _sheetWidthFor(self, need: int) -> int:
+        """R11.26 RG-118: one width for all Results pages (each used to widen the panel to its own minimum, so it
+        jumped from page to page); leaving Results gives back the width it had before."""
+        from foamflow.view.shell.viewport_tools import isResultsPage
+        now, kept = self._state.sw, getattr(self, '_widthBeforeResults', None)
+        if isResultsPage(self._lastPage):
+            wide = max(now, RESULTS_SHEET_W)
+            if kept is None:
+                self._widthBeforeResults = (now, wide)
+            return max(wide, need)
+        if kept is not None:
+            self._widthBeforeResults = None
+            if now == kept[1]:                 # not dragged by the user meanwhile
+                now = kept[0]
+        return max(now, need)
 
     def _fitSheetHeight(self) -> None:
         """F-01: a floating sheet is as tall as its page needs (the solver caps
@@ -717,7 +746,7 @@ class ShellController(QObject):
         if page is None:
             return
         self._watchPageLayout(page)
-        need = sheet.contentHeight(page)
+        need = FULL_H if page.property('fillsSheet') else sheet.contentHeight(page)      # Results: lists take the whole height
         if need <= 0 or need == getattr(self._state, 'sheetContentH', 0):
             return
         # a measurement, not a user choice: the layout is not marked changed
@@ -1061,3 +1090,11 @@ def _shellCommandHostController(self):
 
 
 ShellCommandHost.controller = _shellCommandHostController
+
+
+#: a page with the property ``fillsSheet`` asks for this height; the solver caps it by the viewport
+FULL_H = 10000
+
+
+#: the side panel's width on every Results page: the widest of them fits (RG-118)
+RESULTS_SHEET_W = 440

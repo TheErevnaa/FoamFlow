@@ -19,7 +19,7 @@ from foamflow.view.shell.interfaces import (
     DOCK_CONSOLE, DOCK_RESIDUALS, EDGES, FLOAT_OUTPUT_H, FLOAT_OUTPUT_W,
     LAYOUT_SCHEMA, LAYOUT_STATE_FIELDS, NAV_MODES, OUT_MODES, OUT_PLACES,
     OUTLINE_TREE_W, OUTPUT_DOCK_NAMES, PER_LAYOUT_SIZE_KEYS, PRESET_KEPT_KEYS,
-    PRESETS, RIGHT_OUTPUT_W, SHEET_MODES, SHEET_SIDES, TOOL_MODES)
+    PRESETS, RIGHT_OUTPUT_W, SHEET_MODES, SHEET_SIDES)
 
 logger = logging.getLogger(__name__)
 
@@ -76,34 +76,29 @@ _PRESET_KEYS = {
     'classic': dict(nav='tree', sheet='docked', side='left', con=True,
                     shown={'top': True, 'bot': False, 'right': False},
                     pins={'top': True, 'bot': True, 'right': True, 'disp': False},
-                    split=1, dispPin=False, outMode='classic',
-                    tbMode='edges', tbCol=False),
+                    split=1, dispPin=False, outMode='classic'),
     'setup': dict(nav='tree', sheet='docked', side='left', con=True,
                   shown={'top': True, 'bot': True, 'right': True},
                   pins={'top': True, 'bot': False, 'right': False, 'disp': False},
-                  split=1, dispPin=False, outMode='tabs',
-                  tbMode='edges', tbCol=False),
+                  split=1, dispPin=False, outMode='tabs'),
     'run': dict(nav='rail', sheet='docked', side='left', con=True,
                 shown={'top': True, 'bot': True, 'right': True},
                 pins={'top': True, 'bot': False, 'right': False, 'disp': False},
-                split=1, dispPin=False, outMode='split',
-                tbMode='edges', tbCol=False),
+                split=1, dispPin=False, outMode='split'),
     'results': dict(nav='rail', sheet='float', side='left', con=False,
                     shown={'top': True, 'bot': True, 'right': True},
                     pins={'top': False, 'bot': False, 'right': False, 'disp': False},
-                    split=1, dispPin=False, outMode='tiles',
-                    tbMode='float', tbCol=False),
+                    split=1, dispPin=False, outMode='tiles'),
     'focus': dict(nav='hidden', sheet='min', side='left', con=False,
                   shown={'top': True, 'bot': True, 'right': True},
                   pins={'top': False, 'bot': False, 'right': False, 'disp': False},
-                  split=1, dispPin=False, outMode='tabs',
-                  tbMode='float', tbCol=True),
+                  split=1, dispPin=False, outMode='tabs'),
 }
 
 # Non-preset defaults (mockup BASE).
 _BASE = dict(autoSwitch=True, autoOpen=True, legend=True, triad=True,
              cube=False, showClear=False, newMarks=True, resTree='proposed',
-             conTab=DOCK_CONSOLE, tbPos=[12, 12], legendPos=None,
+             conTab=DOCK_CONSOLE, legendPos=None,
              cfx=40, cfy=40)
 
 
@@ -152,9 +147,6 @@ class LayoutState:
     pins: dict = field(default_factory=lambda: {'top': True, 'bot': True, 'right': True, 'disp': False})
     split: int = 1
     dispPin: bool = False
-    tbMode: str = 'edges'
-    tbCol: bool = False
-    tbPos: list = field(default_factory=lambda: [12, 12])
     legendPos: Optional[list] = None
     autoSwitch: bool = True
     autoOpen: bool = True
@@ -263,9 +255,6 @@ def _parse(d: Any, windowWidth: int) -> Optional[LayoutState]:
         'outPlace': lambda v: v in OUT_PLACES,
         'split': lambda v: v in (1, 2, 4) and _isInt(v),
         'dispPin': lambda v: isinstance(v, bool),
-        'tbMode': lambda v: v in TOOL_MODES,
-        'tbCol': lambda v: isinstance(v, bool),
-        'tbPos': _okPair,
         'legendPos': lambda v: v is None or _okPair(v),
         'autoSwitch': lambda v: isinstance(v, bool),
         'autoOpen': lambda v: isinstance(v, bool),
@@ -293,7 +282,7 @@ def _parse(d: Any, windowWidth: int) -> Optional[LayoutState]:
             merged = dict(getattr(state, key))
             merged.update({k: value[k] for k in merged if k in value})
             value = merged
-        elif key in ('tbPos', 'legendPos') and value is not None:
+        elif key == 'legendPos' and value is not None:
             value = [int(value[0]), int(value[1])]
         elif key in ('ratio', 'tratio'):
             value = float(value)

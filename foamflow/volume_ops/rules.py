@@ -35,7 +35,7 @@ from typing import Iterable, Optional
 import numpy as np
 
 from vtkmodules.util import numpy_support
-from vtkmodules.vtkCommonCore import VTK_ID_TYPE
+from vtkmodules.vtkCommonCore import VTK_DOUBLE, VTK_FLOAT, VTK_ID_TYPE
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData, vtkUnstructuredGrid
 
 # VTK cell type ids (vtkCellType.h)
@@ -360,3 +360,49 @@ def outerSurface(dataSets) -> vtkPolyData:
     out = vtkPolyData()
     out.ShallowCopy(append.GetOutput())
     return out
+
+
+def fillPointFields(surface):
+    """RG-83: ``surface`` with point values for every field it has per cell only.
+
+    A case with couplings between non-matching patches is read with some fields
+    (U and its parts) as cell values only; a contour of point values then found
+    no array and drew one plain colour.  Each missing field is interpolated on
+    the surface (``vtkCellDataToPointData``), never on the volume.  Returns the
+    same object when nothing is missing, else a shallow copy; anything but a
+    surface is returned as it is."""
+    if not isinstance(surface, vtkPolyData) or not surface.GetNumberOfPoints() or not surface.GetNumberOfCells():
+        return surface
+    cells, points = surface.GetCellData(), surface.GetPointData()
+    missing = []
+    for i in range(cells.GetNumberOfArrays()):
+        array = cells.GetArray(i)       # None for a text array
+        name = array.GetName() if array is not None else None
+        if (name and array.GetDataType() in (VTK_FLOAT, VTK_DOUBLE) and name != 'Normals'
+                and not name.startswith('vtk') and points.GetArray(name) is None):
+            missing.append(name)
+    if not missing:
+        return surface
+    from vtkmodules.vtkFiltersCore import vtkCellDataToPointData
+    conv = vtkCellDataToPointData()
+    conv.ProcessAllArraysOff()
+    for name in missing:
+        conv.AddCellDataArray(name)
+    conv.SetInputData(surface)
+    conv.Update()
+    made = conv.GetOutput().GetPointData()
+    filled = surface.NewInstance()
+    filled.ShallowCopy(surface)
+    for name in missing:
+        array = made.GetArray(name)
+        if array is not None:
+            filled.GetPointData().AddArray(array)
+    return filled
+
+
+async def withPointFields(surface):
+    """``fillPointFields`` on the VTK worker (a large boundary must not hold the window)."""
+    if not isinstance(surface, vtkPolyData):
+        return surface
+    from foamflow.volume_ops import client
+    return await client._runOnWorker(fillPointFields, surface)

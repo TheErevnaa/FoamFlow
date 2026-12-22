@@ -521,7 +521,7 @@ def planForce(options: dict) -> Plan:
     from foamflow.openfoam.function_objects.forces import foForcesReport
     bcids = words(options.get('boundaries'))
     if not bcids:
-        raise QuantityRefusal('Select Boundaries')
+        raise QuantityRefusal('Choose the boundaries.')
     rname = forceRegion(options)
     names = [boundaryName(b) for b in bcids]
     cofr = vector(options, ('centerX', 'centerY', 'centerZ'))
@@ -757,7 +757,7 @@ def planSurface(options: dict) -> Plan:
     from foamflow.openfoam.function_objects.scaffold_sampled_surface import scaffoldSampledSurface
     tokens = surfaceTokens(options)
     if not tokens:
-        raise QuantityRefusal('Select Surface.')
+        raise QuantityRefusal('Choose at least one surface.')
     try:
         reportType = SurfaceReportType(options.get('reportType') or 'areaWeightedAverage')
     except ValueError:
@@ -798,7 +798,7 @@ def planSurface(options: dict) -> Plan:
             reportFieldName, fieldText = 'U', 'U'
         else:
             if not token:
-                raise QuantityRefusal('Select a field.')
+                raise QuantityRefusal('Choose a field.')
             pre, reportFieldName, _f, fieldText = fieldFunctions(token, rname)
             functions.update(pre)
         if kind == 'boundary':
@@ -866,16 +866,19 @@ def extractSurface(outputs, names, op, perSurface, unit, fieldText, scale=1.0, n
     total = _total(values, op)
     if len(values) > 1 or not perSurface:
         if total is None and len(values) > 1 and all(v is not None for v in values):
-            rows.append(['Total', 'not additive'])
-            notes.append('A Total over several surfaces exists only for sums, integrals, flow rates, '
-                         'minimum and maximum; tick Per surface for the other report types.')
+            if not perSurface:      # RG-142: with a row per surface there is nothing more to say
+                rows.append(['Total', 'no total'])
+                notes.append('This report type has no total over several surfaces. Tick Per surface to see each value.')
         else:
             rows.append(['Total', total if total is not None else (values[0] if len(values) == 1 else 'incomplete')])
     elif perSurface:
         rows.append(['Total', values[0] if values[0] is not None else 'failed'])
     res = QuantityResult('surface', ['Surface', f'Value: {fieldText}' if op == 'massFlowRate' and fieldText else 'Value'], ['', unit], rows, time=times, notes=notes)  # noqa: E501 AH MON P1-09
     shown = rows[-1][1]
-    res.lastValue = f'{fieldText} = {fmt(shown) if isinstance(shown, float) else shown}' + (f' {unit}' if unit and isinstance(shown, float) else '')
+    if rows[-1][0] == 'Total' or len(rows) == 1:
+        res.lastValue = f'{fieldText} = {fmt(shown) if isinstance(shown, float) else shown}' + (f' {unit}' if unit and isinstance(shown, float) else '')
+    else:
+        res.lastValue = f'{fieldText}: ' + ', '.join(f'{r[0]} {fmt(r[1])}' for r in rows) + (f' {unit}' if unit else '')
     _seriesFromFrames(res, frames, unit)
     return res
 
@@ -939,14 +942,14 @@ def volumeSelection(options: dict) -> str:
     whole = {c: w for c, _t, w in items}
     if not czid:
         if over == 'zone':
-            raise QuantityRefusal('Select a cell zone.')
+            raise QuantityRefusal('Choose a cell zone.')
         if over == 'all':
             regions = [c for c, _t, w in items if w]
             if len(regions) == 1:
                 return regions[0]
             if len(regions) > 1:
                 raise QuantityRefusal('Select the region whose cells to report.')
-        raise QuantityRefusal('Select Volume.')
+        raise QuantityRefusal('Choose a volume.')
     if czid not in whole:
         raise QuantityRefusal('The selected volume no longer exists; select another.')
     if over == 'zone' and whole[czid]:
@@ -972,7 +975,7 @@ def planVolume(options: dict) -> Plan:
         raise QuantityRefusal('This report type cannot run on this case: ' + refusal)
     token = options.get('field') or tokenFromOptions(options)
     if not token:
-        raise QuantityRefusal('Select a field.')
+        raise QuantityRefusal('Choose a field.')
     rname = CellZoneDB.getCellZoneRegion(czid)
     functions, reportFieldName, _f, fieldText = fieldFunctions(token, rname)
     name = CellZoneDB.getCellZoneName(czid)
@@ -1049,7 +1052,7 @@ def planPoint(options: dict) -> Plan:
         raise QuantityRefusal('Enter a finite number for each of X, Y and Z.')
     tokens = pointTokens(options)
     if not tokens:
-        raise QuantityRefusal('Select at least one field.')
+        raise QuantityRefusal('Choose at least one field.')
     rname = options['_pointRegion'] if '_pointRegion' in options else pointRegion(coordinate)   # FF-1116n
     if rname is None:
         raise QuantityRefusal('The point is not in the mesh.' if meshLoaded()
@@ -1239,7 +1242,7 @@ async def computeCollateral(options: dict) -> QuantityResult:
     keys = [k for k in words(options.get('fields')) if k not in collateralAvailability()]
     fields = collateralFields(keys)
     if not fields:
-        raise QuantityRefusal('Select Fields.')
+        raise QuantityRefusal('Choose at least one field.')
     transient = GeneralDB.isTimeTransient()
     times = None if transient else [latestTime()]
     rc = await calculateCollateralField(fields, times) if times else await calculateCollateralField(fields)
@@ -1312,7 +1315,7 @@ def planFunctionObject(cfg: dict) -> Plan:
     from foamflow.openfoam.function_objects.registry_report import build_registry_report_function_object
     key = cfg.get('key')
     if not key:
-        raise QuantityRefusal('Select a function object.')
+        raise QuantityRefusal('Choose a function object.')
     spec = get_function_object_registry().get(key)
     region = cfg.get('region') or ''
     bcids = words(cfg.get('patches'))
@@ -1323,9 +1326,9 @@ def planFunctionObject(cfg: dict) -> Plan:
                                                                   report=True)
     fields = fields + [f for f in exprFields if f not in fields]
     if needsFields and not fields:
-        raise QuantityRefusal('Select at least one field.')
+        raise QuantityRefusal('Choose at least one field.')
     if needsPatches and not bcids:
-        raise QuantityRefusal('Select patches.')
+        raise QuantityRefusal('Choose the patches.')
     foreign = [boundaryName(b) for b in bcids if boundaryRegion(b) != region]
     if foreign:
         raise QuantityRefusal('The selected patches are not in region "{}": {}.'.format(

@@ -854,7 +854,7 @@ class ScaffoldsAPI(SubAPI):
         before = _etag(scaffold)
         check_etag(before, if_match)
         kind = _kind_of(scaffold)
-        draft, errors = self._draft(kind, _typed_copy(scaffold), params_patch or {}, None)
+        draft, errors = self._draft(kind, _typed_copy(scaffold), _withMovedBox(kind, scaffold, params_patch or {}), None)
         _raise_for(errors)
         self._update(scaffold, draft)
         return OpReceipt('SCF-07', ObjectRef('scaffold', str(scaffold.uuid)), before, _etag(scaffold),
@@ -1194,3 +1194,17 @@ async def _onHeld(held, job):
         return await job(block)
     finally:
         client.release(ref)
+
+
+def _withMovedBox(kind: str, scaffold, patch: dict) -> dict:
+    """RG-149: a bounded plane given a new origin or normal takes its box along, as
+    the window does, unless the call gives the box too."""
+    if kind != 'plane' or not {'origin', 'normal'} & set(patch) or 'boundsMin' in patch or 'boundsMax' in patch:
+        return patch
+    from foamflow.base.scaffold.plane_scaffold import movedBox
+    normal = patch.get('normal') or [getattr(scaffold, 'normal' + a) for a in 'XYZ']
+    box = movedBox(scaffold, patch.get('origin') or [getattr(scaffold, 'origin' + a) for a in 'XYZ'], normal)
+    if box is None:
+        return patch
+    return {**patch, 'boundsMin': [float(f'{v:.12g}') for v in box[0]],
+            'boundsMax': [float(f'{v:.12g}') for v in box[1]]}

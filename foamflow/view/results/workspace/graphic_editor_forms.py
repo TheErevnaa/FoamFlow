@@ -20,7 +20,7 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox,
                                QComboBox, QFormLayout, QHBoxLayout, QLabel,
                                QLineEdit, QListWidget, QPushButton, QWidget)
-from foamflow.view.widgets.colour_field import ColourSwatch, hexFieldFor
+from foamflow.view.widgets.colour_field import ColourSwatch, hexFieldFor; from foamflow.view.widgets.xyz_boxes import rowWidget  # noqa: E702
 
 
 class EditorForm(QWidget):
@@ -50,7 +50,7 @@ class EditorForm(QWidget):
         return label
 
     def setLabel(self, field: QWidget, text: str) -> None:
-        label = self._form.labelForField(field)
+        label = self._form.labelForField(rowWidget(field))
         if isinstance(label, QLabel):
             label.setText(self.tr(text))
 
@@ -72,8 +72,9 @@ class EditorForm(QWidget):
             h.addStretch(1)
             field = box
         else:
-            field.setVisible(True)
             _watch(field, self.changed.emit)
+            field = rowWidget(field)        # a vector field: its X, Y, Z boxes
+            field.setVisible(True)
         self._form.addRow(self.tr(label), field)
         self._labels[label] = field
         if when is not None:
@@ -85,11 +86,12 @@ class EditorForm(QWidget):
         (appended when ``anchor`` is not on this form)."""
         if field is None:
             return None
-        found, _role = self._form.getWidgetPosition(anchor) if anchor is not None else (-1, None)
+        found, _role = self._form.getWidgetPosition(rowWidget(anchor)) if anchor is not None else (-1, None)
         if found < 0:
             return self.row(label, field, when)
-        field.setVisible(True)
         _watch(field, self.changed.emit)
+        field = rowWidget(field)
+        field.setVisible(True)
         self._form.insertRow(found, self.tr(label), field)
         self._labels[label] = field
         if when is not None:

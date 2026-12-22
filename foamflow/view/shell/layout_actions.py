@@ -146,12 +146,6 @@ def _outShown(state, ctx):
     return edit(state, **kv)
 
 
-def _toolbox(state, ctx):
-    if state.tbMode != 'float':
-        return edit(state, tbMode='float', tbCol=False)
-    return edit(state, tbCol=not state.tbCol)
-
-
 def _sheetMin(state, ctx):
     if state.sheet == 'min':
         return edit(state, sheet=ctx.prevSheet or 'docked')
@@ -253,9 +247,6 @@ def buildSpecs() -> list:
                              lambda s, k=k: s.outPlace == k, '', 'outPlace'))
     sp.append(_check('autoOpen', 'Open when a run starts', 'Output area', 'autoOpen'))
 
-    sp.append(_radio('tbMode.edges', 'Tools on edge bars', 'Viewport', 'tbMode', 'tbMode', 'edges'))
-    sp.append(ActionSpec('tbMode.float', 'Tools in a floating toolbox', 'Viewport', 'radio',
-                         _toolbox, lambda s: s.tbMode == 'float', 'T', 'tbMode'))
     for e, n in (('top', 'Pin the top toolbar'), ('right', 'Pin the side rail'), ('bot', 'Pin the bottom bar')):
         sp.append(ActionSpec('pin.' + e, n, 'Viewport', 'check',
                              lambda s, c, e=e: editPin(s, e),
@@ -645,7 +636,7 @@ class LayoutHostsProvider:
 
     # -- the Customise-layout dialog
     def customiseApply(self, preset=None, out_place=None, out_mode=None, nav=None, sheet=None, side=None,
-                       tb_mode=None, auto_switch=None, auto_open=None, pin_top=None, pin_right=None,
+                       auto_switch=None, auto_open=None, pin_top=None, pin_right=None,
                        pin_bot=None) -> dict:
         from foamflow.view.shell.customise_dialog import CustomiseDialog
         ctl = self._controller()
@@ -657,7 +648,7 @@ class LayoutHostsProvider:
             if preset is not None:
                 dlg._onPreset(preset)
             for key, value in (('outPlace', out_place), ('outMode', out_mode), ('nav', nav), ('sheet', sheet),
-                               ('side', side), ('tbMode', tb_mode)):
+                               ('side', side)):
                 if value is not None:
                     dlg._onSegment(key, value)
             for key, value in (('autoSwitch', auto_switch), ('autoOpen', auto_open), ('pin.top', pin_top),

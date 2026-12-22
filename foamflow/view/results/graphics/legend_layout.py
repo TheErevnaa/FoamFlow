@@ -65,27 +65,24 @@ def storedPlacement(options) -> tuple[str, float, float, float, float]:
             _float(options, 'colormap.w', dw), _float(options, 'colormap.h', dh))
 
 
+def axesSide() -> float:
+    """Width of the origin axes, which stand at the bottom left of the free area (a part of the view)."""
+    from foamflow.view.results.graphics import view_corners
+    return view_corners.axesSide()
+
+
 def clearFractions() -> Optional[tuple[float, float, float, float]]:
     """CLEAR as (left, bottom, right, top) fractions of the viewport, VTK
     style (origin bottom left); None when there is no CLEAR (Classic)."""
     try:
-        from foamflow.view.results.graphics import viewport_framing
-        rects = viewport_framing.clearRects()
+        from foamflow.view.results.graphics import view_corners
+        area = view_corners.panelFreeArea(True)          # the one place that knows what the panels leave free
     except Exception:   # noqa: BLE001 - no framing means the old layout
         logger.debug('legend layout: no clear rectangle', exc_info=True)
         return None
-    if rects is None:
+    if area is None:
         return None
-    clear, viewport = rects
-    if viewport.w <= 0 or viewport.h <= 0:
-        return None
-
-    def clamp(v):
-        return min(1.0, max(0.0, v))
-    left = clamp((clear.x - viewport.x) / viewport.w)
-    right = clamp((clear.x - viewport.x + clear.w) / viewport.w)
-    top = clamp(1.0 - (clear.y - viewport.y) / viewport.h)
-    bottom = clamp(1.0 - (clear.y - viewport.y + clear.h) / viewport.h)
+    left, bottom, right, top = area
     if right - left < 0.05 or top - bottom < 0.05:
         return None
     return left, bottom, right, top
@@ -105,7 +102,7 @@ def stackSlots(count: int, clear=None, avoid: Iterable = ()) -> list[tuple[float
     skipped.  ``clear`` None and nothing to avoid gives the old layout
     (x = 0.20 + 0.27 * column, y = 0.02 + 0.115 * row, 7 per column)."""
     left, bottom, right, top = clear if clear is not None else (0.0, 0.0, 1.0, 1.0)
-    x0 = max(TRIAD + MARGIN, left + MARGIN)
+    x0 = max(TRIAD + MARGIN, left + axesSide() + MARGIN)
     y0 = max(MARGIN, bottom + MARGIN)
     width = BAR_W if clear is None else max(0.10, min(BAR_W, right - MARGIN - x0))
     stepX = width + (STEP_X - BAR_W)

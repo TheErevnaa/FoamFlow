@@ -139,7 +139,7 @@ class FunctionObjectReportDialog(QDialog):
         expressionLayout.addWidget(self._addExpression)
         form.addRow(self.tr('Saved Expressions'), expressionLayout)
         form.addRow(self.tr('Expression Fields'), _expressionRefsRow(self))   # FA-A78-20: + Remove
-        form.addRow(self.tr('Direction'), self._direction)
+        form.addRow(self.tr('Direction'), self._direction); from foamflow.view.widgets.xyz_boxes import replaceField; replaceField(self._direction, separator=' ')  # noqa: E702
         form.addRow(self.tr('Layers'), self._layers)
 
         group = QGroupBox(self.tr('Report'), self)

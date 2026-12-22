@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox,
                                QScrollArea, QSizePolicy, QSpinBox, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
+from foamflow.view.widgets.length_spin_box import LengthSpinBox
 from foamflow.app import app
 from foamflow.base.graphic.color_scheme import DEFAULT_COLORMAP, ColormapScheme, colormapName
 from foamflow.base.graphic.display_item import DisplayItem
@@ -31,7 +32,7 @@ from foamflow.base.plot.plot_definition import (PlotDefinition,
                                                  PlotDefinitionManager)
 from foamflow.base.report.report import ReportDefinition
 from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
-from foamflow.view.results.graphics import graphic_build
+from foamflow.view.results.graphics import graphic_build, graphic_eye
 from foamflow.view.widgets.content_page import ContentPage
 from foamflow.view.widgets.flow_layout import FlowLayout
 from foamflow.view.widgets.dialog_helper import showModelessEditor
@@ -249,17 +250,15 @@ class _InfoPanel(QWidget):
         self._title.setText(ref.title)
         rows = [(self.tr('Category'), ref.category.value),
                 (self.tr('Type'), ref.kind or '-')]
-        if ref.subtitle:
+        if ref.subtitle and ref.subtitle != ref.kind:
             rows.append((self.tr('Detail'), ref.subtitle))
         if ref.category is ResultsCategory.IMAGES and ref.payload is not None:
             entry = ref.payload
             rows.extend((
                 (self.tr('File'), entry.path.name),
-                (self.tr('Format'), entry.kind),
                 (self.tr('Size'), f'{entry.size:,} bytes'),
-                (self.tr('Dimensions'),
-                 ('{0} x {1}'.format(*entry.dimensions)
-                  if entry.dimensions else '-')),
+                *([(self.tr('Dimensions'), '{0} x {1}'.format(*entry.dimensions))]
+                  if entry.dimensions else []),
                 (self.tr('Status'), self.tr('Ready') if entry.valid
                  else self.tr('Corrupt or unsupported')),
             ))
@@ -358,7 +357,7 @@ class GraphicsObjectPanel(QWidget):
         self._legendFormat = QLineEdit()
         self._legendFormat.setObjectName('legendFormat')
         self._legendFormat.editingFinished.connect(self._onContourChanged)
-        contourForm.addRow(self.tr('Legend format'), self._legendFormat)
+        from foamflow.view.results.workspace.number_format_row import NumberFormatRow; self._legendNumberRow = NumberFormatRow(self._legendFormat); contourForm.addRow(self.tr('Legend numbers'), self._legendNumberRow)
         self._legendOrientation = QComboBox()
         self._legendOrientation.setObjectName('legendOrientation')
         self._legendOrientation.addItem(self.tr('Horizontal'), 'horizontal')
@@ -534,10 +533,8 @@ class GraphicsObjectPanel(QWidget):
         self._particleSizeScale.setDecimals(4)
         self._particleSizeScale.valueChanged.connect(self._onParticleChanged)
         particleForm.addRow(self.tr('Size scale'), self._particleSizeScale)
-        self._particleFixedSize = QDoubleSpinBox()
+        self._particleFixedSize = LengthSpinBox(self)
         self._particleFixedSize.setObjectName('particleFixedSize')
-        self._particleFixedSize.setDecimals(9)  # before setRange: at 6 decimals Qt rounded the 1e-9 minimum to 0
-        self._particleFixedSize.setRange(1e-9, 1_000_000_000.0)
         self._particleFixedSize.valueChanged.connect(self._onParticleChanged)
         particleForm.addRow(self.tr('Fixed size'), self._particleFixedSize)
         self._particleEveryNth = QSpinBox()
@@ -556,10 +553,8 @@ class GraphicsObjectPanel(QWidget):
         self._trackStyle.addItem(self.tr('Tube'), 'tube')
         self._trackStyle.currentIndexChanged.connect(self._onParticleChanged)
         particleForm.addRow(self.tr('Track style'), self._trackStyle)
-        self._particleTubeRadius = QDoubleSpinBox()
+        self._particleTubeRadius = LengthSpinBox(self)
         self._particleTubeRadius.setObjectName('particleTubeRadius')
-        self._particleTubeRadius.setDecimals(9)  # before setRange: at 6 decimals Qt rounded the 1e-9 minimum to 0
-        self._particleTubeRadius.setRange(1e-9, 1_000_000_000.0)
         self._particleTubeRadius.valueChanged.connect(self._onParticleChanged)
         particleForm.addRow(self.tr('Tube radius'), self._particleTubeRadius)
         self._historyLength = QSpinBox()
@@ -583,7 +578,7 @@ class GraphicsObjectPanel(QWidget):
             self._ref = ref
             graphic = ref.payload
             items = list(getattr(graphic, 'displayItems', {}).values())
-            visible = sum(1 for item in items if getattr(item, 'visibility', False))
+            visible = sum(1 for item in items if surface_details.drawn(item))    # RG-64
             field = getattr(graphic, 'fieldDisplayName', '') \
                 or getattr(getattr(graphic, 'field', None), 'text', '-')
             rows = [
@@ -623,7 +618,7 @@ class GraphicsObjectPanel(QWidget):
         self._legendTitle.setText(str(options.get(
             'colormap.title', getattr(graphic, 'fieldDisplayName', '') or '')))
         self._legendLabels.setValue(self._propInt(options, 'colormap.labels', 5))
-        self._legendFormat.setText(str(options.get('colormap.format', '%-#6.5g')))
+        self._legendFormat.setText(str(options.get('colormap.format', '%-#6.5g'))); self._legendNumberRow.setLegend(lambda: _legendNumbers(graphic))
         self._legendOrientation.setCurrentIndex(max(
             0, self._legendOrientation.findData(
                 options.get('colormap.orientation', 'horizontal'))))
@@ -1404,8 +1399,8 @@ class ResultsWorkspacePage(ContentPage):
         self._categorySplitter.addWidget(self._treePane)
         self._categorySplitter.addWidget(self._propertyHost)
         self._categorySplitter.setStretchFactor(0, 1)
-        self._categorySplitter.setStretchFactor(1, 0)
-        self._categorySplitter.setSizes([420, 200])
+        self._categorySplitter.setStretchFactor(1, 1)   # R11.26: the object list gets half the height
+        self._categorySplitter.setSizes([500, 500])
         outer.addWidget(self._categorySplitter, stretch=1)
         self._pageHost = QStackedWidget(self)
         self._pageHost.setObjectName('results.pageHost')
@@ -1435,7 +1430,7 @@ class ResultsWorkspacePage(ContentPage):
         self._project = None
         self._disposed = False
 
-        self._connectSignalsSlots()
+        self._connectSignalsSlots(); _followShownGraphic(self)
         self._populate()
         self._updateStatusStrip()
         self.refreshShellMode()
@@ -2198,13 +2193,13 @@ class ResultsWorkspacePage(ContentPage):
             except Exception:
                 surfaceCount = 0
         activeUids = self._viewport.activeGraphicUids()
-        activeGraphic = self._resolveGraphic(activeUids[-1]) if activeUids else None
+        activeGraphic = _statusGraphic(self, activeUids)
         active = getattr(activeGraphic, 'name', '-') if activeGraphic is not None else '-'
-        caseTime = '-'
+        caseTime = _timeOnScreen(self, activeUids)
         field = '-'
         if activeGraphic is not None:
-            field = getattr(activeGraphic, 'fieldDisplayName', '') \
-                or getattr(getattr(activeGraphic, 'field', None), 'text', '-')
+            from .page_layout import shownField
+            field = shownField(activeGraphic)
         cells = '-'
         try:
             mesh = getattr(activeGraphic, 'internalMesh', None)
@@ -2228,26 +2223,27 @@ class ResultsWorkspacePage(ContentPage):
             from foamflow.services.results.results_service import ResultsService
             times = ResultsService.instance().times()   # W1-B: one time source
             if times:
-                caseTime = times[-1]
+                caseTime = times[-1] if caseTime == '-' else caseTime
                 timeSummary = self.tr('{0} folders, latest {1}').format(
                     len(times), times[-1])
         except Exception:
             timeSummary = '-'
+        text = self.tr('Case time: {0} | Times: {1} | Active: {2} | '
+                       'Field: {3} | Cells: {4} | Surfaces: {5} | '
+                       'Parts shown: {6}/{7} | Graphics shown: {8}')
+        if itemCount == '0':        # RG-173: particles need no surface
+            text = self.tr('Case time: {0} | Times: {1} | Active: {2} | '
+                           'Field: {3} | Cells: {4} | Surfaces: {5} | Graphics shown: {8}')
         self._statusStrip.setText(
-            self.tr('Case time: {0} | Times: {1} | Active: {2} | '
-                    'Field: {3} | Cells: {4} | Surfaces: {5} | '
-                    'Visible: {6}/{7} | Scene objects: {8}').format(
+            text.format(
                         caseTime, timeSummary, active, field, cells, surfaceCount,
-                        visibleItems, itemCount, len(activeUids)) + _fieldAbsentNote(self, activeGraphic))
+                        visibleItems, itemCount,
+                        sum(1 for uid in activeUids if graphic_eye.isShown(self._resolveGraphic(uid)))) + _fieldAbsentNote(self, activeGraphic))
         self._statusStrip.setToolTip(self._statusStrip.text())
 
     def _addGraphicItems(self, graphic):
         kind, group, subtitle = self._classifyGraphic(graphic)
-        visible = any(
-            getattr(item, 'visibility', False)
-            or getattr(item, 'vectorsOn', False)
-            or getattr(item, 'streamlinesOn', False)
-            for item in getattr(graphic, 'displayItems', {}).values()) or _dpmOnlyShown(graphic)
+        visible = graphic_eye.isShown(graphic)
         self._tree.addObject(ResultsObjectRef(
             category=ResultsCategory.GRAPHICS,
             title=graphic.name,
@@ -2360,6 +2356,9 @@ class ResultsWorkspacePage(ContentPage):
         elif ref.category is ResultsCategory.GRAPHICS and ref.owner_uid is not None:
             graphic = self._resolveGraphic(ref.owner_uid)
             if graphic is not None:
+                if not graphic_eye.isShown(graphic):   # opening a graphic whose eye was off shows it (RG-213)
+                    _writeEye(self, graphic, True)
+                    _refreshEyes(self)
                 self._viewport.showGraphic(graphic)
                 self._focusMeshForDisplay()
                 self._updateStatusStrip()
@@ -2585,6 +2584,12 @@ class ResultsWorkspacePage(ContentPage):
             return
         if ref.category is ResultsCategory.GRAPHICS and ref.owner_uid is not None:
             menu = QMenu(self)
+            chosen = self._tree.selectedGraphicUids()
+            if len(chosen) > 1 and ref.owner_uid in chosen:
+                from foamflow.view.results.graphics.legends_on_view import addOneScaleAction
+                addOneScaleAction(menu, [g for g in map(self._resolveGraphic, chosen) if g is not None])
+                menu.exec(globalPos)
+                return
             self._commonActions(menu, ref)
             menu.addAction(self.tr('Display'),
                            lambda: self._open(ref))
@@ -2594,8 +2599,12 @@ class ResultsWorkspacePage(ContentPage):
                            lambda: self._addGraphicToScene(ref.owner_uid))
             menu.addAction(self.tr('Edit graphic...'),
                            lambda: self._editGraphic(ref.owner_uid))
-            menu.addAction(self.tr('Duplicate'),
-                           lambda: self._queueDuplicateGraphic(ref.owner_uid))
+            # Duplicate is in the common block above;
+            # one entry, not two
+            graphic = self._resolveGraphic(ref.owner_uid)
+            if graphic is not None:
+                from foamflow.view.results.graphics.legends_on_view import addShareActions
+                addShareActions(menu, graphic)
             menu.addAction(self.tr('Delete graphic'),
                            lambda: self._deleteGraphic(ref.owner_uid))
             menu.exec(globalPos)
@@ -2696,6 +2705,9 @@ class ResultsWorkspacePage(ContentPage):
     def _addToActiveWindow(self, ref):
         graphic = self._resolveGraphic(ref.owner_uid)
         if graphic is not None:
+            if not graphic_eye.isShown(graphic):   # RG-213: a hidden graphic is switched on, as Display does
+                _writeEye(self, graphic, True)
+                _refreshEyes(self)
             self._viewport.addGraphic(graphic)
             self._focusMeshForDisplay()
             self._updateStatusStrip()
@@ -2799,7 +2811,9 @@ class ResultsWorkspacePage(ContentPage):
         self._viewport.showGraphic(members[0][1])
         for _member, graphic in members[1:]:
             self._viewport.addGraphic(graphic)
-        for member, _graphic in members:
+        for member, graphic in members:
+            if not getattr(self, '_sceneForPicture', False):      # a picture batch puts the view back itself
+                _writeEye(self, graphic, member.visible)
             self._viewport.applyGraphicDisplayProperties(
                 member.graphicUuid, visible=member.visible,
                 opacity=member.opacity)
@@ -3160,7 +3174,7 @@ class ResultsWorkspacePage(ContentPage):
         from .graphic_editor import GraphicEditor
         editor = GraphicEditor(self)
         editor.loadNew(report, times, kind=self._PRESET_EDITOR_KIND.get(preset, 'contour'),
-                       prepareItem=lambda item, p=preset: self._applyItemPreset(item, p))
+                       prepareItem=lambda item, p=preset: self._applyItemPreset(item, p)); preselect(self, editor)  # noqa: E702
         editor.saved.connect(
             lambda g, p=preset: self._startTask(self._commitGraphicCreated(g, p, itemsReady=True)))
         self._graphicEditor = editor
@@ -3327,10 +3341,10 @@ class ResultsWorkspacePage(ContentPage):
         if preset == 'contour':
             item.itemType = 'contour'
         elif preset == 'vectors':
-            item.itemType = 'vectors'
+            item.itemType = 'vectors'; item.visibility = False    # RG-56: arrows only  # noqa: E702
             item.vectorsOn = True
         elif preset == 'pathlines':
-            item.itemType = 'pathlines'
+            item.itemType = 'pathlines'; item.properties.setdefault('stream.style', 'tube')    # RG-57  # noqa: E702
             item.visibility = False
             item.streamlinesOn = True
         elif preset == 'particleTracks':
@@ -3412,38 +3426,7 @@ class ResultsWorkspacePage(ContentPage):
             _persist(ref.payload)
         elif ref.category is ResultsCategory.GRAPHICS and ref.owner_uid is not None:
             graphic = self._resolveGraphic(ref.owner_uid)
-            if graphic is None or _toggleDpmOnly(graphic, visible):    # FF-0755
-                return
-            for item in getattr(graphic, 'displayItems', {}).values():
-                key = 'workspace.visibilityFacets'
-                if not visible:
-                    item.properties[key] = json.dumps({
-                        'surface': bool(item.visibility),
-                        'vectors': bool(item.vectorsOn),
-                        'pathlines': bool(item.streamlinesOn),
-                    })
-                    item.visibility = False
-                    item.vectorsOn = False
-                    item.streamlinesOn = False
-                else:
-                    try:
-                        facets = json.loads(item.properties.get(key, ''))
-                    except (TypeError, ValueError):
-                        facets = {}
-                    if facets:
-                        item.visibility = bool(facets.get('surface'))
-                        item.vectorsOn = bool(facets.get('vectors'))
-                        item.streamlinesOn = bool(facets.get('pathlines'))
-                    elif ref.kind == 'vectors':
-                        item.visibility = False
-                        item.vectorsOn = True
-                    elif ref.kind == 'pathlines':
-                        item.visibility = False
-                        item.streamlinesOn = True
-                    else:
-                        item.visibility = True
-                _persist(item)
-
+            _writeEye(self, graphic, visible, ref.kind)
 
     # ---- W1-B: rebind bound graphics when results are invalidated ------- #
     def _ensureResultsSubscription(self):
@@ -3605,11 +3588,11 @@ class ResultsWorkspacePage(ContentPage):
                                   (self.tr('White paper'), 'white-paper')):
                 menu.addAction(label, lambda _c=False, pr=preset: scene_tools.setBackgroundStyle(view, pr))
         elif kind == 'colormap' and hasattr(view, '_importColormap'):
-            menu.addAction(self.tr('Import ParaView Colormap (.json)...'), view._importColormap)
+            menu.addAction(self.tr('Import ParaView Colour Map (.json)...'), view._importColormap)
             graphic = getattr(view, '_graphic', None)
             if graphic is not None and hasattr(view, '_toggleLogColormap'):
                 from foamflow.base.graphic import props_xml
-                log = menu.addAction(self.tr('Log-scale Colormap'))
+                log = menu.addAction(self.tr('Log-scale Colour Map'))
                 log.setCheckable(True)
                 log.setChecked(props_xml.getBool(
                     getattr(graphic, 'renderOptions', {}) or {}, 'colormap.log'))
@@ -3647,7 +3630,7 @@ class ResultsWorkspacePage(ContentPage):
                                lambda _c=False, k=kind: self._addSurface(k))
         elif item is items.get(ResultsCategory.IMAGES):
             menu.addAction(self.tr('Take Screenshot...'), self._takeScreenshot)
-            menu.addAction(self.tr('Start/Stop Recording'), self._toggleRecording)
+            menu.addAction(_recordWord(self, self.tr('Start/Stop Recording')), self._toggleRecording)
         elif item is items.get(ResultsCategory.ANIMATIONS):
             for title, kind in _ANIMATION_TYPES:
                 menu.addAction(self.tr(title),
@@ -3886,7 +3869,7 @@ def _openTimeToolbarOrExplain(page, view):
                     'object. Display a graphic first; the mesh alone has no '
                     'time to animate.'))
         return
-    view.openTimeToolbar()
+    view.openTimeToolbar(); _showTimeBar(view)
 
 
 def _confirmGraphicTimeOnEdit(page, graphic) -> bool:
@@ -4175,7 +4158,7 @@ def _p4SurfOnContext(self, ref, globalPos):
 def _p4SurfContextMenu(self, scaffold, ref=None):
     menu = QMenu(self)
     if ref is not None:
-        self._commonActions(menu, ref)      # FA-A49-5: Show / Hide like every item menu
+        self._commonActions(menu, ref); _dropCommonDuplicate(self, menu)   # FA-A49-5: Show / Hide like every item menu
     menu.addAction(self.tr('Edit...'), lambda: self._editScaffold(scaffold)) \
         .setObjectName('results.surface.edit')
     menu.addAction(self.tr('Duplicate'), lambda: self._duplicateSurface(scaffold)) \
@@ -5266,11 +5249,11 @@ def _openViewSettingToolCommand(self, kind):
                 self, view, 'viewport.background.preset.set', {'preset': pr, 'clear_custom_colours': True},
                 lambda: scene_tools.setBackgroundStyle(view, pr)))
     elif kind == 'colormap' and hasattr(view, '_importColormap'):
-        menu.addAction(self.tr('Import ParaView Colormap (.json)...'), view._importColormap)
+        menu.addAction(self.tr('Import ParaView Colour Map (.json)...'), view._importColormap)
         graphic = getattr(view, '_graphic', None)
         if graphic is not None and hasattr(view, '_toggleLogColormap'):
             from foamflow.base.graphic import props_xml
-            log = menu.addAction(self.tr('Log-scale Colormap'))
+            log = menu.addAction(self.tr('Log-scale Colour Map'))
             log.setCheckable(True)
             log.setChecked(props_xml.getBool(
                 getattr(graphic, 'renderOptions', {}) or {}, 'colormap.log'))
@@ -5500,6 +5483,9 @@ def _resultsWorkspacePageInit2b2(self, parent):  # (self, parent): the real sign
     except (RuntimeError, TypeError):
         logger.debug('tree filter: setFilterText not connected', exc_info=True)
     self._treeFilter.textChanged.connect(lambda text: _treeFilterChanged(self, text))
+    self.setProperty('fillsSheet', True)    # the Results lists take the whole sheet height
+    # R11.26: the status strip follows the selected object
+    self._tree.objectSelected.connect(lambda _ref: None if self._disposed else self._updateStatusStrip())
 
 
 _resultsWorkspacePageInit2b2.__name__ = '__init__'
@@ -5609,12 +5595,12 @@ def _viewSettingEntries(page, view, kind) -> list:
                 page, view, 'viewport.background.preset.set', {'preset': pr, 'clear_custom_colours': True},
                 lambda: scene_tools.setBackgroundStyle(view, pr)), None))
     elif kind == 'colormap' and hasattr(view, '_importColormap'):
-        out.append(('import_colormap', page.tr('Import ParaView Colormap (.json)...'), view._importColormap, None))
+        out.append(('import_colormap', page.tr('Import ParaView Colour Map (.json)...'), view._importColormap, None))
         graphic = getattr(view, '_graphic', None)
         if graphic is not None and hasattr(view, '_toggleLogColormap'):
             from foamflow.base.graphic import props_xml
             checked = props_xml.getBool(getattr(graphic, 'renderOptions', {}) or {}, 'colormap.log')
-            out.append(('log', page.tr('Log-scale Colormap'), lambda on: _viaGraphicCanvas(
+            out.append(('log', page.tr('Log-scale Colour Map'), lambda on: _viaGraphicCanvas(
                 page, view, 'viewport.colormap.log.set', {'on': bool(on)}, lambda: view._toggleLogColormap(on)),
                 bool(checked)))
     return out
@@ -6252,56 +6238,17 @@ _viaWorkspaceTelling.__wrapped__ = _viaWorkspaceNotTelling
 _viaWorkspace = _viaWorkspaceTelling
 
 
-# ---- FF-0755: the eye toggle of a surface-less particle-tracks graphic ---- #
-def _isDpmOnly(graphic) -> bool:
-    """A dpm graphic with no display items: its particles and tracks are all
-    it shows (the same rule as _classifyGraphic, GH RT T3)."""
-    return (not getattr(graphic, 'displayItems', None)
-            and (getattr(graphic, 'renderOptions', None) or {}).get('kind') == 'dpm')
-
-
-def _dpmOnlyShown(graphic) -> bool:
-    """True when a surface-less dpm graphic draws particles or tracks."""
-    if not _isDpmOnly(graphic):
-        return False
-    from foamflow.base.graphic import props_xml
-    props = graphic.renderOptions
-    return (props_xml.getBool(props, 'particles.show', True)
-            or props_xml.getBool(props, 'particles.tracks', False))
-
-
-def _toggleDpmOnly(graphic, visible: bool) -> bool:
-    """Show / hide a surface-less dpm graphic through its particle switches.
-
-    Hiding keeps what was on (particles, tracks) in
-    ``workspace.visibilityFacets``, the key the display items use, and
-    showing restores it (particles alone when nothing was kept). Returns
-    False for any other graphic, which the display-item loop handles."""
-    if not _isDpmOnly(graphic):
-        return False
-    from foamflow.base.graphic import props_xml
-    props = graphic.renderOptions
-    key = 'workspace.visibilityFacets'
-    if not visible:
-        if _dpmOnlyShown(graphic):
-            props[key] = json.dumps({
-                'particles': props_xml.getBool(props, 'particles.show', True),
-                'tracks': props_xml.getBool(props, 'particles.tracks', False)})
-        props['particles.show'] = 'false'
-        props['particles.tracks'] = 'false'
-    else:
-        try:
-            facets = json.loads(props.get(key, ''))
-        except (TypeError, ValueError):
-            facets = {}
-        particles = bool(facets.get('particles')) if facets else True
-        tracks = bool(facets.get('tracks')) if facets else False
-        if not (particles or tracks):
-            particles = True
-        props['particles.show'] = 'true' if particles else 'false'
-        props['particles.tracks'] = 'true' if tracks else 'false'
-    _persistGraphic(graphic)
-    return True
+# ---- R11.26 RG-53/54/110: every eye and scene Apply write through here ---- #
+def _writeEye(page, graphic, shown: bool, kind: str = '', persist: bool = True) -> None:
+    """Switch the whole graphic (faces, arrows, lines, particles, legend), save it and draw it so."""
+    if graphic is None:
+        return
+    for changed in graphic_eye.setShown(graphic, shown, kind) if persist else ():
+        (_persistGraphic if changed is graphic else _persist)(changed)
+    viewport = getattr(page, '_viewport', None)
+    view = viewport.currentView() if hasattr(viewport, 'currentView') else None
+    if hasattr(view, 'syncGraphicShown'):
+        view.syncGraphicShown(graphic.uuid)
 
 
 # ---- FF-0761: the data range the manual-range boxes start from ------------ #
@@ -6361,3 +6308,221 @@ _buildToolbarWithMidPlane.__wrapped__ = _buildToolbarBeforeMidPlane   # the tool
 
 
 ResultsWorkspacePage._buildToolbar = _buildToolbarWithMidPlane
+
+
+# R11.26 (module tail, FF-H712): the status strip names the graphic on the canvas also when the local API drew it
+# (``results.graphics.render`` binds through ResultsViewportService). Queued: the viewport host follows the same
+# signal first.
+def _followShownGraphic(page):
+    from foamflow.services.results.viewport_service import ResultsViewportService
+    ResultsViewportService().graphicChanged.connect(page._shownGraphicChanged, Qt.ConnectionType.QueuedConnection)
+
+
+def _shownGraphicChanged(self, _uid):
+    if not self._disposed:
+        self._updateStatusStrip()
+
+
+ResultsWorkspacePage._shownGraphicChanged = _shownGraphicChanged
+
+
+# R11.26 (owner 2026-12-21; module tail, FF-H712): the object list takes half the page. The remeshing timeline
+# panel (485 px at least) sits in the same stack as the other property panels, so the divider could not go below
+# 485 px from the bottom on any Results page. Only the panel that is shown now sets that limit.
+_PROPERTY_MIN_HEIGHT = 140
+_propertyHostInit = _PropertyHost.__init__
+_propertyHostShowRef = _PropertyHost.showRef
+
+
+def _limitToShownPanel(host):
+    shown = host._stack.currentWidget()
+    host.setMinimumHeight(max(_PROPERTY_MIN_HEIGHT, shown.minimumSizeHint().height() if shown is not None else 0))
+
+
+def _propertyHostInitShownOnly(self, parent=None):
+    _propertyHostInit(self, parent)
+    _limitToShownPanel(self)
+
+
+def _propertyHostShowRefShownOnly(self, ref):
+    _propertyHostShowRef(self, ref)
+    _limitToShownPanel(self)
+
+
+_PropertyHost.__init__ = _propertyHostInitShownOnly
+_PropertyHost.showRef = _propertyHostShowRefShownOnly
+
+
+# R11.26 (owner 2026-12-21; module tail, FF-H712): the eyes follow the 3D view, and a click on an object in the 3D
+# view selects it and gives its handles.
+_connectNoShownObjects = ResultsWorkspacePage._connectSignalsSlots
+_disposeNoShownObjects = ResultsWorkspacePage.dispose
+
+
+def _connectWithShownObjects(self):
+    _connectNoShownObjects(self)
+    from .pick_to_select import PickToSelect
+    from .shown_objects import ShownObjects
+    self._shownObjects = ShownObjects(self)
+    self._tree.visibilityModel().setCanvas(self._shownObjects)
+    self._tree.visibilityModel().changed.connect(lambda _ref: self._updateStatusStrip())
+    self._pickToSelect = PickToSelect(self)
+
+
+def _disposeWithShownObjects(self):
+    for name in ('_pickToSelect', '_shownObjects'):
+        part = getattr(self, name, None)
+        if part is not None:
+            part.dispose()
+    _disposeNoShownObjects(self)
+
+
+def _refreshEyes(page) -> None:
+    tree = getattr(page, '_tree', None)
+    if tree is not None and hasattr(tree, 'visibilityModel'):
+        tree.visibilityModel().refresh()
+
+
+ResultsWorkspacePage._connectSignalsSlots = _connectWithShownObjects
+ResultsWorkspacePage.dispose = _disposeWithShownObjects
+
+
+# ---------------------------------------------------------------------------
+# R11.26: menus, details and the status line in the user's words (RESULTS_GUI_DEFECT_REGISTER.md).
+def _dropCommonDuplicate(page, menu) -> None:
+    """A surface is duplicated by its own entry; the common block's one cannot (a surface has no owner)."""
+    for action in list(menu.actions()):
+        if action.text() == page.tr('Duplicate') and not action.isEnabled():
+            menu.removeAction(action)
+
+
+_onCategoryContextBefore = ResultsWorkspacePage._onCategoryContext
+
+
+def _onCategoryContextAll(self, item, globalPos):
+    """The group rows of Surfaces (Planes, Spheres...) had no menu: New, and show or hide them all."""
+    for (category, key), groupItem in self._tree._groupItems.items():
+        if groupItem is item and category is ResultsCategory.SURFACES and key != 'boundary':
+            menu = QMenu(self)
+            menu.addAction(self.tr('New...'), lambda: self._tree.clickAction(item))
+            state = self._tree.eyeState(item)
+            if state is not None:
+                menu.addAction(self.tr('Hide all') if state == 'on' else self.tr('Show all'),
+                               lambda: self._tree.clickEye(item))
+            menu.exec(globalPos)
+            return
+    _onCategoryContextBefore(self, item, globalPos)
+
+
+ResultsWorkspacePage._onCategoryContext = _onCategoryContextAll
+
+
+def _readable(value) -> str:
+    if isinstance(value, bool):
+        return 'Yes' if value else 'No'
+    try:
+        return f'{float(value):.6g}'
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _surfaceRowsReadable(self, scaffold):
+    """One line per property: x, y, z together, numbers short, the box limits only when the box is in use."""
+    if not is_dataclass(scaffold):
+        return []
+    names = [f.name for f in fields(scaffold)
+             if f.name not in self._SKIP and not f.name.startswith('_')
+             and not callable(getattr(scaffold, f.name, None))]
+    bounded = getattr(scaffold, 'bounded', True)
+    rows, done = [], set()
+    for name in names:
+        if name in done or (not bounded and name.lower().startswith('bound')):
+            continue
+        triple = [name[:-1] + axis for axis in 'XYZ'] if name.endswith('X') else []
+        if triple and all(axis in names for axis in triple):
+            done.update(triple)
+            rows.append((self._label(name[:-1]), ', '.join(_readable(getattr(scaffold, axis)) for axis in triple)))
+        else:
+            value = getattr(scaffold, name)
+            rows.append((self._label(name), self._value(value) if isinstance(value, (list, tuple)) else _readable(value)))
+    return rows[:8]
+
+
+for _panel in [c for c in list(globals().values()) if isinstance(c, type) and '_surfaceRows' in vars(c)]:
+    _panel._surfaceRows = _surfaceRowsReadable
+_updateStatusStripAll = ResultsWorkspacePage._updateStatusStrip
+
+
+def _updateStatusStripKnown(self, surfaceCount=None):
+    """Only what is known: no "Active: - | Field: - | Visible: -/-"."""
+    _updateStatusStripAll(self, surfaceCount)
+    text = self._statusStrip.text()
+    parts = [part for part in text.split(' | ') if not part.rstrip().endswith((': -', ': -/-', ': '))]
+    self._statusStrip.setText(' | '.join(parts))
+    self._statusStrip.setToolTip(self._statusStrip.text())
+
+
+ResultsWorkspacePage._updateStatusStrip = _updateStatusStripKnown
+
+
+# The page asks for the whole sheet height (fillsSheet): set in _resultsWorkspacePageInit2b2.
+
+
+# ---- R11.26: the line below the list (RG-60, RG-89), Record / Stop (RG-139), one time bar (RG-88) ----
+def _statusGraphic(page, activeUids):
+    """The graphic selected in the list, else the one drawn last."""
+    ref = getattr(getattr(page, '_tree', None), 'selectedRef', lambda: None)()
+    if ref is not None and ref.category is ResultsCategory.GRAPHICS and ref.owner_uid is not None:
+        graphic = page._resolveGraphic(ref.owner_uid)
+        if graphic is not None:
+            return graphic
+    return page._resolveGraphic(activeUids[-1]) if activeUids else None
+
+
+def _timeOnScreen(page, activeUids) -> str:
+    """The time of the drawn graphics (they are always drawn at one time); '-' when nothing is drawn."""
+    for uid in reversed(list(activeUids)):
+        time = getattr(page._resolveGraphic(uid), 'time', None)
+        if time not in (None, ''):
+            return str(time)
+    return '-'
+
+
+def _recordWord(page, idle: str) -> str:
+    """"Stop recording" while the shown view records, else ``idle``."""
+    view = page._viewport.currentView() if getattr(page, '_viewport', None) is not None else None
+    controller = getattr(view, '_videoController', None)
+    return page.tr('Stop recording') if getattr(controller, 'recording', False) is True else idle
+
+
+def _showTimeBar(view) -> None:
+    from foamflow.view.results.graphics.time_strip import revealTimeStrip
+    revealTimeStrip(view)
+
+
+# The status strip follows the selected object: connected in _resultsWorkspacePageInit2b2.
+
+
+# ---- R11.26 RG-155: the first and last number of the legend, beside its number format ---- #
+def _legendNumbers(graphic) -> tuple:
+    from foamflow.view.results.graphics import legend_units
+    return legend_units.legendNumbers(graphic)
+
+
+# R11.26 create: plain surface details, a new surface is shown, a new graphic starts on the shown plane.
+import sys as _sys  # noqa: E402
+
+from . import surface_details  # noqa: E402
+from .quick_graphic import preselect  # noqa: E402
+
+surface_details.install(_sys.modules[__name__])
+
+
+# R11.26 plan B: the graphic's options sit on the options bar, the editor windows beside the side panel.
+def _installPageLayout() -> None:
+    import sys
+    from . import page_layout
+    page_layout.install(sys.modules[__name__])
+
+
+_installPageLayout()

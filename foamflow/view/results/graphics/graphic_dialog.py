@@ -377,9 +377,9 @@ class GraphicDialog(QDialog):
         ``creating``) is drawn on surfaces, except particle tracks (drawn from
         the cloud) and the mesh display.  The tabbed editor's save of an
         existing graphic is not refused here."""
-        if not getattr(self, 'creating', False):
-            return False
-        return self._kind() not in ('dpm', 'mesh')
+        if not getattr(self, 'creating', False): return False   # noqa: E701
+        from foamflow.base.graphic.graphic_kind import customKindOf
+        return self._kind() not in ('dpm', 'mesh') and not customKindOf(self._graphic)   # RG-94
 
     def _showKindGroups(self):
         """GH RT T3: particle tracks have no use for Color by, Vectors or

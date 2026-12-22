@@ -2,9 +2,9 @@ import logging
 import time
 from typing import Callable
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QTimer
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QMenu
+from PySide6.QtWidgets import QApplication, QMenu
 
 from vtkmodules.vtkCommonCore import vtkCommand
 from vtkmodules.vtkInteractionWidgets import vtkBorderRepresentation, vtkScalarBarWidget
@@ -125,8 +125,12 @@ class ScalarBarWidget(vtkScalarBarWidget):
         if self._report is not None:
             locked = RM.isLocked(self._report)
             menu.addSeparator()
-            menu.addAction(tr(RM.UNLOCK_TEXT if locked else RM.LOCK_TEXT),
-                           self.toggleRangeLock).setObjectName('results.legendMenu.lock')
+            action = menu.addAction(tr(RM.UNLOCK_TEXT if locked else RM.LOCK_TEXT), self.toggleRangeLock)
+            action.setObjectName('results.legendMenu.lock')
+            if not RM.canLock(self._report):     # RG-208: say why, rather than store a lock that does nothing
+                action.setEnabled(False)
+                action.setToolTip(tr(RM.LOCK_CUSTOM_TIP))
+                menu.setToolTipsVisible(True)
         return menu
 
     def toggleRangeLock(self):
@@ -145,7 +149,7 @@ class ScalarBarWidget(vtkScalarBarWidget):
         return True
 
     def _rightButtonPress(self, obj=None, event=None):
-        if not self._insideBar():
+        if getattr(self, '_menuElsewhere', False) or not self._insideBar():
             return
         self._menu = self.contextMenu()           # kept: a parentless menu dies with its last reference
         self._menu.popup(QCursor.pos())
@@ -220,7 +224,16 @@ class ScalarBarWidget(vtkScalarBarWidget):
             quiet = self._doubleClickedAt
             if quiet is not None and time.monotonic() - quiet < DOUBLE_CLICK_QUIET_SECONDS:
                 return                      # the tail of a double-click: the editor is opening
-            self.openLegendPopup()
+            self._popupUnlessDoubleClick()
+
+    def _popupUnlessDoubleClick(self):
+        """RG-174: the pop-up of the first click took the second one, so a double-click never opened the full editor."""
+        clickedAt = time.monotonic()
+
+        def single():
+            if self._doubleClickedAt is None or self._doubleClickedAt < clickedAt:
+                self.openLegendPopup()
+        QTimer.singleShot(QApplication.doubleClickInterval(), single)
 
     # ---- WP-38: click pop-up -------------------------------------------
     def openLegendPopup(self):
@@ -245,7 +258,9 @@ class ScalarBarWidget(vtkScalarBarWidget):
                 gx = int(x * size.width())
                 gy = int((1.0 - y - h) * size.height())
                 where = self._parent.mapToGlobal(self._parent.rect().topLeft())
-                popup.move(where.x() + max(0, gx - popup.width() - 8), where.y() + max(0, gy))
+                screen = self._parent.screen().availableGeometry()
+                px, py = where.x() + max(0, gx), where.y() + gy - popup.height() - 8       # above the legend, all of it on screen
+                popup.move(max(screen.left(), min(px, screen.right() - popup.width())), max(screen.top() + 40, min(py, screen.bottom() - popup.height())))
         except Exception:
             logging.getLogger(__name__).debug('openLegendPopup: ignored', exc_info=True)
         popup.show()

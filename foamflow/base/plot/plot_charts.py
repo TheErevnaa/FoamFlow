@@ -66,7 +66,7 @@ def autoYLabel(data, extra=None) -> str:
     elif len(bases) <= 3 and len(', '.join(bases)) <= 44:
         text = ', '.join(bases)
     else:
-        text = f'{len(bases)} series'
+        text = f'{bases[0]}, {bases[1]} and {len(bases) - 2} more'     # RG-77: "5 series" names nothing
     units = str(extra.get('yUnits') or '').strip()
     return f'{text} [{units}]' if units and units != '-' else text
 

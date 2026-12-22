@@ -84,6 +84,7 @@ class GraphicsDB:
             if convertSavedRange(c):     # GH U-2: once; the flag stops a second time
                 c.saveToCoreDB()
 
+            c.time = latestTime() or c.time      # the time is not saved: a reopened graphic shows the last results, not 0
             if len(c.getScaffolds()) == 0:
                 continue
 
@@ -195,3 +196,53 @@ def _installColourDefaults() -> None:
 
 
 _installColourDefaults()
+
+
+# R11.26 (owner 2026-12-21, "if it's visible it should be visible"): what a graphic shows when it is opened later.
+#: ``surface uuid -> ids of the display items an open view re-cuts itself`` (graphic_view sets it)
+drawnItems = None
+
+
+async def _surfaceMoved(uuid: UUID) -> None:
+    """Re-cut a changed surface for the graphics that are not on screen: only an open view followed it, so a
+    contour opened after its plane was moved still showed the cut at the old place."""
+    from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
+    scaffold = ScaffoldsDB().findScaffold(uuid)
+    if scaffold is None:
+        return
+    drawn = drawnItems(uuid) if drawnItems is not None else ()
+    for graphic in list(GraphicsDB()._reports.values()):
+        item = graphic.displayItems.get(uuid)
+        if item is None or item.dataSet is None or id(item) in drawn or getattr(graphic, 'polyMesh', None) is None:
+            continue
+        try:
+            item.dataSet = await scaffold.getDataSet(graphic.polyMesh)
+        except Exception:
+            logging.getLogger(__name__).exception('graphic %s: surface %s could not be cut again', graphic.uuid, uuid)
+
+
+_loadReports = GraphicsDB.load
+
+
+async def _loadAndFollowSurfaces(self):
+    from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
+    if not getattr(self, '_followsSurfaces', False):
+        self._followsSurfaces = True
+        ScaffoldsDB().scaffoldUpdated.asyncConnect(_surfaceMoved)
+    await _loadReports(self)
+
+
+GraphicsDB.load = _loadAndFollowSurfaces
+
+
+def latestTime() -> 'str | None':
+    """The case's last saved time (its folder name); None without results."""
+    from foamflow.openfoam.file_system import FileSystem
+    from foamflow.services.results.results_service import ResultsService
+    try:
+        context = ResultsService.instance().context(FileSystem.caseRoot())
+        latest = context.latest_value()
+        return None if latest is None else context.resolve(latest).dir_name
+    except Exception:
+        logging.getLogger(__name__).debug('latest time not known', exc_info=True)
+        return None

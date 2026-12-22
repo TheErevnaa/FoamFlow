@@ -109,7 +109,7 @@ def _captureWindow(window, spec, framing, wantAlpha: bool, scene=None):
     try:
         with _contextFor(framing, window, spec), _exportScene(window, spec, scene):
             saveScreenshot(window, Path(tmp), magnification=mag,
-                           transparentBackground=wantAlpha)
+                           transparentBackground=wantAlpha, whole=True)
             worldPerPx = _worldPerPixel(window, mag)
         with Image.open(tmp) as handle:
             img = handle.convert('RGBA')
@@ -190,7 +190,10 @@ def _antiAlias(window, spec):
     """Anti-aliasing (multisamples) for the capture (SCN-15)."""
     if 'antiAlias' not in spec.extra or not hasattr(window, 'SetMultiSamples'):
         return lambda: None
+    from foamflow.base.render.quality import keepsOwnSamples
     try:
+        if keepsOwnSamples(window):
+            return lambda: None
         old, new = window.GetMultiSamples(), max(0, int(spec.extra['antiAlias']))
         if old == new:
             return lambda: None

@@ -43,6 +43,7 @@ class PointPickController(QObject):
     """Builds and coordinates the dialog's pick buttons."""
 
     picked = Signal()  # emitted after fields are filled from a pick
+    armedChanged = Signal(bool)
 
     def __init__(self, dialog):
         super().__init__(dialog)
@@ -105,6 +106,7 @@ class PointPickController(QObject):
         self._picker.arm()
 
     def _onPicked(self, x, y, z):
+        x, y, z = self._short((x, y, z))
         self._markerPoints.append((x, y, z))
         self._updateMarkers()
         if self._fill is not None:
@@ -112,7 +114,17 @@ class PointPickController(QObject):
             self._fill = None
         self.picked.emit()
 
+    @staticmethod
+    def _short(point):
+        from foamflow.view.results.workspace.drag_numbers import shortPoint
+        canvas = ResultsViewportService().canvas
+        try:
+            return shortPoint(point, canvas.view().renderer().ComputeVisiblePropBounds())
+        except Exception:       # noqa: BLE001 - no view: the point as it is
+            return point
+
     def _onArmedChanged(self, armed):
+        self.armedChanged.emit(armed)
         if self._activeButton is None:
             return
         if armed:
@@ -156,5 +168,6 @@ class PointPickController(QObject):
             actor.SetMapper(mapper)
             actor.GetProperty().SetColor(1.0, .72, .05)
             actor.GetProperty().SetOpacity(.95)
+            actor.PickableOff()
             actors.append(actor)
         service.layers.replace(self._markerOwner, actors)

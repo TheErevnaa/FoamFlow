@@ -42,6 +42,8 @@ RAIL_ICONS = {'setup': 'settings-outline', 'solution': 'calculator-outline',
 RAIL_GLYPHS = {'setup': '\u2699', 'solution': '\u2211', 'results': '\u25e9'}
 #: mockup `.rb`: 34 px wide, 44 tall (the expand `.rb.exp` 30 tall)
 RAIL_BTN_W, RAIL_BTN_H, RAIL_EXP_H = 34, 44, 30
+#: objects the pop-up of a group lists at most (R11.26 RG-145)
+FLYOUT_OBJECTS = 5
 
 
 def _glyphIcon(ch: str, off: str, on: str, px: int = 16) -> QIcon:
@@ -350,15 +352,21 @@ class OutlineHost(QWidget):
 
     def flyoutMenu(self, group: str) -> QMenu:
         """The rail's pop-up for `group`: its pages, and under a Results page
-        the objects published through replaceResultsObjects."""
+        the objects published through replaceResultsObjects.
+
+        R11.26 RG-145: at most five objects in all, the newest; a case with many
+        graphics filled the screen and hid the pages between them. The lists on
+        the pages have every object."""
         menu = QMenu(self)
         menu.setObjectName('shell.outline.flyout.' + group)
         top = dict((k, t) for k, _n, t in GROUPS)[group]
         topItem = self._topItem(top)
         if topItem is None:
             return menu
-        for i in range(topItem.childCount()):
-            child = topItem.child(i)
+        pages = [topItem.child(i) for i in range(topItem.childCount())]
+        last = {str(ref.uid) for ref in [ref for child in pages if self._isPage(child)
+                                    for ref in self._objectsBelow(child)][-FLYOUT_OBJECTS:]}
+        for child in pages:
             if not self._isPage(child):
                 continue
             value = child.type()
@@ -369,6 +377,8 @@ class OutlineHost(QWidget):
             act.setChecked(self._nav.currentMenu() == value)
             act.triggered.connect(lambda _=False, v=value: self._nav.setCurrentMenu(v))
             for ref in self._objectsBelow(child):
+                if str(ref.uid) not in last:
+                    continue
                 label = '    ' + ref.label()
                 oa = menu.addAction(label)
                 oa.setObjectName('shell.outline.flyout.object.' + str(ref.uid))
@@ -522,10 +532,10 @@ class OutlineHost(QWidget):
     def _navConnections(self) -> None:
         self._nav.currentMenuChanged.connect(lambda *_: self._syncCurrent())
         if self._tree is not None:
-            self._tree.itemChanged.connect(lambda *_: self._syncEnabled())
+            self._tree.itemChanged.connect(lambda *_: self._syncEnabled()); self._tree.currentItemChanged.connect(lambda *_: self._syncCurrent())
 
     def _syncCurrent(self) -> None:
-        cur = self._nav.currentMenu()
+        cur = _currentPage(self)
         for value, b in self._pageButtons.items():
             b.setChecked(value == cur)
         topOfCur = None
@@ -544,3 +554,14 @@ class OutlineHost(QWidget):
             b = self._pageButtons.get(item.value)
             if b is not None:
                 b.setEnabled(enabled)
+
+
+# R11.26 (live check 2026-12-20; module tail, FF-H712): the rail and ribbon follow the outline's current row.
+# They followed only ``currentMenuChanged``, which neither a Results object row nor a row the show-steps selects
+# emits, so Solution stayed highlighted over an open Results page.
+def _currentPage(host):
+    """The page (MenuItem value) of the current outline row; for an object row, the page it is listed under."""
+    item = host._tree.currentItem() if host._tree is not None else None
+    while item is not None and not host._isPage(item):
+        item = item.parent()
+    return host._nav.currentMenu() if item is None else item.type()

@@ -1,0 +1,434 @@
+# -*- coding: utf-8 -*-
+"""The output area's one strip (mockup `headerHTML`: "one header row only").
+
+In a free layout the dock area that holds the Console carries, in its QtAds
+title bar: the tabs, a rule, the Console's own tools (filter, Find, Fold,
+Follow, Wrap, the warning count; the same widgets, re-housed), and at the
+right end the mockup's window buttons (`ctl()`): arrange, chart viewer,
+minimise. The QtAds title-bar buttons step aside meanwhile. Classic gets the
+tool row back above the text, exactly where it was.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Optional
+
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLineEdit, QMenu, QSizePolicy, QToolButton,
+                               QWidget)
+
+logger = logging.getLogger(__name__)
+
+QWIDGETSIZE_MAX = (1 << 24) - 1
+#: the console tools the mockup's strip does not show (Enter still finds next)
+HIDDEN_TOOLS = ('shell.console.findPrev', 'shell.console.findNext')
+FIND_WIDTH = 180
+FIND_MIN_WIDTH = 100
+#: what a narrow area gives up first (Find shrinks to FIND_MIN_WIDTH before any of these)
+SQUEEZE_ORDER = ('shell.console.wrap', 'shell.console.fold', 'shell.console.filter',
+                 'shell.console.follow', 'shell.console.search')
+
+
+def _style() -> str:
+    from foamflow.view.shell.viewport_chrome import _tokenHex, mixHex
+    bd = _tokenHex('border', 'palette(mid)')
+    tx = _tokenHex('text.primary', 'palette(window-text)')
+    mu = _tokenHex('text.muted', 'palette(mid)')
+    ac = _tokenHex('accent', 'palette(highlight)')
+    el = _tokenHex('output.bg', 'palette(base)')
+    hv = _tokenHex('bg.hover', 'palette(midlight)')
+    inp = _tokenHex('bg.input', 'palette(base)')
+    on = mixHex(el, ac, 0.18)
+    return (
+        # .tgl: 2 px 8 px, 6 px radius, hairline; on: accent rim, 18 % fill
+        f'QWidget#shell\\.output\\.strip QToolButton {{ background: transparent; color: {mu};'
+        f' border: 1px solid {bd}; border-radius: 6px; padding: 1px 8px; font-size: 12px; }}'
+        f'QWidget#shell\\.output\\.strip QToolButton:hover {{ color: {tx}; }}'
+        f'QWidget#shell\\.output\\.strip QToolButton:checked {{ color: {tx}; border-color: {ac};'
+        f' background: {on}; }}'
+        # .ph select / input: 23 px, 12 px text, 6 px radius
+        f'QWidget#shell\\.output\\.strip QComboBox, QWidget#shell\\.output\\.strip QLineEdit {{'
+        f' background: {inp}; color: {tx}; border: 1px solid {bd}; border-radius: 6px;'
+        f' min-height: 21px; max-height: 21px; padding: 0 6px; font-size: 12px; }}'
+        # .ctl: the window buttons, a hairline on their left
+        f'QFrame#shell\\.output\\.ctl {{ border: none; border-left: 1px solid {bd}; }}'
+        f'QFrame#shell\\.output\\.ctl QToolButton {{ border: none; color: {mu}; padding: 0;'
+        f' min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; font-size: 13px; }}'
+        f'QFrame#shell\\.output\\.ctl QToolButton:hover {{ background: {hv}; color: {tx}; }}'
+        f'QFrame#shell\\.output\\.ctl QToolButton::menu-indicator {{ image: none; width: 0; }}'
+        f'QFrame#shell\\.output\\.rule {{ background: {bd}; border: none; }}'
+        # the select's chevron is painted (`chevron`), as the browser draws it
+        f'QWidget#shell\\.output\\.strip QComboBox {{ padding-right: 20px; }}'
+        f'QWidget#shell\\.output\\.strip QComboBox::drop-down {{ border: none; width: 20px; }}'
+        f'QWidget#shell\\.output\\.strip QComboBox::down-arrow {{ image: none; width: 0; height: 0; }}'
+        # .seg (Whole run | Last 50): an input-coloured well, the chosen one in accent
+        f'QWidget#shell\\.output\\.strip QFrame#shell\\.residuals\\.span {{ background: {inp};'
+        f' border: 1px solid {bd}; border-radius: 8px; }}'
+        f'QWidget#shell\\.output\\.strip QFrame#shell\\.residuals\\.span QToolButton {{ border: none;'
+        f' border-radius: 6px; padding: 1px 6px; color: {mu}; background: transparent; }}'
+        f'QWidget#shell\\.output\\.strip QFrame#shell\\.residuals\\.span QToolButton:checked {{'
+        f' background: {ac}; color: #ffffff; }}'
+    )
+
+
+class OutputStrip(QObject):
+    def __init__(self, window: Any, shell: Any):
+        super().__init__(shell)
+        self._window = window
+        self._shell = shell
+        self._area = None
+        self._strip: Optional[QWidget] = None
+        self._tools: Optional[QWidget] = None
+        self._home = None          # (layout, index) of the tool row in the ConsoleView
+        self._hidden: list = []    # (button, maximumWidth) of QtAds buttons we squeezed
+        self._want = False
+        self._tries = 0
+        self._squeezed: list = []  # console tools a narrow area hid
+        self._ctl: Optional[QWidget] = None
+        self._fitWidth = -1         # the bar width the tools were last fitted to
+        from foamflow.view.shell.output_panes import PaneHeaders
+        self._panes = PaneHeaders(self)
+
+    # -- public -------------------------------------------------------------
+    def setActive(self, on: bool) -> None:
+        self._want = bool(on)
+        self._tries = 0
+        try:
+            if on:
+                self._install()
+            else:
+                self._uninstall()
+        except Exception:
+            logger.exception('output strip not %s', 'installed' if on else 'removed')
+
+    def strip(self) -> Optional[QWidget]:
+        return self._strip
+
+    # -- parts --------------------------------------------------------------
+    def _console(self):
+        dock = getattr(self._window, '_consoleDock', None)
+        view = dock.widget() if dock is not None else None
+        return dock, view
+
+    def _build(self) -> QWidget:
+        strip = QWidget()
+        strip.setObjectName('shell.output.strip')
+        strip.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        lay = QHBoxLayout(strip)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        rule = QFrame(strip)
+        rule.setObjectName('shell.output.rule')
+        rule.setFixedSize(1, 18)
+        lay.addSpacing(2)
+        lay.addWidget(rule)
+        lay.addSpacing(2)
+        self._slot = QHBoxLayout()
+        self._slot.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(self._slot)
+        lay.addStretch(1)
+        self._ctl = self._makeCtl(strip)
+        lay.addWidget(self._ctl)
+        strip.setStyleSheet(_style())
+        # the colours are baked into the sheet: rebuild it on a theme switch
+        # (in Light the filter and Find kept the Dark input colour)
+        try:
+            from foamflow.view.theming import themeManager
+            themeManager.themeChanged.connect(self._restyle)
+        except Exception:  # noqa: BLE001
+            logger.debug('output strip: no theme signal', exc_info=True)
+        return strip
+
+    def chevron(self, box) -> None:
+        """Paint the mockup's select chevron on `box` (the style sheet hides
+        the native arrow, as in the viewport chrome)."""
+        if getattr(self, '_chevron', None) is None:
+            from foamflow.view.shell.viewport_chrome import _ButtonPainter
+            self._chevron = _ButtonPainter(self)
+        box.setProperty('shellPaint', 'combo')
+        box.removeEventFilter(self._chevron)
+        box.installEventFilter(self._chevron)
+        box.update()
+
+    def _makeCtl(self, parent: QWidget) -> QWidget:
+        """Mockup `ctl()`: arrange, chart viewer, minimise (pane B has its own)."""
+        ctl = QFrame(parent)
+        ctl.setObjectName('shell.output.ctl')
+        cl = QHBoxLayout(ctl)
+        cl.setContentsMargins(4, 0, 0, 0)
+        cl.setSpacing(1)
+        arrange = QToolButton(ctl)
+        arrange.setObjectName('shell.output.arrange')
+        arrange.setText('⊞')
+        arrange.setToolTip(self.tr('Arrange (tabs, split, tiles) and place (bottom, right, floating)'))
+        arrange.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        arrange.setMenu(QMenu(arrange))
+        arrange.menu().aboutToShow.connect(lambda m=arrange.menu(): self._fillArrange(m))
+        viewer = QToolButton(ctl)
+        viewer.setObjectName('shell.output.viewer')
+        viewer.setText('⤢')
+        viewer.setToolTip(self.tr('Chart viewer'))
+        viewer.clicked.connect(self._openViewer)
+        minimise = QToolButton(ctl)
+        minimise.setObjectName('shell.output.minimise')
+        minimise.setText('—')
+        minimise.setToolTip(self.tr('Minimise (Ctrl+`)'))
+        minimise.clicked.connect(self._minimise)
+        for b in (arrange, viewer, minimise):
+            cl.addWidget(b)
+        return ctl
+
+    def _restyle(self, *_):
+        if self._strip is not None:
+            try:
+                self._strip.setStyleSheet(_style())
+            except RuntimeError:   # the strip is gone
+                pass
+
+    def _fitTabs(self, *_):
+        """The tabs keep their whole titles: with the strip beside them the
+        tab bar was squeezed to "Co…" / "Re…"."""
+        area = self._area
+        if area is None:
+            return
+        try:
+            tabs = area.titleBar().tabBar()
+            need = sum(tabs.tab(i).sizeHint().width()
+                       for i in range(tabs.count()) if not tabs.tab(i).isHidden())
+            tabs.setMinimumWidth(need + 2)
+        except Exception:  # noqa: BLE001
+            logger.debug('output strip: tabs not fitted', exc_info=True)
+        self._fitTools()   # the tabs' width is the tools' room
+
+    def _fillArrange(self, menu: QMenu) -> None:
+        menu.clear()
+        actions = getattr(self._shell, '_actions', None)
+        sub = actions.submenu('Output area') if actions is not None else None
+        if sub is None:
+            return
+        for a in sub.actions():
+            menu.addAction(a)
+
+    def _openViewer(self) -> None:
+        tools = self._shell.viewportTools() if hasattr(self._shell, 'viewportTools') else None
+        if tools is not None:
+            tools.openChartViewer()
+
+    def _minimise(self) -> None:
+        host = self._shell.outputHost()
+        if host is not None:
+            host.minimise()
+
+    # -- install / uninstall -------------------------------------------------
+    def _install(self) -> None:
+        dock, view = self._console()
+        tools = view.findChild(QWidget, 'shell.console.tools') if view is not None else None
+        if tools is None and self._tools is not None:
+            tools = self._tools    # already in the strip, outside the console view
+        area = dock.dockAreaWidget() if dock is not None else None
+        if tools is None or area is None:
+            self._uninstall()
+            # coming back from Classic the console is re-docked a moment
+            # later: try again until it has a dock area (about 2 s at most)
+            if self._want and self._tries < 20:
+                self._tries += 1
+                QTimer.singleShot(100, self._retry)
+            return
+        host = self._shell.outputHost() if hasattr(self._shell, 'outputHost') else None
+        if host is not None and hasattr(host, 'addBuildHook'):
+            host.addBuildHook(self._beforeBuild)
+        if area is self._area and self._strip is not None:
+            self._syncCurrent()
+            self._panes.sync()
+            self._fitTools()   # a pane picker may have joined the row
+            return
+        self._uninstall()
+        if self._strip is None:
+            self._strip = self._build()
+        lay = tools.parentWidget().layout() if tools.parentWidget() is not None else None
+        self._home = (lay, lay.indexOf(tools)) if lay is not None else None
+        if lay is not None:
+            lay.removeWidget(tools)
+        self._tools = tools
+        self._slot.addWidget(tools)
+        tools.layout().setContentsMargins(0, 0, 0, 0)
+        for name in HIDDEN_TOOLS:
+            b = tools.findChild(QWidget, name)
+            if b is not None:
+                b.hide()
+        find = tools.findChild(QLineEdit, 'shell.console.search')
+        if find is not None:
+            find.setFixedWidth(FIND_WIDTH)
+            find.setPlaceholderText(self.tr('Find (Ctrl+F)'))
+        for box in tools.findChildren(QComboBox):
+            self.chevron(box)
+            # a narrow pane squeezes the layout: the select keeps its words
+            box.setMinimumWidth(box.sizeHint().width())
+        bar = area.titleBar()
+        tabs = bar.tabBar()
+        tabs.setSizePolicy(QSizePolicy.Policy.Maximum, tabs.sizePolicy().verticalPolicy())
+        bar.insertWidget(bar.indexOf(tabs) + 1, self._strip)
+        self._strip.show()
+        import PySide6QtAds as ads
+        T = ads.ads.TitleBarButton
+        for which in (T.TitleBarButtonTabsMenu, T.TitleBarButtonUndock, T.TitleBarButtonClose,
+                      T.TitleBarButtonAutoHide, T.TitleBarButtonMinimize):
+            try:
+                b = bar.button(which)
+            except Exception:
+                b = None
+            if b is not None:
+                self._hidden.append((b, b.maximumWidth()))
+                b.setMaximumWidth(0)
+        self._area = area
+        area.currentChanged.connect(self._syncCurrent)
+        for sig in (tabs.tabOpened, tabs.tabClosed, tabs.tabInserted, tabs.tabMoved):
+            sig.connect(self._fitTabs)
+        self._fitTabs()
+        bar.installEventFilter(self)
+        self._strip.installEventFilter(self)
+        self._fitWidth = -1
+        self._syncCurrent()
+        self._panes.sync()
+        self._fitTools()
+
+    def _retry(self) -> None:
+        if self._want:
+            try:
+                self._install()
+            except Exception:
+                logger.exception('output strip not installed')
+
+    def _syncCurrent(self, *_):
+        dock, _view = self._console()
+        if self._tools is not None and self._area is not None:
+            self._tools.setVisible(self._area.currentDockWidget() is dock)
+        self._fitTools()
+
+    def eventFilter(self, obj, event) -> bool:
+        try:
+            if event.type() == QEvent.Type.Resize and self._area is not None \
+                    and (obj is self._area.titleBar() or obj is self._strip):
+                # the strip follows its bar even when ADS swaps the bar's
+                # resize past us (tiles); refit only on a new width, as a
+                # fit resizes the strip itself
+                if self._area.titleBar().width() != self._fitWidth:
+                    QTimer.singleShot(0, self._fitTools)
+        except Exception:  # noqa: BLE001  a Qt virtual must not raise
+            logger.debug('output strip: resize not handled', exc_info=True)
+        return False
+
+    def _fitTools(self, *_):
+        """A narrow area (a split Output) cannot hold the tabs and every
+        console tool: they were crushed on top of each other. Find narrows
+        first, then Wrap, Fold, the filter, Follow and Find step aside, and
+        come back when there is room."""
+        tools, area, strip = self._tools, self._area, self._strip
+        if tools is None or area is None or strip is None:
+            return
+        try:
+            bar = area.titleBar()
+            tabs = bar.tabBar()
+            self._fitWidth = bar.width()
+            for w in self._squeezed:
+                w.show()
+            self._squeezed = []
+            find = tools.findChild(QLineEdit, 'shell.console.search')
+            if find is not None:
+                find.setFixedWidth(FIND_WIDTH)
+
+            def need():
+                # the tools sit in a sub-layout: its cached hint must go too,
+                # or a hidden tool never shrinks the sum (everything was hidden)
+                tools.layout().invalidate()
+                tools.updateGeometry()
+                self._slot.invalidate()
+                strip.layout().invalidate()
+                return strip.sizeHint().width()
+
+            room = bar.width() - (0 if tabs.isHidden() else tabs.minimumWidth()) - 12
+            if need() <= room or not tools.isVisibleTo(strip):
+                return
+            if find is not None:
+                find.setFixedWidth(max(FIND_MIN_WIDTH, FIND_WIDTH - (need() - room)))
+            for name in SQUEEZE_ORDER:
+                if need() <= room:
+                    break
+                w = tools.findChild(QWidget, name)
+                if w is not None and w.isVisibleTo(tools):
+                    w.hide()
+                    self._squeezed.append(w)
+        except Exception:  # noqa: BLE001
+            logger.debug('output strip: tools not fitted', exc_info=True)
+
+    def _beforeBuild(self) -> None:
+        """The host is about to move the docks: take the strip, the console
+        tools and the pane headers out of the title bars ADS may delete."""
+        try:
+            self._uninstall()
+        except Exception:  # noqa: BLE001
+            logger.exception('output strip not lifted before a rebuild')
+        # and back in once the docks are placed (minimise / restore and the
+        # menu's arrangements rebuild without going through the controller)
+        QTimer.singleShot(0, lambda: self.setActive(True) if self._want else None)
+
+    def _uninstall(self) -> None:
+        self._panes.clear()
+        if self._area is not None:
+            try:
+                self._area.currentChanged.disconnect(self._syncCurrent)
+            except Exception:
+                logger.debug('_uninstall: ignored', exc_info=True)
+            try:
+                tabs = self._area.titleBar().tabBar()
+                for sig in (tabs.tabOpened, tabs.tabClosed, tabs.tabInserted, tabs.tabMoved):
+                    try:
+                        sig.disconnect(self._fitTabs)
+                    except Exception:  # noqa: BLE001  never connected
+                        pass
+                tabs.setMinimumWidth(0)
+                tabs.setSizePolicy(QSizePolicy.Policy.Expanding, tabs.sizePolicy().verticalPolicy())
+            except Exception:
+                logger.debug('_uninstall: ignored', exc_info=True)
+        for b, w in self._hidden:
+            try:
+                b.setMaximumWidth(w if w > 0 else QWIDGETSIZE_MAX)
+            except RuntimeError:
+                pass
+        self._hidden = []
+        for w in self._squeezed:
+            try:
+                w.show()
+            except RuntimeError:
+                pass
+        self._squeezed = []
+        if self._area is not None:
+            try:
+                self._area.titleBar().removeEventFilter(self)
+            except Exception:  # noqa: BLE001
+                pass
+        if self._strip is not None:
+            try:
+                self._strip.hide()
+                self._strip.setParent(None)
+            except RuntimeError:     # deleted with its area: build it afresh
+                self._strip = None
+        tools = self._tools
+        if tools is not None:
+            self._slot.removeWidget(tools)
+            lay, index = self._home if self._home else (None, -1)
+            if lay is not None:
+                lay.insertWidget(max(index, 0), tools)
+                tools.layout().setContentsMargins(4, 2, 4, 2)
+            for name in HIDDEN_TOOLS:
+                b = tools.findChild(QWidget, name)
+                if b is not None:
+                    b.show()
+            find = tools.findChild(QLineEdit, 'shell.console.search')
+            if find is not None:
+                find.setMinimumWidth(0)
+                find.setMaximumWidth(QWIDGETSIZE_MAX)
+            tools.show()
+        self._tools = None
+        self._home = None
+        self._area = None

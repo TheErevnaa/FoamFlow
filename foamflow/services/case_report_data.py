@@ -66,6 +66,7 @@ class Table:
 class ImageRef:
     caption: str
     path: str
+    data: bytes = b''       # RG-127: a chart drawn for the report, held in memory (no file)
 
 
 @dataclass
@@ -129,17 +130,6 @@ def flattenElement(element, prefix='', depth=0, limit=400):
         if len(out) >= limit:
             break
     return out[:limit]
-
-
-def _subtree_rows(reader, xpath, strip=''):
-    rows = []
-    try:
-        for el in reader.getElements(xpath):
-            for path, text in flattenElement(el):
-                rows.append([path.replace(strip, '').lstrip('/'), text])
-    except Exception:
-        logging.getLogger(__name__).debug('_subtree_rows: ignored', exc_info=True)
-    return rows
 
 
 def _value(reader, xpath, default=''):
@@ -318,7 +308,7 @@ def build(case_dir, reader, *, title='Case report', author='', organisation='',
     case = Path(case_dir) if case_dir else None
     wanted = list(SECTION_KEYS if sections is None else sections)
     now = now or datetime.datetime.now()
-    byline = ' · '.join(x for x in (author, organisation, now.strftime('%d %B %Y'), 'FoamFlow 1.0', 'OpenFOAM v13') if x)
+    byline = ' · '.join(x for x in (author, organisation, now.strftime('%d %B %Y'), f'FoamFlow {_say().version()}', 'OpenFOAM v13') if x)
     doc = ReportDocument(title, byline, notes)
     if images is None:
         images = discoverImages(case) if case else []
@@ -349,7 +339,7 @@ def build(case_dir, reader, *, title='Case report', author='', organisation='',
                     ['Environment', 'OpenFOAM v13'],
                     ['Date', now.strftime('%Y-%m-%d')]])))
                 if case:
-                    B.append(Block('table', table=Table(['Folder', 'Files', 'Size'], _folder_summary(case))))
+                    B.append(Block('table', table=Table(['Folder', 'Files', 'Size'], _say().folderRows(_folder_summary(case)))))
             elif key == 'mesh':
                 counts = _poly_counts(case) if case else {}
                 patches = _patches(case) if case else []
@@ -365,20 +355,18 @@ def build(case_dir, reader, *, title='Case report', author='', organisation='',
                     if tail:
                         B.append(Block('pre', '\n'.join(tail[:40])))
             elif key == 'models':
-                rows = _subtree_rows(reader, '/models')
+                rows = _say().modelRows(case, reader, dictfile)   # RG-126: the models in use, in words
                 B.append(Block('table', table=Table(['Model', 'Setting'], rows)) if rows else Block('p', 'No model settings.'))
             elif key == 'materials':
-                rows = _subtree_rows(reader, '/materials')
-                B.append(Block('table', table=Table(['Material property', 'Value'], rows)) if rows else Block('p', 'No materials.'))
+                rows = _say().materialRows(reader)
+                B.append(Block('table', table=Table(['Material', 'Property', 'Value'], rows)) if rows else Block('p', 'No materials.'))
             elif key == 'zones':
-                rows = []
-                for r in regions():
-                    rows += [[f'{r}/{p}', t] for p, t in _subtree_rows(reader, f'/regions/region[name="{r}"]/cellZones')]
-                B.append(Block('table', table=Table(['Zone setting', 'Value'], rows)) if rows else Block('p', 'No cell zones.'))
+                rows = _say().zoneRows(reader)
+                B.append(Block('table', table=Table(['Zone', 'Setting', 'Value'], rows)) if rows else Block('p', 'No cell zones.'))
             elif key == 'bc':
                 B.extend(_bc_blocks(case, reader, regions()))
             elif key == 'ref':
-                rows = _subtree_rows(reader, '/referenceValues')
+                rows = _say().referenceRows(reader)
                 B.append(Block('table', table=Table(['Reference value', 'Value'], rows)) if rows else Block('p', 'No reference values.'))
                 note = unitsNote()
                 if note:
@@ -392,19 +380,21 @@ def build(case_dir, reader, *, title='Case report', author='', organisation='',
                     B.append(Block('table', table=_dict_table(flattenDict(d))))
                 else:
                     B.append(Block('p', f'{rel} has not been written.'))
+                    rows = _say().runRows(reader) if key == 'run' else []
+                    if rows:
+                        B.append(Block('table', table=Table(['Run condition', 'Value'], rows)))
             elif key == 'parallel':
                 d = dictfile('system/decomposeParDict')
                 rows = flattenDict(d) if d else []
                 B.append(Block('table', table=_dict_table(rows)) if rows else Block('p', 'Serial run (no decomposeParDict).'))
             elif key == 'init':
-                rows = _subtree_rows(reader, '/regions/region/initialization')
+                rows = _say().initialRows(reader)
                 B.append(Block('table', table=Table(['Initial value', 'Value'], rows)) if rows else Block('p', 'Default initialisation.'))
             elif key == 'fo':
-                rows = _subtree_rows(reader, '/monitors')
-                B.append(Block('table', table=Table(['Monitor', 'Setting'], rows)) if rows else Block('p', 'No monitors.'))
+                rows = _say().monitorRows(reader)
+                B.append(Block('table', table=Table(['Monitor', 'Type', 'Quantity', 'On', 'Written'], rows)) if rows else Block('p', 'No monitors.'))
             elif key == 'conv':
-                log = _read_text(case / 'log.solver') if case else None
-                B.append(Block('pre', '\n'.join(log.splitlines()[-30:])) if log else Block('p', 'No solver log in the case.'))
+                B.extend(_convergenceBlocks(case))   # RG-127: the residuals the run wrote, not a log of one fixed name
             elif key == 'results':
                 headers, defRows = _results_rows(resultsRows)
                 if defRows:
@@ -412,9 +402,9 @@ def build(case_dir, reader, *, title='Case report', author='', organisation='',
                     note = unitsNote()
                     if note:
                         B.append(Block('p', note + ' Each last value carries the unit it was computed in.'))
-                rows = _subtree_rows(reader, '/runCalculation/runConditions')
+                rows = _say().monitorResultRows(case, reader)     # RG-127: results, not run settings
                 if rows:
-                    B.append(Block('table', table=Table(['Run condition', 'Value'], rows)))
+                    B.append(Block('table', table=Table(['Monitor', 'Quantity', 'Last value', 'At time'], rows)))
                 if not defRows and not rows:
                     B.append(Block('p', 'No results recorded.'))
             elif key == 'media':
@@ -534,3 +524,30 @@ def imagesFromItems(items):
         else:
             unsaved.append(name or '?')
     return refs, unsaved
+
+
+def _say():
+    """RG-126, RG-127: the rows of the report in plain words (``case_report_sections``)."""
+    from foamflow.services import case_report_sections
+    return case_report_sections
+
+
+def _convergenceBlocks(case) -> list:
+    """The residual chart, first and last residual of every equation, last time and clock time."""
+    say = _say()
+    data = say.residuals(case)
+    if not data:
+        return [Block('p', 'The case has written no residuals yet.')]
+    blocks = []
+    text = say.runTimeText(case)
+    if text:
+        blocks.append(Block('p', text))
+    chart = say.residualChart(data)
+    if chart:
+        image = ImageRef('Residuals', '', chart)
+        blocks.append(Block('image', text=image.caption, image=image))
+    rows = say.residualRows(data)
+    headers = ['Equation', 'First residual', 'Last residual', 'After the last solve', 'Solver iterations']
+    keep = [i for i in range(5) if i < 3 or any(r[i] for r in rows)]
+    blocks.append(Block('table', table=Table([headers[i] for i in keep], [[r[i] for i in keep] for r in rows])))
+    return blocks

@@ -103,6 +103,17 @@ def reveal(widget) -> None:
         widget.setFocus(Qt.FocusReason.OtherFocusReason)
 
 
+def openOptionsGroup(widget) -> None:
+    """An option of a graphic sits in a group of the options bar (R11.26): open the group it is in first."""
+    parent = widget
+    while parent is not None:
+        bar = getattr(parent, 'optionsBar', None)
+        if bar is not None:
+            bar.reveal(widget)
+            return
+        parent = parent.parentWidget()
+
+
 def flash(widget):
     """An outline drawn over ``widget`` (a transparent frame on its window, mouse clicks pass through).
     Answers the frame; :func:`unflash` removes it."""
@@ -361,7 +372,8 @@ async def _enter_vector(widget, value, typing, sleep) -> Callable[[], None]:
     from PySide6.QtWidgets import QLineEdit
     boxes = [b for b in widget.findChildren(QLineEdit) if b.isVisibleTo(widget)]
     boxes.sort(key=lambda b: (b.mapTo(widget, b.rect().topLeft()).y(), b.mapTo(widget, b.rect().topLeft()).x()))
-    values = list(value) if isinstance(value, (list, tuple)) else [value]
+    from foamflow.view.widgets.xyz_boxes import splitVector
+    values = list(value) if isinstance(value, (list, tuple)) else splitVector(value) if hasattr(widget, 'carrier') else [value]
     each = typing / max(1, min(len(boxes), len(values))) if typing > 0 else 0.0
     restores = [await _enter_line(b, v, each, sleep) for b, v in zip(boxes, values)]
 
@@ -459,7 +471,7 @@ def kind_of_widget(widget, value=None) -> str:
         return 'check'
     if isinstance(widget, QTableWidget):
         return 'table'
-    if isinstance(value, (list, tuple)) and widget.findChildren(QLineEdit):
+    if isinstance(value, (list, tuple)) and widget.findChildren(QLineEdit) or hasattr(widget, 'carrier'):
         return 'vector'
     return ''
 

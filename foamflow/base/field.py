@@ -685,3 +685,26 @@ def getFieldInstance(categoryStr: str, codeName: str):  # noqa: F811
         sid, mid = codeName.split('.', 1)
         return PhaseSpecieField(sid, mid)
     return _getFieldInstanceNoR1115(categoryStr, codeName)
+
+
+# --------------------------------------------------------------------------- #
+# RG-181: the mesh-quality fields FoamFlow writes (services/results/mesh_quality_fields.py)
+# had no field id, so no graphic could be coloured by them.  basic:meshQuality.<file name>
+# --------------------------------------------------------------------------- #
+class MeshQualityField(BasicField):
+    def __init__(self, fileName: str, label: str):
+        super().__init__(f'meshQuality{fileName[0].upper()}{fileName[1:]}')
+        self.fileName = fileName
+        self._label = label
+
+    @property
+    def text(self) -> str:
+        return QCoreApplication.translate('PostField', self._label)
+
+
+MESH_QUALITY_FIELDS = tuple(MeshQualityField(name, label) for name, label in (
+    ('nonOrthoAngle', 'Non-orthogonality [°]'), ('skewness', 'Skewness'), ('aspectRatio', 'Aspect Ratio'),
+    ('cellVolume', 'Cell Volume'), ('cellDeterminant', 'Cell Determinant'), ('faceWeight', 'Face Weight')))
+for _f in MESH_QUALITY_FIELDS:
+    ALL_FIELDS[(_f.category, _f.codeName)] = _f
+del _f

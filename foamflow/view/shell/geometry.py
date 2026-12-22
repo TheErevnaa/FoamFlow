@@ -48,13 +48,6 @@ FLOAT_GAP = M.FLOAT_GAP
 #: smallest height a floating sheet is given (its edge drag stops there too)
 FLOAT_SHEET_MIN_H = 200
 FLOAT_OUTPUT_MARGIN = M.FLOAT_MARGIN     # F-05: was 14, now the panels' 10
-TBOX_W = 236
-TBOX_H = 360
-TBOX_COLLAPSED = 40
-TBOX_MARGIN = 6
-#: layout_state's factory tbPos: the box was never dragged, so it takes the
-#: mockup's default place (tbPos {fx:.015, fy:.03} of the clear area)
-TBOX_UNMOVED = [12, 12]
 #: layout_state's factory cfx/cfy: the floating output was never moved, so it
 #: sits in the bottom-right corner of the viewport (mockup)
 FLOAT_OUTPUT_UNMOVED = [40, 40]
@@ -82,8 +75,7 @@ def _pre(**kw):
     d = dict(nav='tree', navW=220, sheet='docked', side='left', sw=380, con=True,
              ch=190, shown={'top': True, 'bot': True, 'right': True},
              pins={'top': True, 'bot': False, 'right': False, 'disp': False},
-             split=1, dispPin=False, outMode='tabs', tbMode='edges', tbCol=False,
-             tbPos=None, cfx=None, cfy=None)
+             split=1, dispPin=False, outMode='tabs', cfx=None, cfy=None)
     d.update(_OUT0)
     d.update(kw)
     return d
@@ -97,10 +89,9 @@ PRESET_TABLE = {
     'run': _pre(nav='rail', sw=340, ch=330, outMode='split'),
     'results': _pre(nav='rail', sheet='float', sw=350, con=False, ch=230,
                     pins={'top': False, 'bot': False, 'right': False, 'disp': False},
-                    outMode='tiles', tbMode='float'),
+                    outMode='tiles'),
     'focus': _pre(nav='hidden', sheet='min', con=False, ch=230,
-                  pins={'top': False, 'bot': False, 'right': False, 'disp': False},
-                  tbMode='float', tbCol=True),
+                  pins={'top': False, 'bot': False, 'right': False, 'disp': False}),
 }
 
 
@@ -182,8 +173,10 @@ def _floatSheetH(state, H: int) -> int:
 # compute
 # ---------------------------------------------------------------------------
 
-def compute(state, w: int, h: int, noBars: tuple = ()) -> Regions:
-    """`noBars`: edge bars the shell has merged away; they take no room."""
+def compute(state, w: int, h: int, noBars: tuple = (), rightBar: tuple = ()) -> Regions:
+    """`noBars`: edge bars the shell has merged away; they take no room.
+    `rightBar`: (width, top offset, covered width) of a right bar that carries the options of a graphic:
+    it starts under the Display button, and what it and its open group cover leaves the clear view."""
     W = max(0, _int(w))
     Htot = max(0, _int(h))
     adjusted: list[str] = []
@@ -378,14 +371,13 @@ def compute(state, w: int, h: int, noBars: tuple = ()) -> Regions:
         con = _rect(fx, fy, fw, fh)
 
     # ---- edge bars and CLEAR (mockup) + rule 4 ----------------------------
-    floatTools = _g(state, 'tbMode', 'edges') == 'float'
     shownIn = _plain(_g(state, 'shown', {}))
     pinsIn = _plain(_g(state, 'pins', {}))
-    sn = {'top': False, 'right': False, 'bot': bool(shownIn.get('bot', True))} if floatTools \
-        else {k: bool(shownIn.get(k, True)) for k in ('top', 'right', 'bot')}
+    sn = {k: bool(shownIn.get(k, True)) for k in ('top', 'right', 'bot')}
     sn.update({k: False for k in noBars})
     pn = {k: bool(pinsIn.get(k, False)) for k in ('top', 'right', 'bot')}
     tH, bH, rW = I.EDGE_TOP_H, I.EDGE_BOT_H, I.EDGE_RIGHT_W
+    rW, rOff, rCover = rightBar or (rW, 0, 0)
 
     def bars(t, excludeFloatOutput):
         pt, pb, pr = sn['top'] and pn['top'], sn['bot'] and pn['bot'], sn['right'] and pn['right']
@@ -396,12 +388,12 @@ def compute(state, w: int, h: int, noBars: tuple = ()) -> Regions:
         rTop = t['y0'] + (tH if pt else 0)
         rBot = t['y1'] - (bH if pb else 0)
         if sn['right']:
-            out['right'] = _rect(t['x1'] - rW, rTop, rW, rBot - rTop)
+            out['right'] = _rect(t['x1'] - rW, rTop + rOff, rW, rBot - rTop - rOff)
         if sn['bot']:
             # full width: TB-RIGHT hugs its tools from the top (EdgeBar), so it
             # no longer reaches down to TB-BOT's corner
             out['bot'] = _rect(t['x0'], t['y1'] - bH, tw, bH)
-        cl = _rect(t['x0'], rTop, tw - (rW if pr else 0), rBot - rTop)
+        cl = _rect(t['x0'], rTop, tw - (max(rCover, rW if pr else 0) if sn['right'] else 0), rBot - rTop)
         if excludeFloatOutput and band and place == 'float' and con is not None \
                 and con.y > cl.y and con.x < cl.right and con.right > cl.x:
             cl = _rect(cl.x, cl.y, cl.w, min(cl.bottom, con.y) - cl.y)
@@ -434,24 +426,6 @@ def compute(state, w: int, h: int, noBars: tuple = ()) -> Regions:
         adjusted.append('tbBot: collapsed, %d px is below %d' % (tbBot.w, BOT_BAR_MIN_W))
         tbBot = Rect()
 
-    # ---- floating toolbox -------------------------------------------------
-    tbox = Rect()
-    if floatTools:
-        tw = TBOX_COLLAPSED if _g(state, 'tbCol', False) else TBOX_W
-        th = TBOX_COLLAPSED if _g(state, 'tbCol', False) else TBOX_H
-        tw = min(tw, max(0, clear.w - 2 * TBOX_MARGIN))
-        th = min(th, max(0, clear.h - 2 * TBOX_MARGIN))
-        pos = _g(state, 'tbPos', None)
-        if (isinstance(pos, (list, tuple)) and len(pos) == 2 and list(pos) != TBOX_UNMOVED
-                and all(isinstance(v, (int, float)) for v in pos)):
-            px, py = vp.x + _int(pos[0]), vp.y + _int(pos[1])
-        else:
-            px, py = clear.x + int(.015 * clear.w), clear.y + int(.03 * clear.h)
-        px = max(clear.x + TBOX_MARGIN, min(px, clear.right - tw - TBOX_MARGIN))
-        py = max(clear.y + TBOX_MARGIN, min(py, clear.bottom - th - TBOX_MARGIN))
-        if tw > 0 and th > 0:
-            tbox = _rect(px, py, tw, th)
-
     # ---- chips -------------------------------------------------------------
     schip = Rect()
     # minimised sheet: asked for, snapped or shrunk away
@@ -475,7 +449,7 @@ def compute(state, w: int, h: int, noBars: tuple = ()) -> Regions:
     sheetRect = sh if (sh is not None and not sheetMinimised) else Rect()
     return Regions(
         nav=nav, rib=rib, sheet=sheetRect, vp=vp, clear=clear,
-        tbTop=tbTop, tbRight=tbRight, tbBot=tbBot, tbox=tbox,
+        tbTop=tbTop, tbRight=tbRight, tbBot=tbBot,
         con=con if con is not None else Rect(), schip=schip, cchip=cchip,
         navMode=navMode, topBarOverflow=overflow, clearDegraded=degraded,
         belowMinimum=below, adjusted=tuple(adjusted),

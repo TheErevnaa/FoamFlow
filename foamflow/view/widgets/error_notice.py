@@ -10,7 +10,7 @@ counts the errors, so notices never stack.
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QEvent, QObject, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPushButton, QVBoxLayout
 
@@ -84,6 +84,7 @@ def showErrorNotice(summary: str, report: str, logDir: Path) -> ErrorNotice:
         _notice = ErrorNotice()
     _notice.setError(summary, report, logDir)
     _notice.show()
+    _stayInFront(_notice)
     _notice.raise_()
     return _notice
 
@@ -192,3 +193,31 @@ _setErrorShowingLogFolder.__name__ = 'setError'
 _setErrorShowingLogFolder.__qualname__ = 'ErrorNotice.setError'
 _setErrorShowingLogFolder.__wrapped__ = _setErrorButtonAlwaysOn
 ErrorNotice.setError = _setErrorShowingLogFolder
+
+
+# --- RG-95: the notice stays in front of the main window -----------------------------------
+class _ReleaseOnClose(QObject):
+    """The main window owns the notice only while it is open: a window that closes
+    must not take the notice with it."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Close and _notice is not None and _notice.windowHandle() is not None:
+            _notice.windowHandle().setTransientParent(None)
+        return False
+
+
+_release = None
+
+
+def _stayInFront(notice) -> None:
+    global _release
+    from foamflow.app import app
+    window = getattr(app, 'window', None)
+    handle = getattr(window, 'windowHandle', lambda: None)()
+    if handle is None or notice.windowHandle() is None:
+        return
+    if notice.windowHandle().transientParent() is not handle:
+        notice.windowHandle().setTransientParent(handle)
+        if _release is None:
+            _release = _ReleaseOnClose()
+        window.installEventFilter(_release)

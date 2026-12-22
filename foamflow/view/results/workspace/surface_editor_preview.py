@@ -77,7 +77,7 @@ class SurfaceEditorPreview(QObject):
             return self._meshOf()
         canvas = getattr(self._service(), 'canvas', None)
         graphic = getattr(canvas, '_graphic', None) if canvas is not None else None
-        return getattr(graphic, 'polyMesh', None)
+        return getattr(graphic, 'polyMesh', None) or _shownObjects(self)   # R11.26: the case mesh without a graphic
 
     # --------------------------------------------------------------- state
     def setLive(self, on: bool):
@@ -121,7 +121,7 @@ class SurfaceEditorPreview(QObject):
             draft = self._editor.previewDraft()
         except Exception:
             draft = None
-        mesh = self._mesh()
+        mesh = self._mesh() if draft is not None else None
         if draft is None or mesh is None:
             self._removeLayer()
             return None
@@ -133,7 +133,7 @@ class SurfaceEditorPreview(QObject):
 
         async def build():
             try:
-                data = await draft.getDataSet(mesh)
+                data = await draft.getDataSet(await mesh.mesh() if hasattr(mesh, 'mesh') else mesh)
             except asyncio.CancelledError:
                 return None
             except Exception:
@@ -174,6 +174,7 @@ class SurfaceEditorPreview(QObject):
         prop.SetOpacity(0.45)
         prop.SetLineWidth(3)
         prop.SetPointSize(8)
+        actor.PickableOff()         # a point is picked on the model, not on the surface being placed
         layers.replace(self._owner, [actor])
 
     def _removeLayer(self):
@@ -228,8 +229,8 @@ class SurfaceEditorPreview(QObject):
     def _makeWidget(self, kind, view):
         from vtkmodules.vtkCommonCore import vtkCommand
         from vtkmodules.vtkInteractionWidgets import (
-            vtkLineRepresentation, vtkLineWidget2, vtkPointWidget, vtkSphereRepresentation,
-            vtkSphereWidget2)
+            vtkLineRepresentation, vtkLineWidget2, vtkPointWidget)
+        from widgets.rendering.sphere_handles import SphereHandles
         bounds = self._bounds(view)
         if kind in ('plane', 'disk'):
             from .plane_manipulator import PlaneManipulator
@@ -247,13 +248,12 @@ class SurfaceEditorPreview(QObject):
             rep.PlaceWidget(bounds)
             widget = vtkLineWidget2()
         elif kind == 'sphere':
-            rep = vtkSphereRepresentation()
-            rep.PlaceWidget(bounds)
-            widget = vtkSphereWidget2()
+            widget = rep = SphereHandles(bounds)
         elif kind == 'point':
             rep = None
             widget = vtkPointWidget()
             widget.PlaceWidget(bounds)
+            widget.AllOff()             # the box and its shadow lines cross the whole view; the cross stays
         else:
             return
         widget.SetInteractor(view.interactor())
@@ -300,7 +300,7 @@ class SurfaceEditorPreview(QObject):
             payload = (tuple(w.GetPosition()),)
         self._busy = True
         try:
-            self._editor.applyWidget(kind, payload)
+            self._editor.applyWidget(kind, self._short(kind, payload))
         finally:
             self._busy = False
         if self._live and not self._dragging:
@@ -356,3 +356,118 @@ class SurfaceEditorPreview(QObject):
         self._task = None
         self._clearWidget()
         self._removeLayer()
+
+
+# R11.26 (module tail, FF-H712): with no graphic on the canvas the preview is cut from the case mesh the page's
+# ``ShownObjects`` reads, so "Update the model as I type" also works in an empty view.
+def _shownObjects(preview):
+    workspace = getattr(preview._editor, '_workspace', None)
+    return getattr(workspace() if callable(workspace) else None, '_shownObjects', None)
+
+
+# RG-19: a box (region, voxel grid) has handles too.  RG-137: the sheet of a bounded plane is as large as its box,
+# not as the whole domain.  RG-149: an empty cut is said on the view.
+_makeWidgetNoBox = SurfaceEditorPreview._makeWidget
+_placeWidgetNoBox = SurfaceEditorPreview._placeWidget
+_movedNoBox = SurfaceEditorPreview._moved
+_boundsOfView = SurfaceEditorPreview._bounds
+_showLayerSilent = SurfaceEditorPreview._showLayer
+
+
+def _makeWidgetOrBox(self, kind, view):
+    if kind != 'box':
+        return _makeWidgetNoBox(self, kind, view)
+    from vtkmodules.vtkCommonCore import vtkCommand
+    from vtkmodules.vtkInteractionWidgets import vtkBoxRepresentation, vtkBoxWidget2
+    rep = vtkBoxRepresentation()
+    rep.SetPlaceFactor(1.0)
+    rep.PlaceWidget(_boundsOfView(self, view))
+    rep.GetOutlineProperty().SetColor(*_COLOR)
+    widget = vtkBoxWidget2()
+    widget.SetInteractor(view.interactor())
+    widget.SetRepresentation(rep)
+    widget.RotationEnabledOff()         # the stored box lies along x, y, z
+    for event, slot in ((vtkCommand.StartInteractionEvent, self._dragStarted),
+                        (vtkCommand.InteractionEvent, self._moved),
+                        (vtkCommand.EndInteractionEvent, self._dragFinished)):
+        self._observers.append(widget.AddObserver(event, slot))
+    widget.SetEnabled(1)
+    self._widget, self._widgetKind = widget, kind
+    return None
+
+
+def _placeWidgetOrBox(self, geometry):
+    if geometry[0] != 'box':
+        return _placeWidgetNoBox(self, geometry)
+    lo, hi = geometry[1:]
+    self._widget.GetRepresentation().PlaceWidget([v for pair in zip(lo, hi) for v in (min(pair), max(pair))])
+    return None
+
+
+def _movedOrBox(self, *args):
+    if self._widgetKind != 'box':
+        _movedNoBox(self, *args)
+        if self._widgetKind == 'plane' and not self._busy and self._view() is not None:
+            bounds = self._bounds(self._view())
+            if tuple(self._widget.bounds()) != tuple(bounds):
+                self._widget.setBounds(bounds)      # the sheet goes with the box while it is dragged
+        return None
+    if self._busy or self._widget is None:
+        return None
+    b = self._widget.GetRepresentation().GetBounds()
+    self._busy = True
+    try:
+        self._editor.applyWidget('box', self._short('box', (tuple(b[0::2]), tuple(b[1::2]))))
+    finally:
+        self._busy = False
+    if self._live and not self._dragging:
+        self._timer.start()
+    return None
+
+
+def boxInside(scaffold, bounds):
+    """``bounds`` cut down to the box of a bounded plane; ``bounds`` itself without a box, or one outside it."""
+    if not getattr(scaffold, 'bounded', False):
+        return bounds
+    try:
+        box = [float(getattr(scaffold, f'bounds{end}{a}')) for a in 'XYZ' for end in ('Min', 'Max')]
+    except (TypeError, ValueError, AttributeError):
+        return bounds
+    out = []
+    for i in range(0, 6, 2):
+        lo, hi = max(box[i], bounds[i]), min(box[i + 1], bounds[i + 1])
+        out += [lo, hi] if lo < hi else box[i:i + 2]
+    return tuple(out)
+
+
+def _boundsOfCut(self, view):
+    bounds = _boundsOfView(self, view)
+    try:
+        return boxInside(self._editor.previewDraft(), bounds)
+    except Exception:       # noqa: BLE001 - the form does not read: the whole view
+        return bounds
+
+
+def _short(self, kind, payload):
+    from .drag_numbers import shortPayload
+    view = self._view()
+    return payload if view is None else shortPayload(kind, payload, _boundsOfView(self, view))
+
+
+def _showLayerOrSay(self, data):
+    if data is not None and data.GetNumberOfPoints() == 0:
+        layers = getattr(self._service(), 'layers', None)
+        if layers is not None:
+            from .empty_cut_notice import noticeActor
+            layers.replace(self._owner, [noticeActor(self.tr('Nothing to show: this surface does not meet the '
+                                                             'model here.'))])
+        return
+    _showLayerSilent(self, data)
+
+
+SurfaceEditorPreview._makeWidget = _makeWidgetOrBox
+SurfaceEditorPreview._placeWidget = _placeWidgetOrBox
+SurfaceEditorPreview._moved = _movedOrBox
+SurfaceEditorPreview._bounds = _boundsOfCut
+SurfaceEditorPreview._showLayer = _showLayerOrSay
+SurfaceEditorPreview._short = _short

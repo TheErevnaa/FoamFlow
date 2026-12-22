@@ -404,8 +404,8 @@ class PlaneScaffoldDialog(QDialog):
         extent = self._constructorBox
         extent.setTitle(self.tr('Extent'))
         extent.setObjectName('extentBox')
-        old.labelForField(self._boundsMin).setText(self.tr('Bounds min (x,y,z) (m)'))
-        old.labelForField(self._boundsMax).setText(self.tr('Bounds max (x,y,z) (m)'))
+        old.labelForField(self._boundsMin).setText(self.tr('Box min'))
+        old.labelForField(self._boundsMax).setText(self.tr('Box max'))
         self._extentForm = old
         self._form = methodForm
         self.layout().insertWidget(self.layout().indexOf(self._ui.groupBox) + 1, extent)
@@ -414,9 +414,9 @@ class PlaneScaffoldDialog(QDialog):
 
     def _showBounds(self, *_):
         """Bounds rows only while Bounded is ticked; hidden bounds keep their text and still round-trip."""
-        on = self._bounded.isChecked()
-        self._extentForm.setRowVisible(self._boundsMin, on)
-        self._extentForm.setRowVisible(self._boundsMax, on)
+        on = self._bounded.isChecked(); from foamflow.view.widgets.xyz_boxes import rowWidget  # noqa: E702
+        self._extentForm.setRowVisible(rowWidget(self._boundsMin), on)
+        self._extentForm.setRowVisible(rowWidget(self._boundsMax), on)
 
 
 # ---------------------------------------------------------------------------------------------- W3B
@@ -446,3 +446,49 @@ def _w3bInstall():
 
 
 _w3bInstall()
+
+
+# --------------------------------------------------------------------------- #
+# RG-149: while the plane is moved (typed, dragged, set by a constructor), the
+# bounds of a bounded plane move along its normal with it.
+# --------------------------------------------------------------------------- #
+def _followWithBox(self, *_):
+    try:
+        origin = self._origin()
+        normal = [float(getattr(self._ui, 'normal' + a).text()) for a in 'XYZ']
+    except ValueError:
+        return
+    if not self._bounded.isChecked():
+        self._boxFollower.at(origin, normal)
+        return
+    try:
+        lo, hi = self._parseVec(self._boundsMin.text()), self._parseVec(self._boundsMax.text())
+    except ValueError:
+        return
+    box = self._boxFollower.follow(origin, normal, lo, hi)
+    if box is not None:
+        for edit, corner in zip((self._boundsMin, self._boundsMax), box):
+            edit.setText(','.join(f'{0.0 if v == 0 else v:.12g}' for v in corner))
+
+
+def _addBoxFollower(self):
+    from foamflow.base.scaffold.plane_scaffold import BoxFollower
+    self._boxFollower = BoxFollower()
+    from foamflow.view.widgets.xyz_boxes import limitPair, replaceField
+    replaceField(self._p2, unit='m', separator=','), replaceField(self._p3, unit='m', separator=',')
+    rows = [replaceField(edit, unit='m', separator=',') for edit in (self._boundsMin, self._boundsMax)]
+    if all(rows):
+        limitPair(*rows)
+    _followWithBox(self)
+    for prefix in ('origin', 'normal'):
+        for a in 'XYZ':
+            getattr(self._ui, prefix + a).textChanged.connect(lambda *_: _followWithBox(self))
+    self._bounded.toggled.connect(lambda *_: _followWithBox(self))
+
+
+def _installBoxFollower():
+    from foamflow.view.widgets.datum_picker import wrapInit
+    wrapInit(PlaneScaffoldDialog, _addBoxFollower, 'plane box follower')
+
+
+_installBoxFollower()

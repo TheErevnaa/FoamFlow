@@ -136,7 +136,7 @@ def exportCsvClicked(editor) -> None:
         return
     filters = ';;'.join(f for f, _ in DATA_FILTERS)
     path, chosen = QFileDialog.getSaveFileName(editor, editor.tr('Export data'),
-                                               _baseName(editor) + '.csv', filters)
+                                               _startAt(editor, '.csv'), filters)
     if not path:
         return
     suffix = Path(path).suffix.lower()
@@ -160,7 +160,7 @@ def exportProfileClicked(editor) -> None:
         _frame(editor)
     except NothingPlotted:
         return
-    path, _ = QFileDialog.getSaveFileName(editor, editor.tr('OpenFOAM profile'), _baseName(editor),
+    path, _ = QFileDialog.getSaveFileName(editor, editor.tr('OpenFOAM profile'), _startAt(editor),
                                           editor.tr(PROFILE_FILTER))
     if not path:
         return
@@ -177,7 +177,7 @@ def exportImageClicked(editor) -> None:
     except NothingPlotted:
         return
     fmt = editor._format.currentData() or 'png'
-    path, _ = QFileDialog.getSaveFileName(editor, editor.tr('Export image'), f'{_baseName(editor)}.{fmt}',
+    path, _ = QFileDialog.getSaveFileName(editor, editor.tr('Export image'), _startAt(editor, f'.{fmt}'),
                                           IMAGE_FILTERS.get(fmt, f'(*.{fmt})'))
     if not path:
         return
@@ -208,3 +208,10 @@ def installExportImageButton(editor) -> QPushButton:
         items.insert(index + 1, items.pop())
         layout.invalidate()
     return button
+
+
+def _startAt(editor, suffix: str = '') -> str:
+    """RG-79: the save window opens in the case folder with the plot's name."""
+    from foamflow.view.results.plots.plot_editor_layout import caseFolder
+    folder, name = caseFolder(), _baseName(editor) + suffix
+    return str(Path(folder) / name) if folder else name

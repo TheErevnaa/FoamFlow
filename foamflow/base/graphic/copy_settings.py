@@ -32,7 +32,7 @@ GRAPHIC_ATTRS = (
 
 # renderOptions keys that say what/where the graphic is, never copied.
 KEPT_OPTIONS = ('kind', 'custom.kind', 'region', 'oilflow.patch', 'oilflow.on',
-                'setsVtk.dirs', 'setsVtk.enabled', 'zones.visible', 'views.named')
+                'setsVtk.dirs', 'setsVtk.enabled', 'zones.visible', 'views.named', 'colormap.linkGroup', 'colormap.ownScale')
 KEPT_OPTION_PREFIXES = ('viewports.',)
 
 # DisplayItem appearance copied onto each target item.

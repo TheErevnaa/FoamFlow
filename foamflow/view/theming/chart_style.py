@@ -126,3 +126,22 @@ def bindChart(owner: QObject, restyle: Callable[[], None], *, runNow: bool = Tru
     """``restyle()`` now (unless ``runNow`` is False) and on every theme change
     while ``owner`` lives."""
     onThemeChanged(owner, restyle, runNow=runNow)
+
+
+def barOutline(xs, ys):
+    """RG-75: bars (one per finite value, centred on its x) as one polyline from zero
+    up, over and down again, so a histogram is drawn as bars by whatever draws lines."""
+    import numpy as np
+    x, y = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
+    ok = np.isfinite(x) & np.isfinite(y)
+    x, y = x[ok], y[ok]
+    if not x.size:
+        return x, y
+    order = np.argsort(x, kind='stable')
+    x, y = x[order], y[order]
+    gaps = np.diff(x)
+    gaps = gaps[gaps > 0]
+    half = 0.5 * float(gaps.min()) if gaps.size else 0.5
+    zero = np.zeros_like(y)
+    return (np.column_stack((x - half, x - half, x + half, x + half)).ravel(),
+            np.column_stack((zero, y, y, zero)).ravel())

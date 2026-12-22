@@ -146,6 +146,7 @@ class PlotBuilderMixin:
         self._pickP2.setObjectName('results.plots.line.pickP2')
         self._pickP2.clicked.connect(lambda: self._pickInto(xy._p2))
         _rehouseRow(form, xy._p2, tr('End P2 [m]'), [self._pickP2])
+        from foamflow.view.widgets.xyz_boxes import replaceField; replaceField(xy._p1), replaceField(xy._p2)  # noqa: E702
         row, _ = form.getWidgetPosition(xy._n)
         label = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
         if label is not None and label.widget() is not None:
@@ -212,7 +213,7 @@ class PlotBuilderMixin:
         pickStart.clicked.connect(lambda: (self._pickInto(wall._startPoint),
                                            wall._start.setCurrentIndex(
                                                max(0, wall._start.findData('point')))))
-        _rehouseRow(form, wall._startPoint, tr('Start point (x,y,z)'), [pickStart])
+        _rehouseRow(form, wall._startPoint, tr('Start point [m]'), [pickStart]); replaceField(wall._startPoint), replaceField(wall._origin)  # noqa: E702
         self._wetted = QLabel('–')
         self._wetted.setObjectName('results.plots.wall.wettedLength')
         form.addRow(tr('Wetted length L'), self._wetted)
@@ -368,7 +369,7 @@ class PlotBuilderMixin:
     def _experimentToggled(self, on):
         if on and not self._experimentFile and not self._loading:
             path, _ = QFileDialog.getOpenFileName(
-                self, self.tr('Experiment data'), '', 'Data (*.csv *.dat *.txt);;All (*)')
+                self, self.tr('Experiment data'), _layout().caseFolder(), 'Data (*.csv *.dat *.txt);;All (*)')
             if not path:
                 self._experiment.setChecked(False)
                 return
@@ -397,8 +398,8 @@ class PlotBuilderMixin:
         kind = self.kind()
         if kind == 'scatter':
             return self._scatter._xField.currentText()
-        if kind == 'hist':
-            return self._series.series()[0] if self._series.series() else ''
+        if kind == 'hist':   # RG-150: a particle histogram is titled by its own data, not by the cell field
+            return '' if self._histBar._source.currentData() == 'particles' else (self._series.series() or [''])[0]
         widget = self._xStack.currentWidget()
         return widget.currentText() if isinstance(widget, QComboBox) else getattr(widget, 'text', str)()
 
@@ -624,10 +625,10 @@ class PlotBuilderMixin:
     async def _plotNowBody(self):
         kind = self.kind()
         self._status.setText(plot_input_checks.pendingRejections(self))   # R5-PLOT-05: a refusal outlives Plot
+        refusal = _layout().refusal(self); _layout().clearMark(self)
+        if refusal is not None:   # RG-76: told at the field, which is marked
+            _layout().markField(self, *refusal); return self._plotFailed(refusal[1])
         try:
-            refusal = editorRefusal(self)
-            if refusal is not None:
-                raise ValueError(refusal)
             frame = await self.computeFrame()
         except Exception as exc:
             logger.exception('plot failed')
@@ -639,7 +640,7 @@ class PlotBuilderMixin:
         await plot_runtime.renderPreview(self)   # R5-PLOT-04: drawn on a worker thread
         try:   # PLT-02: a chart failure reaches the status line, not the event loop
             dock = _pp()._showPlot(self._plotTitle(), _chartFrame(frame), logY=self.exportSpec().extra['logY'])
-            _pp()._linkEditorChart(self, dock)     # FA-RR2-1: dock edits saved with the plot
+            _pp()._linkEditorChart(self, dock); _layout().showLarge(self, dock)   # FA-RR2-1; RG-41: shown large
         except Exception as exc:
             logger.exception('plot chart failed')
             self._status.setText(self.tr('The chart could not be drawn: {0}').format(exc))
@@ -654,7 +655,7 @@ class PlotBuilderMixin:
         """PLT-15: a failed plot must not leave the previous result on screen
         looking like the new one: drop the preview and say why."""
         self._status.setText(text)
-        self._lastFrame = None
+        self._lastFrame = None; _layout().hideLarge(self)
         self._preview.clear()
         self._preview.setText(self.tr('Plot failed: {0}').format(text))
         return None
@@ -778,10 +779,10 @@ class PlotBuilderMixin:
         if frame is None or getattr(self, '_lastKind', None) != self.kind() or frame.empty:
             return False
         pp = _pp()
-        width = max(360, self._preview.width())
         try:
+            width, height = _layout().pictureSize(self)
             spec = dataclasses.replace(self.exportSpec(), widthPx=width,
-                                       heightPx=max(220, int(width * 0.5)))
+                                       heightPx=height)
             fig = pp._buildFigure(_chartFrame(frame), spec)   # FF-0450: particle sizes in µm
             buf = io.BytesIO()
             fig.savefig(buf, format='png', dpi=100)
@@ -925,7 +926,7 @@ class PlotBuilderMixin:
         if not self._picker.available():
             self._status.setText(self.tr('Open the Results viewport to pick on the model.'))
             return False
-        return self._picker.pick(lambda x, y, z: (edit.setText(f'{x:.12g},{y:.12g},{z:.12g}'),
+        return self._picker.pick(lambda x, y, z: (edit.setText(_layout().pickedText(x, y, z)),
                                                   self._onEdited()))
 
     def _toggleCurvePick(self, on):
@@ -948,7 +949,7 @@ class PlotBuilderMixin:
     def _importCurve(self, path=None):
         if not path:
             path, _ = QFileDialog.getOpenFileName(
-                self, self.tr('Curve points'), '',
+                self, self.tr('Curve points'), _layout().caseFolder(),
                 'Points (*.csv *.dat *.txt *.stl);;All (*)')
         if not path:
             return None
@@ -1261,17 +1262,17 @@ def _installChecks(editor):
 def _defaultLineFromModel(editor):
     """PLT-13: a new line plot runs along the model's longest side through its
     centre instead of (0,0,0)-(1,0,0)."""
-    try:
-        from foamflow.view.results.workspace.surface_geometry import meshBounds
-        line = plot_builder.defaultLine(meshBounds())
-    except Exception:
-        logger.debug('plots: no model bounds for the default line', exc_info=True)
-        return
-    if line is None:
-        return
-    xy = editor._tabs['line']
-    xy._p1.setText(plot_builder.pointText(line[0]))
-    xy._p2.setText(plot_builder.pointText(line[1]))
+    _layout().fillDefaults(editor)          # RG-42, RG-43, RG-73, RG-74: points, field and wall, only where untouched
+#
+#
+#
+#
+#
+#
+#
+#
+#
+#
 
 
 # --- FA-A70-3 / FA-A70-4 (append): the plot's function object follows the plot ---------
@@ -1331,8 +1332,8 @@ def _chartFrame(frame):
     histogram is drawn in µm under "Diameter [µm]", as its image export draws it
     (``plot_paths.particleHistogramChartFrame``); every other frame as it is. The
     plotted data (data table, Export CSV, API) keeps the stored metres."""
-    from foamflow.base.plot import plot_paths
-    return plot_paths.particleHistogramChartFrame(frame)
+    from foamflow.base.plot import plot_labels, plot_paths
+    return plot_labels.namedFrame(plot_paths.particleHistogramChartFrame(frame))   # RG-124: plain names
 
 
 def _flushPending(self) -> bool:
@@ -1377,3 +1378,9 @@ def _casePath(text):
     """FF-1119o: a plot's stored file path read against the case, as results().plots reads it."""
     from foamflow.services.results import result_files
     return str(result_files.case_path(text))
+
+
+def _layout():
+    """R11.26: the page's layout, first settings and large chart (``plot_editor_layout``)."""
+    from foamflow.view.results.plots import plot_editor_layout
+    return plot_editor_layout

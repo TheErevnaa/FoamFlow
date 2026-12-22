@@ -138,6 +138,9 @@ class DisplayList(QFrame):
         self._maxH = 0
         self._regions = None
         self._anchor = None   # (right edge, top) in the parent: the pill grows leftwards
+        self._corner = None
+        self._overBar = False
+        self._leftOfBar = None
         self._groupEyes: list[tuple[DispGroup, _EyeButton]] = []
         self._rowEyes: list[tuple[DispItem, _EyeButton, QFrame]] = []
         # GH WB2: the row widgets are built when the list is first shown open; a
@@ -208,12 +211,22 @@ class DisplayList(QFrame):
             return
         area = vp if regions.clear.isEmpty() else regions.clear
         self._maxH = max(60, int(area.h * MAX_HEIGHT_FRACTION))
+        # R11.26 B7: the closed button keeps the corner, above the options bar; the open list lies left of
+        # the bar and its group, never on them
+        bar = regions.tbRight
+        self._corner = (bar.right - MARGIN, area.y + MARGIN) if self._overBar and not bar.isEmpty() else None
         self._anchor = (area.right - MARGIN, area.y + MARGIN)
         self._fit()
         if self.isWindow():   # route C: never take the caret from the main window
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.show()
         self.raise_()
+
+    def setOverBar(self, on: bool, leftOfBar=None) -> None:
+        """The options bar is under this button; ``leftOfBar()`` gives the left end of the bar and its group."""
+        self._overBar, self._leftOfBar = bool(on), leftOfBar
+        if self._regions is not None:
+            self.applyRegions(self._regions)
 
     # -- state (presentation only) -------------------------------------------
     def isOpen(self) -> bool:
@@ -431,7 +444,12 @@ class DisplayList(QFrame):
                            if not self.isOpen() else max(200, self._body.sizeHint().width() + 30))
         self.adjustSize()
         if self._anchor is not None:
-            x, y = self._anchor[0] - self.width(), self._anchor[1]
+            edge, y = self._anchor
+            if self._corner is not None and not self.isOpen():
+                edge, y = self._corner
+            elif self._corner is not None and callable(self._leftOfBar):
+                edge = min(edge, self._leftOfBar())
+            x = edge - self.width()
             parent = self.parentWidget()
             if self.isWindow() and parent is not None:   # route C: a Tool window
                 g = parent.mapToGlobal(QPoint(x, y))
@@ -441,7 +459,7 @@ class DisplayList(QFrame):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         # over the native canvas a sibling is native and cannot paint
-        # transparent corners: smooth rounded edges, as the toolbox has
+        # transparent corners: smooth rounded edges, as the toolbar has
         try:
             from foamflow.view.shell.backdrop import smoothRoundedEdges
             smoothRoundedEdges(self, lambda w: 1, fill='toolbar.bg')

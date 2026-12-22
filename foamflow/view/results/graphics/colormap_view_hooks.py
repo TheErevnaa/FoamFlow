@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """P4 cmap: the canvas side of the colour-map options (base/render/colormap_options).
 
-``install(VisualReportView)`` wraps two methods of the canvas:
+``install(VisualReportView)`` wraps the canvas's ``_updateLookupTable``:
 
 * ``_updateLookupTable`` -- after the scheme fills a graphic's table:
   per-field default on a field change (CMAP-20), locked / linked range
@@ -10,7 +10,8 @@
   opacity / NaN colour (CMAP-02/10/11/19), then the legend's font, units,
   ticks, colours, background and frame (CMAP-14/16/18).  The other in-view
   members of a link group are brought to the same range.
-* ``_restackScalarBars`` -- a graphic sharing another's legend shows none.
+* ``_restackScalarBars`` follows, so a wider number format keeps the end
+  numbers inside the free area and the graphic's name stays in the title.
 """
 from __future__ import annotations
 
@@ -38,35 +39,34 @@ def viewGraphics(view) -> list:
 
 
 def rangeCandidates(view) -> list:
-    """Graphics whose range a link group may take: the view's, then every
-    graphic of the project (GraphicsDB) that has a range."""
-    out = viewGraphics(view)
-    try:
-        from foamflow.base.graphic.graphics_db import GraphicsDB
-        out.extend(GraphicsDB().getVisualReports().values())
-    except Exception as exc:   # noqa: BLE001 - no project open (tests)
-        logger.debug('no project open: %s', exc)
-    return out
+    """Graphics whose range a shared scale covers: the shown ones of the view."""
+    return [g for g in viewGraphics(view) if isShownIn(view, g)]
+
+
+def isShownIn(view, graphic) -> bool:
+    """The eye of ``graphic`` is on and the scene on the view does not hide it."""
+    from foamflow.view.results.graphics import graphic_eye
+    return graphic_eye.isShown(graphic) and graphic.uuid not in getattr(view, '_sceneHidden', ())
 
 
 def legendOwner(view, graphic):
     """CMAP-17: the graphic whose legend ``graphic`` shares in ``view``, or
-    None.  The owner is the view's primary graphic when it is in the link
-    group, else the first overlay in the group."""
-    if graphic is None or not O.getBool(graphic.renderOptions, O.SHARED_LEGEND):
+    None.  The owner is the first shown member of the link group."""
+    if graphic is None:
         return None
     group = O.linkGroup(graphic)
     if not group:
         return None
     for candidate in viewGraphics(view):
-        if O.linkGroup(candidate) == group:
+        if O.linkGroup(candidate) == group and isShownIn(view, candidate):
             return candidate if candidate is not graphic else None
     return None
 
 
 def legendSharers(view, owner) -> list:
     """The graphics in ``view`` that show ``owner``'s legend instead of theirs."""
-    return [g for g in viewGraphics(view) if g is not owner and legendOwner(view, g) is owner]
+    return [g for g in viewGraphics(view)
+            if g is not owner and isShownIn(view, g) and legendOwner(view, g) is owner]
 
 
 def visibleMappers(view, graphic) -> list:
@@ -112,7 +112,13 @@ def _actorFor(view, graphic, given):
 def _lutFor(view, graphic, given):
     if given is not None:
         return given
-    return getattr(view, '_graphicLookupTables', {}).get(graphic.uuid, getattr(view, '_lookupTable', None))
+    own = getattr(view, '_graphicLookupTables', {}).get(graphic.uuid)
+    if own is not None:
+        return own
+    primary = getattr(view, '_graphic', None)
+    if primary is None or getattr(primary, 'uuid', None) != getattr(graphic, 'uuid', None):
+        return None   # RG-206: a graphic not on this view (one just removed) never takes the primary table
+    return getattr(view, '_lookupTable', None)
 
 
 def afterLookupTable(view, original, graphic=None, lookupTable=None, scalarBarActor=None):
@@ -183,6 +189,13 @@ def _dress(view, original, graphic, lookupTable, scalarBarActor):
     # CMAP-17: a sharer colours with its owner's table (its legend is hidden)
     owner = legendOwner(view, graphic)
     ownerLut = _lutFor(view, owner, None) if owner is not None else None
+    if ownerLut is not None and not view.__dict__.get('_p4CmapFollowing'):
+        view._p4CmapFollowing = True        # the owner's range first: this graphic copies it
+        try:
+            original(view, owner, ownerLut, _actorFor(view, owner, None))
+            afterLookupTable(view, original, owner, ownerLut, _actorFor(view, owner, None))
+        finally:
+            view._p4CmapFollowing = False
     if ownerLut is not None and ownerLut is not lut:
         mode, component = lut.GetVectorMode(), lut.GetVectorComponent()
         lut.DeepCopy(ownerLut)
@@ -200,15 +213,8 @@ def _dress(view, original, graphic, lookupTable, scalarBarActor):
         # GH U-2: legend numbers in the shown unit (Pa for kinematic pressure).
         # A4-03: first, so "range ends" and typed ticks are read on the shown table
         legend_units.apply(actor, lut, graphic)
-        O.applyScalarBarOptions(actor, options)
+        O.applyScalarBarOptions(actor, options); legend_units.labelFormat(actor, graphic, own=True)   # typed ticks too
         _badge(actor, graphic)
-        sharers = legendSharers(view, graphic)
-        if sharers:
-            title = actor.GetTitle() or ''
-            prefix = f'{graphic.name} : '
-            if title.startswith(prefix):
-                names = ', '.join([graphic.name] + [g.name for g in sharers])
-                actor.SetTitle(f'{names} : ' + title[len(prefix):])
 
     # the rest of the group in this view follows (range, shared table)
     if O.linkGroup(graphic) and not view.__dict__.get('_p4CmapFollowing'):
@@ -224,54 +230,22 @@ def _dress(view, original, graphic, lookupTable, scalarBarActor):
                 afterLookupTable(view, original, other, otherLut, _actorFor(view, other, None))
         finally:
             view._p4CmapFollowing = False
-        if owner is None and legendSharers(view, graphic):
-            restack = getattr(view, '_restackScalarBars', None)
-            if restack is not None:
-                restack()
-
-
-def afterRestack(view, original):
-    """CMAP-17: lay out without the sharers' bars, then hide them."""
-    flags = getattr(view, '_graphicLegendVisible', {})
-    bars = getattr(view, '_overlayScalarBars', {})
-    overlays = getattr(view, '_overlayGraphics', {})
-    hidden = []
-    for uid, graphic in overlays.items():
-        if uid in bars and legendOwner(view, graphic) is not None and flags.get(uid, True):
-            flags[uid] = False
-            hidden.append(uid)
-    try:
-        original(view)
-    finally:
-        for uid in hidden:
-            flags[uid] = True
-    for uid in hidden:
-        bars[uid].SetVisibility(0)
-    # an overlay that stopped sharing gets its bar back (only one hidden here)
-    before = view.__dict__.get('_p4SharedHidden', set())
-    for uid in before - set(hidden):
-        if uid in bars:
-            bars[uid].SetVisibility(bool(getattr(view, '_legendsVisible', True)
-                                         and flags.get(uid, True)))
-    view._p4SharedHidden = set(hidden)
 
 
 def install(cls) -> None:
     if getattr(cls, '_p4CmapInstalled', False):
         return
     baseUpdate = cls._updateLookupTable
-    baseRestack = cls._restackScalarBars
 
     def _updateLookupTable(self, graphic=None, lookupTable=None, scalarBarActor=None):
         baseUpdate(self, graphic, lookupTable, scalarBarActor)
         afterLookupTable(self, baseUpdate, graphic, lookupTable, scalarBarActor)
-
-    def _restackScalarBars(self):
-        afterRestack(self, baseRestack)
+        restack = getattr(self, '_restackScalarBars', None)
+        if restack is not None and getattr(self, '_graphic', None) is not None:
+            restack()
 
     _updateLookupTable.__doc__ = baseUpdate.__doc__
     cls._updateLookupTable = _updateLookupTable
-    cls._restackScalarBars = _restackScalarBars
     cls._p4CmapInstalled = True
     try:
         D.installCreationHook()

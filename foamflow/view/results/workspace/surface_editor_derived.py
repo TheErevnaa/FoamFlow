@@ -211,6 +211,8 @@ def install(se):
         self._statsLabel = QLabel(self.tr('Press Compute to measure it on the loaded results.'))
         self._statsLabel.setObjectName(PREFIX + 'stats')
         self._statsLabel.setWordWrap(True)
+        # the result takes two lines; the window keeps its height, so they were cut at the edge (RG-198)
+        self._statsLabel.setMinimumHeight(2 * self._statsLabel.fontMetrics().lineSpacing() + 6)
         self._statsButton = QPushButton(self.tr('Compute'))
         self._statsButton.setObjectName(PREFIX + 'stats.compute')
         row = QWidget()

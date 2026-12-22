@@ -397,3 +397,26 @@ def registerReferenceSlot():
 
 registerReferenceSlot()
 import foamflow.base.selection.derived_op  # noqa: E402,F401  (registers cellSelection; must stay last)
+
+
+# RG-143: streamlines follow a vector field.  A scalar was accepted and drew nothing.
+_errorsAnyField = DerivedScaffold.errors
+
+
+def _errorsVectorField(self) -> list[str]:
+    errors = _errorsAnyField(self)
+    if self.operation == 'streamline' and self.param('field'):
+        from foamflow.base.constants import FieldCategory, FieldType
+        from foamflow.base.field import getFieldInstance
+        ref = self.param('field')
+        try:
+            field = getFieldInstance(FieldCategory(ref['category']), ref['codeName'])
+        except Exception:   # noqa: BLE001 - a field of the case this list does not know
+            return errors
+        if field.type != FieldType.VECTOR:
+            errors.append('Streamlines need a vector field, such as Velocity.')
+    return errors
+
+
+DerivedScaffold.errors = _errorsVectorField
+_errorsVectorField.__wrapped__ = _errorsAnyField

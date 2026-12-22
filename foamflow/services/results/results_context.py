@@ -533,3 +533,38 @@ def _entry_digest(directory: Path):
         digest.update(name.encode('utf-8', 'surrogateescape'))
         digest.update(b'\0')
     return (len(names), digest.hexdigest())
+
+
+# RG-102 (R11.26): the player leaves a time folder without fields out of its list.
+#: a folder untouched for this long is not one a running solver is still writing
+SETTLED_SECONDS = 60.0
+
+
+def fieldless_times(context: ResultsContext, times) -> tuple:
+    """(times without fields, those of them no solver is still writing).
+
+    Asked once a second by the time bar: a time seen to hold fields is remembered
+    on the context (a changed case gets a new one), the others are looked at again."""
+    known = context.__dict__.setdefault('_times_with_fields', set())
+    empty = []
+    for time in times:
+        if time in known:
+            continue
+        if context.has_fields(time):
+            known.add(time)
+        else:
+            empty.append(time)
+    now = _clock.time()
+    settled = []
+    for time in empty:
+        value = context._match(to_decimal(time))
+        dirs = [context.source_root(s) / n for s in (SERIAL, DECOMPOSED) for n in context._map(s).get(value, ())]
+        try:
+            if all(now - d.stat().st_mtime > SETTLED_SECONDS for d in dirs):
+                settled.append(time)
+        except OSError:
+            continue
+    return empty, settled
+
+
+import time as _clock  # noqa: E402  - at the end so no cited line above moves (FF-H712)

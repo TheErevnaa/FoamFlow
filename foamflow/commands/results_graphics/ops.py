@@ -459,7 +459,7 @@ def colormap_export(path: str, points, name: str = '', opacity: str = '') -> dic
 
 
 async def colormap_import(graphic, path: str) -> dict:
-    """Import ParaView Colormap (.json): the preset's RGBPoints and name are
+    """Import ParaView Colour Map (.json): the preset's RGBPoints and name are
     stored on the graphic (renderOptions colormap.imported / importedName),
     which is persisted and redrawn."""
     import json
@@ -585,7 +585,7 @@ def operations() -> list:
                                                                               '(.json)')),
                   result='object', errors=_ERRS + ('execution_failed',), writes=True, transaction='layer',
                   long_running=True, paths_declared=True, needs_case=True,
-                  description='edit: Import ParaView Colormap -- the preset RGBPoints and Name stored on the '
+                  description='edit: Import ParaView Colour Map -- the preset RGBPoints and Name stored on the '
                               'graphic (persisted, redrawn). Result {id, name, values}',
                   source='view.results.graphics.graphic_view.VisualReportView._importColormap'),
         Operation('results.graphic_edit.get', FAMILY, get, (_GRAPHIC,),

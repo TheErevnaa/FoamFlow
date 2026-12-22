@@ -363,6 +363,9 @@ def operations_c2() -> list:
                              'Export as with a preset, With the settings below) written with the form\'s '
                              'settings; files are the paths written, status the page\'s line (an empty '
                              'selection, an empty crop or a bad folder is said there).', **w),
+        kit.live('workspace.images.show_in_folder', PART, 'showWrittenFolder', result='{shown: boolean}',
+                 description='Show in folder (under the export, once files were written): the folder of the '
+                             'files just written in the file manager; nothing written yet: shown false.'),
         kit.live('workspace.images.copy', PART, 'copy', (item,),
                  result='{status: string}', check=check_item, errors=('not_found',),
                  description='Copy: the item as a PNG on the clipboard, with the form\'s look.'),

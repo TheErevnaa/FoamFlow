@@ -125,13 +125,11 @@ def removeTempProjectFolder(path, keep=()) -> bool:
         logger.warning('Not removing %s: %s', path, reason)
         return False
     path = Path(path)
-    temp_project._removeTree(path)
-    try:
-        os.rmdir(path)
-    except OSError:
-        logger.warning('Could not remove the temp project folder %s', path, exc_info=True)
-        return False
-    return True
+    if temp_project.removeDiscarded(path):      # RG-24: local.cfg goes last, so a left folder is found again
+        return True
+    logger.info('A file in the temp project folder %s is still in use; it is removed later', path)
+    temp_project.removeLater(path, lambda: tempFolderRemovalError(path, keep) is None)
+    return False
 
 
 class ProjectOpenType(Enum):

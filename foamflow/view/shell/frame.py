@@ -108,6 +108,7 @@ class ShellFrame(QWidget):
         self._classicKey = None
         self._applying = False
         self._noBars: tuple = ()
+        self._rightBar: tuple = ()
 
         if splitter is None:
             splitter = QSplitter(Qt.Horizontal, self)
@@ -141,8 +142,21 @@ class ShellFrame(QWidget):
             self._noBars = edges
             self._relayout(force=True)
 
+    def setRightBar(self, bar) -> None:
+        """(width, top offset, covered width) of the right bar while it carries a graphic's options; () otherwise."""
+        bar = tuple(bar)
+        if bar != self._rightBar:
+            self._rightBar = bar
+            self._relayout(force=True)
+
     def regions(self) -> Regions:
         return self._regions
+
+    def regionsWithoutOptions(self) -> Regions:
+        """The regions as if the options of a graphic covered nothing."""
+        if not self._rightBar:
+            return self._regions
+        return geometry.compute(self._state, self.width(), self.height(), self._noBars, (*self._rightBar[:2], 0))
 
     def overlayHost(self):
         return self._hosts['overlayHost']
@@ -184,7 +198,7 @@ class ShellFrame(QWidget):
             if hasattr(state, key) and value > 0:
                 setattr(state, key, int(value))
         self._state = state
-        regions = geometry.compute(state, self.width(), self.height(), self._noBars)
+        regions = geometry.compute(state, self.width(), self.height(), self._noBars, self._rightBar)
         self._classicKey = (regions.nav.w, regions.sheet.w)
         changed = regions != self._regions
         self._regions = regions
@@ -210,7 +224,7 @@ class ShellFrame(QWidget):
         self._applying = True
         try:
             w, h = self.width(), self.height()
-            regions = geometry.compute(self._state, w, h, self._noBars)
+            regions = geometry.compute(self._state, w, h, self._noBars, self._rightBar)
             classic = self.isClassic()
             self._place(classic, regions, w, h, force)
             changed = regions != self._regions

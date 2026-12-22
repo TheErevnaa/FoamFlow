@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QImage,
                            QImageReader, QKeyEvent, QKeySequence, QPainter, QPen)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox,
@@ -345,7 +345,7 @@ class ExportSettings:
     exists: str = 'number'
     pdf1: bool = False
     zip: bool = False
-    after: list = field(default_factory=lambda: ['open'])
+    after: list = field(default_factory=list)      # RG-121: no folder window opens by itself
     preset: str = 'custom'
 
     def fix(self, pattern: bool = True) -> None:
@@ -663,7 +663,11 @@ def _placeholder(item: ImageItem) -> QImage:
             hue = (sum(map(ord, item.grp or item.kind)) * 37) % 360
             p.setBrush(QColor.fromHsv(hue, 150, 215, 200))
             p.setPen(Qt.PenStyle.NoPen)
-            p.drawRoundedRect(model, 6, 6)
+            if item.kind != KIND_GFX:
+                p.drawRoundedRect(model, 6, 6)
+            else:
+                p.setPen(QColor(token('text.secondary')))
+                p.drawText(img.rect(), Qt.AlignmentFlag.AlignCenter, 'Not displayed yet')
             if item.kind == KIND_SCENE:
                 p.setPen(QColor(token('text.primary')))
                 p.drawText(img.rect(), Qt.AlignmentFlag.AlignCenter, 'scene')
@@ -684,6 +688,8 @@ def thumbnailFor(item: ImageItem) -> QImage:
         img = saved_thumbs.decodeScaled(item.path)
     elif item.kind == KIND_SCENE and item.ref is not None:
         img = saved_thumbs.loadThumb(saved_thumbs.sceneKey(getattr(item.ref, 'uid', '')))
+    elif item.kind == KIND_GFX:
+        img = saved_thumbs.loadThumb(item.id)       # taken when it was last on screen
     if img is None:
         img = _placeholder(item)
     _THUMBS[item.id] = img
@@ -1096,7 +1102,9 @@ class ExportPreview(QWidget):
                                       Qt.TransformationMode.SmoothTransformation)
                 p.drawImage(QPoint((w - scaled.width()) // 2, (h - scaled.height()) // 2), scaled)
             else:
-                p.drawImage(frac(CONTENT_FRACTION), thumb)
+                box = frac(CONTENT_FRACTION)        # RG-86: the picture keeps its proportions inside the box
+                scaled = thumb.scaled(box.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                p.drawImage(QPointF(box.center().x() - scaled.width() / 2, box.center().y() - scaled.height() / 2), scaled)
         if s.legend:
             from PySide6.QtGui import QLinearGradient
             lr = frac(LEGEND_FRACTION)
@@ -1782,7 +1790,7 @@ class WorkspaceImageProvider(QObject):
                     out.append(ImageItem('gfx:' + str(ref.uid), ref.title, ref.subtitle, grp,
                                          KIND_GFX, field=ref.subtitle.split(' ')[0] if ref.subtitle else '',
                                          ref=ref))
-                for ref in tree.refs(C.PLOTS):
+                for ref in _realPlots(tree.refs(C.PLOTS)):
                     out.append(ImageItem('chart:' + str(ref.uid), ref.title, ref.subtitle, 'Plots',
                                          KIND_CHART, ref=ref))
                 for ref in tree.refs(C.SCENES):
@@ -1903,7 +1911,9 @@ class WorkspaceImageProvider(QObject):
                 raise RuntimeError('the graphic has no data to show')     # FA-A66-1
             if not hasattr(self, '_shownBefore'):
                 self._shownBefore = viewport.currentGraphicUid
+            self._eyeOn(graphic)                   # RG-122: a graphic with its eye off gave an empty picture
             viewport.showGraphic(graphic)
+            self._followEye(uid)
             self._keepCurrentCamera()
         except Exception as exc:
             # FA-A66-1: never capture whatever else is on screen under this name
@@ -1912,6 +1922,7 @@ class WorkspaceImageProvider(QObject):
 
     def finishExport(self) -> None:
         """Bring back the graphic that was on the canvas before the export."""
+        self._eyesBack()
         if self._restoreSceneView():               # AH RX P1-11
             self.__dict__.pop('_shownBefore', None)
             return
@@ -1930,6 +1941,26 @@ class WorkspaceImageProvider(QObject):
             logger.debug('images: could not restore the shown graphic', exc_info=True)
             from foamflow.view.results.graphics import results_notice
             results_notice.tell('The shown graphic could not be restored after the export.')
+
+    # -- the eye (RG-122) ----------------------------------------------
+    def _eyeOn(self, graphic) -> None:
+        """Switch ``graphic`` on for the picture; its own eye comes back in ``_eyesBack`` (nothing is saved)."""
+        from foamflow.view.results.graphics import graphic_eye
+        if graphic_eye.isShown(graphic):
+            return
+        self.__dict__.setdefault('_eyesBefore', []).append((graphic, graphic_eye.snapshot(graphic)))
+        graphic_eye.setShown(graphic, True)
+
+    def _followEye(self, uid) -> None:
+        view = self._currentView()
+        if hasattr(view, 'syncGraphicShown'):
+            view.syncGraphicShown(uid)
+
+    def _eyesBack(self) -> None:
+        from foamflow.view.results.graphics import graphic_eye
+        for graphic, state in self.__dict__.pop('_eyesBefore', []):
+            graphic_eye.restore(graphic, state)
+            self._followEye(graphic.uuid)
 
     def viewSize(self) -> tuple:
         try:
@@ -1998,7 +2029,17 @@ class WorkspaceImageProvider(QObject):
             raise RuntimeError('the saved scene could not be read')
         from foamflow.view.results.workspace.scenes_page import applySceneToWorkspace
         self._sceneApplied = True
+        resolve = getattr(self._workspace, '_resolveGraphic', None)
+        for member in scene.members if resolve is not None else ():
+            graphic = resolve(member.graphicUuid)
+            if member.visible and graphic is not None:
+                self._eyeOn(graphic)
         applySceneToWorkspace(self._workspace, scene)
+        for member in scene.members:
+            self._followEye(member.graphicUuid)
+            if not member.visible:
+                self._workspace._viewport.applyGraphicDisplayProperties(member.graphicUuid, visible=False,
+                                                                        opacity=member.opacity)
         wanted = {m.graphicUuid for m in scene.members}
         if wanted:
             viewport = getattr(self._workspace, '_viewport', None)
@@ -2053,7 +2094,9 @@ class WorkspaceImageProvider(QObject):
         await asyncio.sleep(0)                     # let a deferred bind or render run
         while True:
             controller = self._timeController()
-            busy = offthread_jobs.isBusy() or bool(
+            drawing = [getattr(c, '_task', None) for c in getattr(self._currentView(), '_controls', {}).values()] \
+                + list(getattr(self._currentView(), '_partTasks', ()))
+            busy = offthread_jobs.isBusy() or any(t is not None and not t.done() for t in drawing) or bool(
                 controller is not None and hasattr(controller, 'isBusy') and controller.isBusy())
             if not busy:
                 break
@@ -2139,10 +2182,9 @@ class ImagesPage(QWidget):
         note.setWordWrap(True)
         bindMuted(note)
         outer.addWidget(note)
-        self._chipRow = QHBoxLayout()
-        self._chipRow.setSpacing(4)
-        self._chipHolder = QWidget()
-        self._chipHolder.setLayout(self._chipRow)
+        self._chipHolder = WrapBox()                # RG-117: whole words, on as many lines as they need
+        self._chipRow = WrapRowLayout(self._chipHolder, spacing=4)
+        self._chipHolder.setObjectName('results.images.chips')
         self._chipGroup = QButtonGroup(self)
         self._chipGroup.setExclusive(True)
         outer.addWidget(self._chipHolder)
@@ -2171,7 +2213,7 @@ class ImagesPage(QWidget):
         self.statusLabel = QLabel()
         self.statusLabel.setObjectName('results.images.status')
         self.statusLabel.setWordWrap(True)
-        outer.addWidget(self.statusLabel)
+        outer.addWidget(self.statusLabel); _addShowFolder(self, outer)
 
         self.model.changed.connect(self._onSelectionChanged)
         self.gallery.contextRequested.connect(self._popContext)
@@ -2337,7 +2379,6 @@ class ImagesPage(QWidget):
                 self._chipRow.addWidget(b)
                 b.clicked.connect(lambda _c=False, k=key: self.model.setFilter(k))
                 self._chips[key] = b
-            self._chipRow.addStretch(1)
             if self.model.filterKey() not in self._chips:
                 self.model.blockSignals(True)
                 self.model.setFilter('all')
@@ -2376,8 +2417,8 @@ class ImagesPage(QWidget):
                 timeCount = max(1, len(times))
             except Exception:
                 times = None
-        return exportCounts(self.form.settings, self.model.selectedItems(), timeCount,
-                            times=times, canStep=canStep)
+        return _honestCounts(self._provider, self.form.settings, self.model.selectedItems(), timeCount,
+                             times, canStep)
 
     def _canStepTimes(self) -> bool:
         """The provider can put another written time on the canvas (SCN-02)."""
@@ -2397,8 +2438,8 @@ class ImagesPage(QWidget):
         self.exportBox.setTitle(f'Export {c["n"]} selected' if c['n'] else 'Export - select items above')
         text = f'Export {c["files"]} ▸'
         self.exportButton.setText(text)
-        self.exportButton.setEnabled(c['n'] > 0)
-        self.exportButton2.setText(f'Export {c["files"]} file{"" if c["files"] == 1 else "s"}')
+        self.exportButton.setEnabled(c['n'] > 0); self.exportButton.setVisible(c['n'] > 0)
+        self.exportButton2.setText(f'Export {c["files"]} file{"" if c["files"] == 1 else "s"}' if c['n'] else 'Export')
         self.exportButton2.setEnabled(c['n'] > 0)
         self.exportAsButton.setEnabled(True)
         self.summaryLabel.setText(
@@ -2480,10 +2521,7 @@ class ImagesPage(QWidget):
                 skipped.append(item.name)
             else:
                 sources.append((index, item, src))
-        if plots:
-            self._savedPlotExport = _startTask(self._exportSavedPlots(plots, folder, s, taken))
-            if not sources and not skipped:
-                return []
+
 
         def runOne(index, item, src, stamp, prepare=True):
             timeText = '' if stamp is None else f'{stamp:g}'
@@ -2501,6 +2539,8 @@ class ImagesPage(QWidget):
             except Exception as exc:                       # noqa: BLE001
                 logger.exception('images: export of %s failed', item.name)
                 errors.append(f'{item.name}: {_osErrorText(exc)}')
+            else:
+                _keepPicture(item, spec, results[-1])
 
         def finish():
             try:
@@ -2515,6 +2555,13 @@ class ImagesPage(QWidget):
                 self._setBusy(False)
 
         self._setBusy(True, f'Exporting {self.counts()["files"]} file(s)…')   # SCN-17
+        rest = (sources, times, s, spec0, folder, runOne, finish, results, errors)
+        if plots:            # RG-119: the saved plots first, then the pictures, then one message for all
+            self._savedPlotExport = _startTask(_plotsThenPictures(self, plots, taken, rest))
+            return results
+        return self._exportPictures(*rest)
+
+    def _exportPictures(self, sources, times, s, spec0, folder, runOne, finish, results, errors) -> list:
         stepped = bool(times) and any(i.kind in (KIND_GFX, KIND_SCENE) for _x, i, _y in sources)
         scenes = any(i.kind == KIND_SCENE for _x, i, _y in sources)   # AH RX P1-11
         if spec0.multiPagePdf and sources and (stepped or scenes):
@@ -2534,7 +2581,10 @@ class ImagesPage(QWidget):
             except BaseException:
                 finish()
                 raise
-        elif (stepped or (scenes and hasattr(self._provider, 'settle')))                 and not hasattr(self._provider, 'setTime'):
+        elif (stepped or ((scenes or any(i.kind == KIND_GFX for _x, i, _y in sources))
+                          and hasattr(self._provider, 'settle'))) \
+                and not hasattr(self._provider, 'setTime'):
+            # RG-212: a graphic is captured after settle too, so its field is set before the picture
             return self._exportTimes(sources, times if stepped else None, runOne, finish, results,
                                      errors=errors)
         else:
@@ -2732,6 +2782,7 @@ class ImagesPage(QWidget):
             except Exception:
                 logger.debug('images: announce failed', exc_info=True)
         if paths:
+            _offerFolder(self, folder)
             if 'open' in s.after:
                 self.openFolderHook(str(folder))
             if 'clip' in s.after:                  # FA-RR2-8: Open + Copy both run
@@ -2793,10 +2844,11 @@ class ImagesPage(QWidget):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    async def _exportSavedPlots(self, plots, folder: Path, s, taken: list) -> list:
+    async def _exportSavedPlots(self, plots, folder: Path, s, taken: list, failed=None) -> list:
         """FF-0760 p3: each saved plot is written by results.plots.export_image (the one
-        plot generator) into the export folder, in PNG, SVG or PDF."""
-        written, errors = [], []
+        plot generator) into the export folder, in PNG, SVG or PDF.  With ``failed`` the
+        caller reports: the reasons go there and no message is shown here (RG-119)."""
+        written, errors = [], [] if failed is None else failed
         for index, item in plots:
             if s.fmt not in SAVED_PLOT_FORMATS:
                 errors.append(f'{item.name}: a saved plot is written as PNG, SVG or PDF; choose one of '
@@ -2809,6 +2861,8 @@ class ImagesPage(QWidget):
             except Exception as exc:                       # noqa: BLE001
                 logger.exception('images: export of saved plot %s failed', item.name)
                 errors.append(f'{item.name}: {_savedPlotError(exc)}')
+        if failed is not None:
+            return written
         bits = [f'Exported {len(written)} saved plot{"" if len(written) == 1 else "s"} to {folder}.']
         if errors:
             bits.append('Failed: ' + '; '.join(errors))
@@ -3170,7 +3224,7 @@ def registerPages(registry) -> None:
 # Narrow-sheet widgets, imported last so the lines cited above keep their
 # numbers; the names are resolved when the classes are built at run time.
 from foamflow.view.widgets.narrow_widgets import (  # noqa: E402
-    WrapCheckBox, WrapRowLayout, chevronInText, fitFormsAndCombos)
+    WrapBox, WrapCheckBox, WrapRowLayout, chevronInText, fitFormsAndCombos)
 
 
 def _sceneApplied(provider, item, errors) -> bool:
@@ -3916,3 +3970,86 @@ for _cls, _name, _fn, _orig in ((ExportForm, '__init__', _exportFormInitGw6, _Ex
     from functools import update_wrapper; update_wrapper(_fn, _orig)   # keep annotations (FF-0770)
     setattr(_cls, _name, _fn)
 del _cls, _name, _fn, _orig
+
+
+# ---- R11.26: one true number, a link to the folder, a picture for every contour (RG-105, 119, 121) ----
+def _realPlots(refs) -> list:
+    """The plots of the case.  The object list also holds one line per KIND of
+    plot, which only opens the plot page: nothing can be drawn from it."""
+    return [ref for ref in refs if getattr(ref, 'payload', ref) is not None]
+
+
+def _honestCounts(provider, s, items, timeCount, times, canStep) -> dict:
+    """``exportCounts`` over what can really be written (RG-119): a saved plot is
+    one file of its own, in the formats a plot has; a chart with nothing to draw is none."""
+    pictures, plots = [], 0
+    for item in items:
+        if item.kind != KIND_CHART:
+            pictures.append(item)
+        elif _savedPlotId(item) is not None:
+            plots += s.fmt in SAVED_PLOT_FORMATS
+        elif provider.source(item) is not None:
+            pictures.append(item)
+    counts = exportCounts(s, pictures, timeCount, times=times, canStep=canStep)
+    counts['n'] = len(items)
+    counts['files'] += plots
+    return counts
+
+
+async def _plotsThenPictures(page, plots, taken, rest) -> None:
+    """RG-119: saved plots and pictures are one export with one message."""
+    from types import SimpleNamespace
+    _sources, _times, s, _spec, folder, _runOne, finish, results, errors = rest
+    try:
+        written = await page._exportSavedPlots(plots, folder, s, taken, errors)
+        results.append(SimpleNamespace(paths=written, warnings=[]))
+    except BaseException:
+        finish()
+        raise
+    page._exportPictures(*rest)
+
+
+def _addShowFolder(page, outer) -> None:
+    page.showFolderButton = button = QPushButton('Show in folder')
+    button.setObjectName('results.images.showFolder')
+    button.setToolTip('Open the folder that holds the files just written.')
+    button.setVisible(False)
+    page._writtenFolder = ''
+    button.clicked.connect(lambda _c=False: page.showWrittenFolder())
+    row = QHBoxLayout()
+    row.addWidget(button)
+    row.addStretch(1)
+    outer.addLayout(row)
+
+
+def _showWrittenFolder(self) -> bool:
+    """Show in folder: the folder of the files just written (RG-121), in the file manager."""
+    folder = getattr(self, '_writtenFolder', '')
+    if not folder:
+        return False
+    self.openFolderHook(folder)
+    return True
+
+
+ImagesPage.showWrittenFolder = _showWrittenFolder
+_routeMethod(ImagesPage, 'showWrittenFolder', 'workspace.images.show_in_folder')
+ImagesCommandHost.showWrittenFolder = lambda self: {'shown': bool(self._run(self._page.showWrittenFolderLocal))}
+
+
+def _offerFolder(page, folder) -> None:
+    """RG-121: a button to click; the folder window no longer opens by itself in front of FoamFlow."""
+    button = getattr(page, 'showFolderButton', None)
+    if button is not None:
+        page._writtenFolder = str(folder)
+        button.setVisible(True)
+
+
+def _keepPicture(item, spec, result) -> None:
+    """RG-105: a graphic that was just written as a picture also has one in the gallery."""
+    if item.kind != KIND_GFX or getattr(spec, 'vector', False):
+        return
+    from foamflow.view.results.workspace import saved_thumbs
+    for path in list(getattr(result, 'paths', None) or [])[:1]:
+        image = saved_thumbs.decodeScaled(path)
+        if image is not None and saved_thumbs.storeThumb(item.id, image):
+            dropThumbnails(item.id)

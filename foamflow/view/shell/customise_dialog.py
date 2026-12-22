@@ -39,7 +39,6 @@ _SEGMENTS = (
     ('Outline', 'nav', (('tree', 'Tree'), ('rail', 'Icons'), ('hidden', 'Hidden'))),
     ('Settings sheet', 'sheet', (('docked', 'Docked'), ('float', 'Floating'), ('min', 'Tab'))),
     ('Sheet side', 'side', (('left', 'Left'), ('right', 'Right'))),
-    ('Viewport tools', 'tbMode', (('edges', 'Edge bars'), ('float', 'Floating toolbox'))),
 )
 
 # (key, label)

@@ -174,6 +174,11 @@ def _draft(scaffold, mode: str, id):
                                                       f'{id} is a {kind_of(stored)}, not a {kind}', rule='kind_matches_id', fields=['id', 'scaffold.kind'], reason='kind_mismatch')])
         base = _typedCopy(stored)
         _copyFields(stored, base)
+        if kind == 'plane' and any(k.startswith('origin') for k in values) \
+                and not any(k.startswith('bounds') for k in values):      # RG-149: the box goes with the plane
+            from foamflow.base.scaffold.plane_scaffold import movedBoxFields
+            to = {k: values.get(k, getattr(stored, k)) for p in ('origin', 'normal') for k in (p + 'X', p + 'Y', p + 'Z')}
+            values.update(movedBoxFields(stored, [to['origin' + a] for a in 'XYZ'], [to['normal' + a] for a in 'XYZ']))
     else:
         from foamflow.services.results_api.scaffold_kinds import newScaffold
         base = newScaffold(kind)

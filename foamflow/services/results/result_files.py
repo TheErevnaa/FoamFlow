@@ -101,6 +101,16 @@ def times() -> list:
     return FileSystem.times()
 
 
+def written_at(root, time: str, name: str) -> tuple:
+    """(the time folder exists, field ``name`` is written there) for case ``root``, serial or decomposed,
+    the field in the time folder or one region folder below it (RG-179)."""
+    root, time = Path(root), str(time)
+    exists = (root / time).is_dir() or any(root.glob(f'processor[0-9]*/{time}'))
+    written = exists and any(any(root.glob(p.format(time, name))) for p in (
+        '{0}/{1}', '{0}/*/{1}', 'processor[0-9]*/{0}/{1}', 'processor[0-9]*/{0}/*/{1}'))
+    return exists, written
+
+
 def case_path(text, root=None) -> Path:
     """FF-1119o: a plot's stored file path as a path on disk.
 

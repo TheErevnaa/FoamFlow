@@ -884,7 +884,7 @@ def x_axis(kind: str, opts: dict) -> tuple:
     if kind == 'hist':
         q = (rows[0][0] if rows else '') or opts.get('field', '')
         if opts.get('source') == 'particles':
-            q = opts.get('particleQuantity', 'd')
+            q = opts.get('particleQuantity', 'd'); rows = [(q, '')]   # RG-150: not the cell field
         return q, (rows[0][0] if rows else ''), None
     return opts.get('qx', ''), opts.get('qx', ''), None
 
@@ -1195,7 +1195,7 @@ class PlotsAPI(SubAPI):
     def create(self, kind, options=None, *, name=None) -> OpReceipt:
         ctx = self._guard_mutation('PLT-05')
         kind = _api_kind(kind)
-        opts, _warnings, links, _extra = self._prepare(kind, options or {})
+        opts, _warnings, links, _extra = self._prepare(kind, _with_first_wall(kind, options))
         if name is None:
             name = PlotDefinitionManager.newName(DEFINITION_KIND[kind])
         errors: list = []
@@ -1223,7 +1223,7 @@ class PlotsAPI(SubAPI):
             if new_kind != kind:
                 # the editor's kind switch: the new kind's tab state, common keys kept
                 base = {k: v for k, v in base.items() if k in COMMON_DEFAULTS}
-                base = dict(defaults_of(new_kind), **base)
+                base = _with_kind_chart(kind, new_kind, base)
                 kind = new_kind
         opts, _warnings, links, _extra = self._prepare(kind, patch, base, own=d.uuid)
         old_name = d.name
@@ -2098,7 +2098,7 @@ SUBAPI = PlotsAPI
 # ``option_schema`` lists them and ``export_spec`` draws with them.
 from foamflow.base.plot import plot_chart_options as _chart_options  # noqa: E402
 
-COMMON_DEFAULTS.update(_chart_options.DEFAULTS)
+COMMON_DEFAULTS.update(_chart_options.DEFAULTS); KIND_DEFAULTS['hist']['chart'] = 'bar'   # RG-75
 COMMON_ENUMS.update(_chart_options.ENUMS)
 INT_RANGES.update(_chart_options.INT_RANGES)
 BOOL_KEYS = BOOL_KEYS + _chart_options.BOOL_KEYS
@@ -2284,3 +2284,23 @@ PlotsAPI.export_image = _takingPlotDataJsonOrSpec(PlotsAPI.export_image)
 def _readerContext():
     from foamflow.base.render.time_cache import readerContext
     return readerContext()
+
+
+def _with_first_wall(kind, options) -> dict:
+    """RG-73: a wall plot made without a wall starts on the case's first wall, as in the window."""
+    options = dict(options or {})
+    if kind != 'wall' or 'patch' in options:
+        return options
+    try:
+        from foamflow.coredb.boundary_db import BoundaryDB, BoundaryType
+        rows = BoundaryDB.getBoundaryConditionsByType(BoundaryType.WALL)
+        return dict(options, patch=str(rows[0][1])) if rows else options
+    except Exception:   # noqa: BLE001 - no project: the wall stays to be chosen
+        return options
+
+
+def _with_kind_chart(old, new, base) -> dict:
+    """RG-75: a chart style still at the old kind's own default follows the new kind's (bars for a histogram)."""
+    if base.get('chart') == defaults_of(old).get('chart'):
+        base = {k: v for k, v in base.items() if k != 'chart'}
+    return dict(defaults_of(new), **base)

@@ -169,7 +169,7 @@ def refresh(controller) -> None:
     if group is None or view is None:
         return
     group.setSections(sectionItems(view), controller.planeUuid())
-    group.setVisible(bool(group.rows()))
+    group.setVisible(bool(group.rows()) and panel._more.isChecked()); panel.setPlaneName(controller._planeName())
 
 
 def _shown(controller, uuid, on) -> None:

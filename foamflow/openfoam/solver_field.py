@@ -1146,3 +1146,51 @@ def getSolverFieldName(field: Field) -> str:  # noqa: F811
                     return f'alpha.{name}'
                 return f'{SOLVER_FIELDS[field.base]}.{name}'
     return _getSolverFieldNameNoDense(field)
+
+
+# RG-181: the mesh-quality fields, offered once their files are in a time of the case.
+from foamflow.base.field import MESH_QUALITY_FIELDS  # noqa: E402
+
+for _f in MESH_QUALITY_FIELDS:
+    SOLVER_FIELDS[_f] = _f.fileName
+del _f
+
+
+def _graphicTimes() -> set:
+    try:
+        from foamflow.base.graphic.graphics_db import GraphicsDB
+        return {str(g.time) for g in GraphicsDB().getVisualReports().values() if getattr(g, 'time', None)}
+    except Exception:  # noqa: BLE001 -- no graphics: the newest times only
+        return set()
+
+
+def writtenQualityFields() -> list:
+    """The mesh-quality fields written at one of the newest times or at the time of a graphic."""
+    from pathlib import Path
+    from foamflow.base.field_files import hasField
+    from foamflow.openfoam.file_system import FileSystem
+    root = FileSystem.caseRoot()
+    if root is None:
+        return []
+    shown, found = _graphicTimes(), set()
+    regions = list(coredb.CoreDB().getRegions()) or ['']
+    for base in (Path(root), Path(root) / 'processor0'):
+        if not base.is_dir():
+            continue
+        times = sorted((p for p in base.iterdir() if _isTime(p.name)), key=lambda p: float(p.name), reverse=True)
+        for t in times[:2] + [p for p in times[2:] if p.name in shown]:
+            for rname in regions:
+                d = t / rname if rname else t
+                found.update(f for f in MESH_QUALITY_FIELDS if f not in found and hasField(d, f.fileName))
+    return [f for f in MESH_QUALITY_FIELDS if f in found]
+
+
+_writtenOnlyFieldsNoQuality = writtenOnlyFields
+
+
+def writtenOnlyFields(region=None) -> list:  # noqa: F811
+    try:
+        return _writtenOnlyFieldsNoQuality(region) + writtenQualityFields()
+    except Exception as e:  # noqa: BLE001 -- nothing readable: nothing extra
+        logger.debug(f'mesh-quality fields not read: {e}')
+        return _writtenOnlyFieldsNoQuality(region)

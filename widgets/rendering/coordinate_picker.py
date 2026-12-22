@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Click-to-pick a 3D world coordinate from the shared render view.
 
-Reuses the existing ``MouseHandler`` / ``vtkPropPicker`` pattern already used by
+Reuses the existing ``MouseHandler`` / ``pointUnder`` pattern already used by
 ``RotationCenterWidget`` and ``RulerWidget``: arming installs a temporary mouse
 handler on the rendering widget; the next left-click that lands on a rendered
 actor reports the picked world position and auto-disarms. Dragging (rotate) is
@@ -10,9 +10,9 @@ left untouched because a pick only fires when press and release share a pixel.
 """
 
 from PySide6.QtCore import QObject, Signal
-from vtkmodules.vtkRenderingCore import vtkPropPicker
 
 from widgets.rendering.rendering_widget import MouseHandler
+from widgets.rendering.surface_point import pointUnder
 
 
 class _ClickPickHandler(MouseHandler):
@@ -23,9 +23,9 @@ class _ClickPickHandler(MouseHandler):
         self._renderer = view.renderer()
 
     def _leftButtonClicked(self, x, y):
-        picker = vtkPropPicker()
-        if picker.PickProp(x, y, self._renderer, self._renderer.GetActors()) != 0:
-            self.picked.emit(picker.GetPickPosition())
+        point = pointUnder(x, y, self._renderer)
+        if point is not None:
+            self.picked.emit(point)
         return False
 
 

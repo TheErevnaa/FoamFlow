@@ -1079,6 +1079,9 @@ class GraphicsAPI(SubAPI):
                 errors.append(_err('custom.kind', 'required',
                                    f'a custom graphic needs custom.kind in {tuple(CUSTOM_KINDS)}'))
         self._apply_spec(g, spec, errors, creating=True)
+        if isinstance(spec.get('streamlines'), dict) and 'type' in spec['streamlines']:   # RG-57: the asked style wins
+            for item in g.displayItems.values():
+                item.properties['stream.style'] = g.streamlineType.value
         applyGraphicPreset(g, preset)
         if not any(e['path'].startswith('custom') for e in errors):
             stampKind(g, kind, (g.renderOptions.get('custom.kind', '') if kind == 'custom' else ''))

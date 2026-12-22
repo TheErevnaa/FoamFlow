@@ -5,9 +5,11 @@ from PySide6.QtCore import Signal
 from vtkmodules.vtkCommonCore import vtkMath
 from vtkmodules.vtkCommonTransforms import vtkTransform
 from vtkmodules.vtkFiltersSources import vtkSphereSource, vtkLineSource
-from vtkmodules.vtkRenderingCore import vtkPropPicker, vtkActor, vtkDataSetMapper, vtkPolyDataMapper
+from vtkmodules.vtkRenderingCore import vtkActor, vtkDataSetMapper, vtkPolyDataMapper
 
+from widgets.rendering import click_owner
 from widgets.rendering.rendering_widget import MouseHandler, RenderingWidget
+from widgets.rendering.surface_point import pointUnder
 
 
 class RotationMouseHandler(MouseHandler):
@@ -26,10 +28,10 @@ class RotationMouseHandler(MouseHandler):
         return self._center
 
     def _leftButtonClicked(self, x, y):
-        picker = vtkPropPicker()
-        if not picker.PickProp(x, y, self._renderer, self._renderer.GetActors()):
+        point = pointUnder(x, y, self._renderer)
+        if point is None:
             return                      # FF-0762: a miss keeps the centre
-        self._center = picker.GetPickPosition()
+        self._center = point
         self.centerChanged.emit(self._center)
 
     def _mouseMoved(self, x, y, px, py):
@@ -143,9 +145,11 @@ class RotationCenterWidget:
 
     def on(self):
         self._view.setMouseHandler(self._mouseHandler)
+        click_owner.take(self)
         self._showCenter()
 
     def off(self):
+        click_owner.release(self)
         self._view.resetMouseHandler()
         for actor in self._actors.actors():
             self._view.renderer().RemoveActor(actor)

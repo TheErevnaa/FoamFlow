@@ -126,3 +126,15 @@ class DisplayItem:
 
     def getVectorRange(self, scalar: Field, vectorComponent: VectorComponent, useNodeValues: bool) -> tuple[float, float]:
         return getVectorRange(self.dataSet, scalar, vectorComponent, useNodeValues)
+
+
+def _setDisplayItemField(self, name, value):
+    """RG-83: whatever route sets an item's surface (create, time step, preview,
+    API), the drawn surface has point values for every field it has per cell."""
+    if name == 'dataSet' and value is not None:
+        from foamflow.volume_ops.rules import fillPointFields
+        value = fillPointFields(value)
+    object.__setattr__(self, name, value)
+
+
+DisplayItem.__setattr__ = _setDisplayItemField

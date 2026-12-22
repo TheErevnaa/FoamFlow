@@ -18,14 +18,15 @@ from vtkmodules.vtkCommonTransforms import vtkTransform
 from vtkmodules.vtkInteractionWidgets import (vtkLogoRepresentation, vtkLogoWidget,
                                               vtkOrientationMarkerWidget)
 from vtkmodules.vtkIOImage import vtkImageReader2Factory
-from vtkmodules.vtkRenderingAnnotation import (vtkAxesActor, vtkLegendScaleActor,
+from vtkmodules.vtkRenderingAnnotation import (vtkAxesActor,
                                                vtkScalarBarActor)
 from vtkmodules.vtkRenderingCore import vtkActor, vtkRenderer, vtkTextActor
 
 from foamflow.base.render.pipeline_item import DisplayItemBase
-
+from foamflow.base.render import camera_lens
 logger = logging.getLogger(__name__)
-
+#: () -> (top, bottom) hex colours of the theme's own background, set by the view layer (this module knows no Qt)
+defaultBackground: Optional[Callable] = None
 
 BACKGROUND_PRESETS = {
     'default': {'gradient': True, 'color1': (0.32, 0.34, 0.43), 'color2': (0.75, 0.78, 0.82)},
@@ -82,7 +83,7 @@ class SceneManager:
         self._timeStamp: Optional[vtkTextActor] = None
         self._axesWidget: Optional[vtkOrientationMarkerWidget] = None
         self._textAnnotations: Dict[str, vtkTextActor] = {}
-        self._scaleRuler: Optional[vtkLegendScaleActor] = None
+        self._scaleRuler = None                 # base/render/scale_ruler.ScaleRuler, on first use
         self._logoWidget: Optional[vtkLogoWidget] = None
         self._layout = '1'
         self._linkedCameras = True
@@ -219,13 +220,13 @@ class SceneManager:
     # ------------------------------------------------------------------ #
     def showScalarBar(self, lut: vtkLookupTable, title: str = '',
                       horizontal: bool = False, labels: int = 5,
-                      fmt: str = '%-#6.3g'):
+                      fmt: str = '%-#6.5g'):
         self.hideScalarBar()
         bar = vtkScalarBarActor()
         bar.SetLookupTable(lut)
         bar.SetTitle(title)
         bar.SetNumberOfLabels(max(2, labels))
-        bar.SetLabelFormat(_labelfmt.adaptive(_labelfmt.safe(fmt), *lut.GetRange()[:2], max(2, labels)))
+        _labelfmt.dress(bar, fmt)
         if horizontal:
             bar.SetOrientationToHorizontal()
             bar.SetPosition(0.2, 0.05)
@@ -281,13 +282,11 @@ class SceneManager:
 
     def showScaleRuler(self, on: bool = True):
         if on and self._scaleRuler is None:
-            ruler = vtkLegendScaleActor()
-            ruler.RightAxisVisibilityOff()
-            ruler.TopAxisVisibilityOff()
-            self._renderer.AddActor(ruler)
-            self._scaleRuler = ruler
+            from foamflow.base.render.scale_ruler import ScaleRuler     # RG-109: inside the free area
+            self._scaleRuler = ScaleRuler(self._renderer)
         if self._scaleRuler is not None:
             self._scaleRuler.SetVisibility(1 if on else 0)
+            self._scaleRuler.update()
 
     def setLogoOverlay(self, imagePath: Optional[str], corner: str = 'bottom-right'):
         if self._logoWidget is not None:
@@ -341,6 +340,10 @@ class SceneManager:
     # ------------------------------------------------------------------ #
     def applyBackgroundPreset(self, name: str):
         preset = BACKGROUND_PRESETS.get(name)
+        self._renderer._ffBackground = None if name == 'default' else name      # a theme change leaves a chosen one
+        if name == 'default' and defaultBackground is not None:
+            self.applyThemeBackground(*defaultBackground())      # RG-113: the first background, not a grey one
+            return
         if not preset:
             return
         self._renderer.SetBackground(*preset['color1'])
@@ -394,18 +397,21 @@ class SceneManager:
                         fp[1] + dist * direction[1] / norm,
                         fp[2] + dist * direction[2] / norm)
         cam.SetViewUp(*up)
+        (camera_lens.leaveStraightView if key.lower() == 'iso' else camera_lens.enterStraightView)(cam)
         self._renderer.ResetCameraClippingRange()
 
     def fitView(self):
         self._renderer.ResetCamera()
 
     def setParallelProjection(self, parallel: bool):
-        self._renderer.GetActiveCamera().SetParallelProjection(1 if parallel else 0)
+        camera_lens.chooseProjection(self._renderer.GetActiveCamera(), parallel)
 
     def serializeCamera(self) -> dict:
         cam = self._renderer.GetActiveCamera()
+        turning = {} if getattr(cam, '_ffStraight', None) is None else {'userParallel': camera_lens.userParallel(cam)}
         return {
-            'position': cam.GetPosition(),
+            **turning,      # a straight view drawn flat: the projection that comes back when it is turned
+            'position': camera_lens.userPosition(cam),
             'focalPoint': cam.GetFocalPoint(),
             'viewUp': cam.GetViewUp(),
             'parallel': bool(cam.GetParallelProjection()),
@@ -414,12 +420,16 @@ class SceneManager:
 
     def restoreCamera(self, data: dict):
         cam = self._renderer.GetActiveCamera()
+        camera_lens.releaseWideLens(cam)
+        cam._ffStraight = None
         cam.SetPosition(*data['position'])
         cam.SetFocalPoint(*data['focalPoint'])
         cam.SetViewUp(*data['viewUp'])
         cam.SetParallelProjection(1 if data.get('parallel') else 0)
         if 'parallelScale' in data:
             cam.SetParallelScale(data['parallelScale'])
+        if 'userParallel' in data:
+            cam._ffStraight = (bool(data['userParallel']), tuple(cam.GetDirectionOfProjection()))
         self._renderer.ResetCameraClippingRange()
 
     # ------------------------------------------------------------------ #

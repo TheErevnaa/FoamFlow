@@ -501,7 +501,7 @@ class HistoryTab(QWidget):
         if data is None:
             return
         try:
-            self._dock.updateData(data)
+            self._dock.updateData(_shownNames(data))   # RG-124: the chart shows plain names
             self._data = data
         except RuntimeError:
             # The dock tab was closed by the user — stop refreshing it.
@@ -1445,7 +1445,8 @@ class PlotEditor(PlotBuilderMixin, QWidget):
             chip.setCheckable(True)
             chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
             chip.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            chip.setStyleSheet('QToolButton { text-align: left; padding: 3px 8px; }')
+            chip.setStyleSheet('QToolButton { padding: 3px 8px; }'
+                               'QToolButton:!checked { border: 1px solid rgba(128, 128, 128, 110); }')
             chip.clicked.connect(lambda _=False, k=key: self.setKind(k))
             self._kindGroup.addButton(chip)
             self._kindButtons[key] = chip
@@ -1470,7 +1471,7 @@ class PlotEditor(PlotBuilderMixin, QWidget):
         self._tabs['hist'] = self._histogram
         self._scatter = ScatterTab()
         self._tabs['scatter'] = self._scatter
-        self._stack = QStackedWidget()
+        self._stack = KindStack()          # RG-39: as tall as the kind shown
         self._stack.setObjectName('results.plots.stack')
         for key, _label in KIND_LABELS:
             self._stack.addWidget(self._histBar if key == 'hist' else self._tabs[key])
@@ -1506,7 +1507,7 @@ class PlotEditor(PlotBuilderMixin, QWidget):
         layout.addWidget(box)
 
         # 4 · X axis · along what
-        self._xStack = QStackedWidget()
+        self._xStack = KindStack()
         self._xStack.setObjectName('results.plots.xAxis')
         box, v = self._group(self.tr('4 · X axis · along what'), 4)
         form = QFormLayout()
@@ -2005,13 +2006,13 @@ def _linkEditorChart(editor, dock):
     if chart is None:
         return
     extra = editor.exportSpec().extra
-    style = dict(getattr(editor, '_chartStyle', None) or {})
+    style = plot_labels.renamedStyle(dict(getattr(editor, '_chartStyle', None) or {}), getattr(editor, '_lastFrame', None))
     if extra.get('yLabel'):
         style['yLabel'] = extra['yLabel']
     frame = getattr(editor, '_lastFrame', None)   # D-PLOT2 2d: a particle histogram's X is titled with
     shown = plot_paths.particleHistogramChartFrame(frame) if frame is not None else None   # its unit, as
     if shown is not None and shown is not frame and not style.get('xLabel'):   # Plot particles titled it
-        style['xLabel'] = str(shown.index.name)
+        pass    # RG-150: ChartWidget.setLook titles it (a title here was saved with the plot and outlived the source)
     if style:
         chart.applyStyle(style)
     try:
@@ -2823,3 +2824,26 @@ async def _frameVolume(volume, params: dict, region: str = ''):
     the field (or the wall cut) is absent."""
     from foamflow.volume_ops.number_ops import frameOf
     return frameOf((await _askVolume('plot.frame', params, volume, region)).value)
+
+
+# R11.26 plots (RG-39 to RG-43, RG-73 to RG-78): plot_editor_layout arranges the page, its first
+# settings and the large chart. Appended so no cited line moves (FF-H712).
+from foamflow.base.plot import plot_labels  # noqa: E402
+from foamflow.view.results.plots.plot_sections import KindStack  # noqa: E402
+
+_PlotEditorInitR1126 = PlotEditor.__init__
+
+
+def _plotEditorInitR1126(self, workspace=None, parent=None, store=None):
+    _PlotEditorInitR1126(self, workspace, parent, store)
+    from foamflow.view.results.plots import plot_editor_layout
+    plot_editor_layout.install(self)
+
+
+_plotEditorInitR1126.__wrapped__ = _PlotEditorInitLocal   # the original body (it runs inside the earlier wraps)
+_plotEditorInitR1126.__routed__ = _PlotEditorInitR1126
+PlotEditor.__init__ = _plotEditorInitR1126
+
+
+def _shownNames(frame):
+    return plot_labels.namedFrame(frame)

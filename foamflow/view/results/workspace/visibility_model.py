@@ -286,3 +286,98 @@ class VisibilityModel(QObject):
 # S6A (S6-3): the graphic's persists go through the command layer
 # (results.graphic_edit.*).
 from foamflow.commands.results_graphics import client as _gfx  # noqa: E402
+
+
+# R11.26 (owner 2026-12-21; module tail, FF-H712): an eye says what the 3D view draws. ``setCanvas`` installs the
+# page's ``shown_objects.ShownObjects``; without one (tests, a tree on its own) the stored flags decide as before.
+_isVisibleStored = VisibilityModel.isVisible
+_setVisibleStored = VisibilityModel.setVisible
+_trackStored = VisibilityModel.track
+_isolateManyStored = VisibilityModel.isolateMany
+_showAllStored = VisibilityModel.showAll
+
+
+def _setCanvas(self, canvas) -> None:
+    self._canvas = canvas
+    for ref in tuple(self._refs.values()):
+        ref.visible = self.isVisible(ref)
+    self.refresh()
+
+
+def _isGraphicRow(ref) -> bool:
+    return ref.category is ResultsCategory.GRAPHICS and ref.owner_uid is not None \
+        and not hasattr(ref.payload, 'vectorsOn')
+
+
+def _isVisibleOnCanvas(self, ref) -> bool:
+    canvas = getattr(self, '_canvas', None)
+    if canvas is None or ref is None:
+        return _isVisibleStored(self, ref)
+    if ref.category is ResultsCategory.SURFACES:
+        return canvas.surfaceShown(ref.uid)
+    if _isGraphicRow(ref):
+        return canvas.graphicShown(ref.owner_uid) and self.facetsOn(ref)
+    return _isVisibleStored(self, ref)
+
+
+def _facetsOn(self, ref) -> bool:
+    """Whether the graphic's own parts are switched on."""
+    if not getattr(ref.payload, 'displayItems', None):
+        from foamflow.view.results.graphics import graphic_eye
+        return graphic_eye.isShown(ref.payload)
+    return _isVisibleStored(self, ref)
+
+
+def _setVisibleOnCanvas(self, ref, on: bool) -> None:
+    canvas = getattr(self, '_canvas', None)
+    if canvas is None or ref is None or not (ref.category is ResultsCategory.SURFACES or _isGraphicRow(ref)):
+        _setVisibleStored(self, ref, on)
+        return
+    on = bool(on)
+    if self.isVisible(ref) == on and self._published.get(str(ref.uid)) == on:
+        return
+    ref.visible = on
+    if ref.category is ResultsCategory.SURFACES:
+        canvas.drawSurface(ref.uid) if on else canvas.dropSurface(ref.uid)
+    else:
+        if self.facetsOn(ref) != on or not on:
+            if self._applier is not None:
+                self._applier(ref, on)
+            else:
+                self.applyRequested.emit(ref, on)
+        if on and not canvas.graphicShown(ref.owner_uid):
+            canvas.showGraphic(ref.payload)
+    ref.visible = self.isVisible(ref)
+    self._publish(ref)
+
+
+def _trackOnCanvas(self, ref) -> None:
+    _trackStored(self, ref)
+    if getattr(self, '_canvas', None) is not None and self.hasEye(ref):
+        ref.visible = self.isVisible(ref)
+
+
+def _isolateManyRemembered(self, refs) -> None:
+    """What was shown is remembered: Alt+click again brings back that, not every object of the case."""
+    refs = tuple(refs)
+    if not self.isIsolated(refs):
+        self._beforeIsolate = [str(r.uid) for r in self._refs.values() if self.isVisible(r)]
+    _isolateManyStored(self, refs)
+
+
+def _showAllRemembered(self) -> None:
+    before = getattr(self, '_beforeIsolate', None)
+    if getattr(self, '_canvas', None) is None or not before:
+        _showAllStored(self)
+        return
+    self._beforeIsolate = None
+    self.setVisibleMany([self._refs[uid] for uid in before if uid in self._refs], True)
+
+
+VisibilityModel.setCanvas = _setCanvas
+VisibilityModel.facetsOn = _facetsOn
+VisibilityModel.isVisible = _isVisibleOnCanvas
+VisibilityModel.setVisible = _setVisibleOnCanvas
+VisibilityModel.track = _trackOnCanvas
+VisibilityModel.isolateMany = _isolateManyRemembered
+VisibilityModel.showAll = _showAllRemembered

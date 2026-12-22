@@ -52,6 +52,8 @@ def _plane_draft(source, origin, normal, **changes):
         raise ValueError('Normal must not be the zero vector.')
     values = {f'origin{a}': _fmt(v) for a, v in zip('XYZ', origin)}
     values.update({f'normal{a}': _fmt(v) for a, v in zip('XYZ', normal)})
+    from foamflow.base.scaffold.plane_scaffold import movedBoxFields
+    values.update(movedBoxFields(source, origin, normal))       # RG-149: the box goes with the plane
     values.update(changes)
     return dataclasses.replace(source, **values)
 

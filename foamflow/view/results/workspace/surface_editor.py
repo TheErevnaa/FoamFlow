@@ -215,7 +215,7 @@ _FIELDS = {
     'curve': (
         _row('patch', 'Patch', 'text', ('edge',), source='patches'),
         _row('fa', 'Feature angle', 'num', ('edge',), caption='°'),
-        _row('pts', 'Points (x y z; …)', 'text', ('spline', 'poly', 'arc'),
+        _row('pts', 'Points', 'text', ('spline', 'poly', 'arc'),
              placeholder='0 0 0; 1 0.5 0; 2 0 0'),
         _row('also', 'Also', 'curvePoints', ('spline', 'poly', 'arc')),
         _row('N', 'Points along it', 'int:2', ('spline', 'arc')),   # poly and edge keep their own points
@@ -1136,6 +1136,8 @@ class SurfaceEditor(QWidget):
         """Any input changed: refresh the read-only rows and the preview."""
         if self._loading or self._kind is None:
             return
+        if getattr(self, '_refusedText', None) and self.errorText() == self._refusedText:
+            self._setError('')      # the reason of a refused Save belongs to the values it was refused for
         self._refreshInfo()
         if self.isVisible() and self._kind not in _NO_WHILE_EDITING:
             self.preview().schedule()
@@ -1239,7 +1241,18 @@ class SurfaceEditor(QWidget):
         if self._picker is None:
             from foamflow.view.results.scaffolds.point_pick_helper import PointPickController
             self._picker = PointPickController(self)
+            self._picker.armedChanged.connect(self._pickArmed)
         return self._picker
+
+    def _pickArmed(self, armed: bool):
+        """The drag handles leave the view while a point is picked: they lie over the model and took the click."""
+        preview = self.preview()
+        if armed:
+            self._handlesBack = preview.isWidgetShown()
+            preview.setWidgetShown(False)
+        elif getattr(self, '_handlesBack', False):
+            self._handlesBack = False
+            preview.setWidgetShown(True)
 
     def _build(self, kind: str):
         self._clearBody()
@@ -1267,6 +1280,9 @@ class SurfaceEditor(QWidget):
             self._watch(widget)
             if isinstance(widget, QCheckBox):
                 widget.toggled.connect(self._refreshRows)
+        if 'bmin' in self._edits:
+            from foamflow.view.widgets.xyz_boxes import boxesOf, limitPair
+            limitPair(boxesOf(self._edits['bmin']), boxesOf(self._edits['bmax']))
         if kind in ('isoSurface', 'isoClip'):
             self._fillComponents()
             self._edits['field'].currentIndexChanged.connect(self._refreshRows)
@@ -1297,9 +1313,11 @@ class SurfaceEditor(QWidget):
             edit = QLineEdit()
             edit.setPlaceholderText('x, y, z')
             row = QWidget()
+            from foamflow.view.widgets.xyz_boxes import xyzBoxes
+            edit.setObjectName(PREFIX + key)
             layout = QHBoxLayout(row)
+            layout.addWidget(xyzBoxes(edit, unit=None if extra.get('axes') else 'm'), 1)
             layout.setContentsMargins(0, 0, 0, 0)
-            layout.addWidget(edit, 1)
             if extra.get('axes'):
                 for name, vec in (('px', (1, 0, 0)), ('py', (0, 1, 0)), ('pz', (0, 0, 1))):
                     button = QToolButton()
@@ -1452,6 +1470,8 @@ class SurfaceEditor(QWidget):
                 completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
                 completer.setFilterMode(Qt.MatchFlag.MatchContains)
                 edit.setCompleter(completer)
+        if key == 'pts':
+            from foamflow.view.widgets.xyz_boxes import PointsTable; edit.setObjectName(f'{PREFIX}{key}'); return edit, PointsTable(edit)  # noqa: E702
         return edit, edit
 
     def _sourceNames(self, source) -> list[str]:
@@ -1515,6 +1535,7 @@ class SurfaceEditor(QWidget):
         self._error.setVisible(bool(text))
 
     def _refuse(self, text: str):
+        self._refusedText = text
         self._setError(text)
         self.failed.emit(text)
 
@@ -2280,3 +2301,9 @@ _saveAsyncPreparingSnap.__wrapped__ = _saveAsyncNoSnapPrepare
 SurfaceEditor._prepareSnap = _prepareSnap
 SurfaceEditor.saveAsync = _saveAsyncPreparingSnap
 # ==== end of the R11.14 win tail block ==============================================================
+
+
+# R11.26: the box follows its plane, start values from the case, Compute without a graphic (surface_editor_start).
+from . import surface_editor_start as _start  # noqa: E402
+
+_start.install(_sys.modules[__name__], _derived)

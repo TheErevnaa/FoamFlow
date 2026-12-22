@@ -263,21 +263,21 @@ def setupMeshActors() -> list:
 #: R11.19 r1119-g: the context mesh switches of the Results pages (session only).
 #: visible False: the Setup mesh (or the Results canvas's own base mesh) is not
 #: drawn on Results pages; edges False: drawn without its cell edges.
-_CONTEXT = {'visible': True, 'edges': True}
+_CONTEXT = {'visible': True, 'edges': None}   # edges None: no lines behind a graphic (R11.26)
 #: what setSetupMeshContext last applied, so a Setup page undoes only that
-_APPLIED = {'hidden': False, 'edgesOff': False}
+_APPLIED = {'hidden': False, 'edgesOff': False, 'opacity': 1.0, 'onResults': False}
 
 
 def resultsMeshContext() -> dict:
     """The Results pages' context-mesh switches: {'visible': bool, 'edges': bool}."""
-    return dict(_CONTEXT)
+    return {'visible': _CONTEXT['visible'], 'edges': _contextEdges()}
 
 
 def setResultsMeshContext(visible: Optional[bool] = None, edges: Optional[bool] = None) -> dict:
     """Set the switches (None keeps one); the next setSetupMeshContext applies them."""
     if visible is not None:
         _CONTEXT['visible'] = bool(visible)
-    if edges is not None:
+    if edges is not None and bool(edges) != _contextEdges():    # the shown state is no choice
         _CONTEXT['edges'] = bool(edges)
     return resultsMeshContext()
 
@@ -312,12 +312,13 @@ def setSetupMeshContext(onResults: bool, baseActors=()) -> bool:
     mesh actors, drawn when no Setup mesh model is loaded; the same switches apply.
     Setup pages get back what was hidden here, nothing else.  True when the
     hidden/edges state changed (the caller renders)."""
-    opacity = RESULTS_CONTEXT_OPACITY if onResults else 1.0
+    frames = bool(onResults and _framesSomething())        # R11.26: outline and faint walls
     hide = bool(onResults and not _CONTEXT['visible'])
-    edgesOff = bool(onResults and not _CONTEXT['edges'])
+    edgesOff = bool(onResults and not _contextEdges())
+    opacity = 1.0 if not onResults else (WALL_OPACITY if frames and edgesOff else RESULTS_CONTEXT_OPACITY)
     actors = setupMeshActors()
     for actor in actors:
-        actor.GetProperty().SetOpacity(opacity)
+        actor.GetProperty().SetOpacity(opacity); _behindGraphics(actor, onResults)
         if hide:
             actor.VisibilityOff()
         elif _APPLIED['hidden']:
@@ -329,6 +330,45 @@ def setSetupMeshContext(onResults: bool, baseActors=()) -> bool:
     for actor in baseActors or ():
         actor.SetVisibility(not hide)
         actor.GetProperty().SetEdgeVisibility(not edgesOff)   # the base mesh draws its edges
-    changed = (hide, edgesOff) != (_APPLIED['hidden'], _APPLIED['edgesOff'])
-    _APPLIED['hidden'], _APPLIED['edgesOff'] = hide, edgesOff
+        actor.GetProperty().SetOpacity(min(opacity, RESULTS_CONTEXT_OPACITY)); _behindGraphics(actor, onResults)
+    domain_outline.outline().sync(frames and not hide, [*actors, *(baseActors or ())])
+    changed = (hide, edgesOff, opacity) != (_APPLIED['hidden'], _APPLIED['edgesOff'], _APPLIED.get('opacity'))
+    _APPLIED.update(hidden=hide, edgesOff=edgesOff, opacity=opacity, onResults=bool(onResults))
     return changed
+
+
+# ==== R11.26 view: the domain behind a graphic ===============================
+# Appended so no register-cited line above moves (FF-H712).
+from foamflow.view.shell import domain_outline  # noqa: E402
+from foamflow.view.shell.domain_outline import WALL_OPACITY  # noqa: E402
+
+
+def _framesSomething() -> bool:
+    try:
+        return domain_outline.isDomainContext()
+    except Exception:  # noqa: BLE001 - no Results canvas yet
+        logger.debug('the Results canvas could not be asked', exc_info=True)
+        return False
+
+
+def _contextEdges() -> bool:
+    """The mesh lines on Results pages: as switched, else shown only while nothing is drawn in the domain."""
+    return not _framesSomething() if _CONTEXT['edges'] is None else bool(_CONTEXT['edges'])
+
+
+def refreshDomainContext(baseActors=()) -> None:
+    """A graphic, a surface or a preview came or went: draw the domain for it now, not at the next poll."""
+    if _APPLIED.get('onResults'):
+        setSetupMeshContext(True, baseActors)
+
+
+def _behindGraphics(actor, on: bool) -> None:
+    """A contour on a wall lies exactly on the mesh wall, and the see-through wall was drawn over it: pale colours,
+    and white specks where a warped face turned a triangle the other way. The mesh wall is drawn just behind."""
+    mapper = actor.GetMapper()
+    if mapper is None or not hasattr(mapper, 'SetRelativeCoincidentTopologyPolygonOffsetParameters'):
+        return
+    if on:
+        mapper.SetResolveCoincidentTopologyToPolygonOffset()
+    shift = 4.0 if on else 0.0
+    mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(shift, shift)

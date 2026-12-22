@@ -111,6 +111,7 @@ class ResultsTree(QTreeWidget):
         self.duplicateRequested.connect(self._dispatchDuplicate)
         self.setExpandsOnDoubleClick(False)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)   # RG D1: several graphics, one colour scale
 
         self._suppressItemChanged = False
         self._categoryItems: dict[ResultsCategory, QTreeWidgetItem] = {}
@@ -243,6 +244,12 @@ class ResultsTree(QTreeWidget):
     def selectedRef(self) -> Optional[ResultsObjectRef]:
         items = self.selectedItems()
         return self._refOf(items[0]) if items else None
+
+    def selectedGraphicUids(self) -> list:
+        """The graphics selected in the list, in its order (Ctrl or Shift + click selects several)."""
+        chosen = {r.owner_uid for r in map(self._refOf, self.selectedItems())
+                  if r is not None and r.category is ResultsCategory.GRAPHICS and r.owner_uid is not None}
+        return [r.owner_uid for r in self.refs(ResultsCategory.GRAPHICS) if r.owner_uid in chosen]
 
     def refs(self, category: Optional[ResultsCategory] = None) -> tuple[ResultsObjectRef, ...]:
         values = []
@@ -737,13 +744,13 @@ def _p4SurfShowNewMenu(self, category) -> None:
     if category is not ResultsCategory.SURFACES:
         _P4SurfShowNewMenu(self, category)
         return
-    from .scaffold_actions import populateNewSurfaceMenu
+    from .scaffold_actions import SURFACE_NEW_MENU, addTitledSection, orderedSections
     from .surface_editor_derived import DERIVED_NEW_MENU
     menu = QMenu(self)
     emit = lambda k: self.newRequested.emit(category, k)   # noqa: E731
-    populateNewSurfaceMenu(menu, emit, self.tr)
-    for section, entries in DERIVED_NEW_MENU:
-        header = menu.addSection(self.tr(section))
+
+    for section, entries in orderedSections(SURFACE_NEW_MENU, DERIVED_NEW_MENU):      # RG-112
+        header = addTitledSection(menu, self.tr(section))
         header.setObjectName(f'results.newSurface.section.{section}')
         for label, kind in entries:
             action = menu.addAction(self.tr(label))
@@ -956,3 +963,24 @@ _setFilterTextIsolated.__qualname__ = 'ResultsTree.setFilterText'
 _setFilterTextIsolated.__wrapped__ = _setFilterTextShowingEveryCategory
 ResultsTree.isolateCategory = isolateCategory
 ResultsTree.setFilterText = _setFilterTextIsolated
+
+
+# RG-133: a derived surface (offset from walls, streamlines, merged...) stood loose under Surfaces; its kinds have
+# groups like the others.  The section comes after "From values".
+_DERIVED_GROUPS = (('slices', 'Parallel planes'), ('implicit', 'Cylinders and cones'),
+                   ('surfaceThreshold', 'Thresholds'), ('surfaceSlice', 'Slices of a surface'),
+                   ('merge', 'Merged surfaces'), ('wallOffset', 'Offsets from walls'),
+                   ('wallLayer', 'Wall-adjacent cells'), ('streamline', 'Streamlines'),
+                   ('resample', 'Voxel grids'), ('cellSelection', 'Cell selections'))
+SURFACE_SECTIONS = tuple(entry for key in ('cuts', 'boundaries', 'values', 'derived', 'lines')     # RG-112
+                         for entry in (*SURFACE_SECTIONS, ('derived', 'Derived', _DERIVED_GROUPS)) if entry[0] == key)
+_surfaceGroupOfPlain = ResultsTree._surfaceGroupOf
+
+
+def _surfaceGroupOfAll(self, ref):
+    operation = getattr(ref.payload, 'operation', None)
+    title = dict(_DERIVED_GROUPS).get(operation)
+    return (operation, title) if title else _surfaceGroupOfPlain(self, ref)
+
+
+ResultsTree._surfaceGroupOf = _surfaceGroupOfAll

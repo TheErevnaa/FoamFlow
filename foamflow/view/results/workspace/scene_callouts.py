@@ -22,7 +22,7 @@ import math
 logger = logging.getLogger(__name__)
 
 FAMILIES = ('Arial', 'Courier', 'Times')
-DEFAULT_FONT = {'family': 'Arial', 'bold': False, 'italic': False, 'color': '#ffffff'}
+DEFAULT_FONT = {'family': 'Arial', 'bold': False, 'italic': False, 'color': ''}   # '': black or white, whichever shows on the background
 ARROW_FORMAT = 'x1,y1 -> x2,y2 | label; next arrow ...  (0..1 of the view)'
 
 
@@ -92,6 +92,7 @@ def fontSettings(data) -> dict:
 
 
 def _rgb(hexColour: str):
+    hexColour = hexColour or '#ffffff'
     h = hexColour.lstrip('#')
     return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
 
@@ -117,6 +118,7 @@ def clear(sceneManager) -> None:
     for actor in getattr(sceneManager, '_calloutActors', ()) or ():
         if renderer is not None:
             renderer.RemoveViewProp(actor)
+    _followBackground(sceneManager, renderer, False)
     sceneManager._calloutActors = []
 
 
@@ -132,6 +134,7 @@ def apply(sceneManager, data) -> list:
     renderer = _renderer(sceneManager)
     if renderer is None:
         return []
+    _followBackground(sceneManager, renderer, not font['color'])
     made = []
     for a in data.get('arrows', []) or []:
         try:
@@ -196,12 +199,15 @@ def install(page, form) -> None:
     page._fontBold = page._reg('fontBold', QCheckBox(tr('Bold')))
     page._fontItalic = page._reg('fontItalic', QCheckBox(tr('Italic')))
     from foamflow.view.widgets.colour_field import ColourSwatch, hexFieldFor
-    page._fontColour = page._reg('fontColour', ColourSwatch('', DEFAULT_FONT['color'],
+    page._fontColour = page._reg('fontColour', ColourSwatch('', '#ffffff',
                                                             showText=False))
     page._fontColour.setToolTip(tr('Text and arrow colour'))
     page._fontColour.setFixedWidth(36)
-    page._fontHex = DEFAULT_FONT['color']
-    row = wrapRow([page._fontFamily, page._fontBold, page._fontItalic, page._fontColour,
+    page._fontHex = '#ffffff'
+    page._fontAuto = page._reg('fontAuto', QCheckBox(tr('Colour follows the background')))
+    page._fontAuto.setChecked(True)
+    page._fontAuto.toggled.connect(lambda _on: page._writeAnnotations())
+    row = wrapRow([page._fontFamily, page._fontBold, page._fontItalic, page._fontAuto, page._fontColour,
                    hexFieldFor(page._fontColour)],
                   spacing=6)         # wraps in the 350 px sheet
     page._fontFamily.currentIndexChanged.connect(lambda _i: page._writeAnnotations())
@@ -219,6 +225,9 @@ def _paint(page) -> None:
 
 def _pickColour(page, colour) -> None:
     page._fontHex = colour.name().lower()
+    held = page._fontAuto.blockSignals(True)
+    page._fontAuto.setChecked(False)            # a colour of one's own is kept on every background
+    page._fontAuto.blockSignals(held)
     _paint(page)
     page._writeAnnotations()
 
@@ -226,11 +235,12 @@ def _pickColour(page, colour) -> None:
 def writePayload(page, data: dict) -> dict:
     if getattr(page, '_arrowText', None) is None:
         return data
-    data['arrows'] = parseArrowLines(page._arrowText.text())
+    from foamflow.view.results.workspace.scene_notes import noteArrows
+    data['arrows'] = noteArrows(page)
     data['font'] = {'family': page._fontFamily.currentData(),
                     'bold': page._fontBold.isChecked(),
                     'italic': page._fontItalic.isChecked(),
-                    'color': page._fontHex}
+                    'color': '' if page._fontAuto.isChecked() else page._fontHex}
     return data
 
 
@@ -243,5 +253,31 @@ def sync(page, data: dict) -> None:
     page._fontFamily.setCurrentIndex(max(0, page._fontFamily.findData(font['family'])))
     page._fontBold.setChecked(font['bold'])
     page._fontItalic.setChecked(font['italic'])
-    page._fontHex = font['color']
+    page._fontAuto.setChecked(not font['color'])
+    page._fontHex = font['color'] or page._fontHex
     _paint(page)
+    if getattr(page, '_notes', None) is not None:
+        page._notes.load(data.get('texts'), data.get('arrows'))
+
+
+# ---------------------------------------------------------------------- #
+# RG-106 (R11.26): notes without a colour of their own are black on a light
+# background and white on a dark one, on the screen and on white paper alike.
+def _followBackground(sceneManager, renderer, on: bool) -> None:
+    tag = getattr(sceneManager, '_calloutColourTag', None)
+    if tag is not None and renderer is not None:
+        renderer.RemoveObserver(tag)
+    sceneManager._calloutColourTag = None
+    if not on or renderer is None or not hasattr(renderer, 'AddObserver'):
+        return
+    sceneManager._calloutColourTag = renderer.AddObserver('StartEvent', lambda *_: recolour(sceneManager, renderer))
+
+
+def recolour(sceneManager, renderer) -> None:
+    from foamflow.base.render.scale_ruler import contrastOf
+    colour = contrastOf(renderer)
+    for actor in list((getattr(sceneManager, '_textAnnotations', {}) or {}).values()) + list(
+            getattr(sceneManager, '_calloutActors', ()) or ()):
+        prop = actor.GetTextProperty() if hasattr(actor, 'GetTextProperty') else actor.GetProperty()
+        if tuple(prop.GetColor()) != colour:
+            prop.SetColor(*colour)

@@ -29,7 +29,7 @@ class ZonesPanel(QDialog):
         self._scene = sceneManager
 
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(self.tr('Check zones to display as colored shells:')))
+        layout.addWidget(QLabel(self.tr('Check zones to display as coloured shells:')))
         self._list = QListWidget()
         self._list.setObjectName('list')
         layout.addWidget(self._list)
@@ -134,6 +134,8 @@ def applyZoneOptions(graphic, sceneManager, allKeys=None):
             item.setOpacity(0.8)
         except Exception:
             logger.exception('zone item %s failed', zoneKey)
+    from foamflow.view.results.graphics import graphic_eye
+    graphic_eye.syncScene(graphic, sceneManager)
 
 
 # S6A (S6-3): the graphic's persists go through the command layer

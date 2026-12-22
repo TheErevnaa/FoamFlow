@@ -258,7 +258,7 @@ class GraphicEditor(QWidget):
     #: GH R4T T9: kinds drawn on surfaces; while one is created its tabs edit a draft item
     _DRAFT_KINDS = ('contour', 'vectors', 'pathlines')
 
-    def loadNew(self, graphic, times=None, kind=None, prepareItem=None) -> None:
+    def loadNew(self, graphic, times=None, kind=None, prepareItem=None, customKind=None) -> None:
         """GH R4T T9: open the editor on a graphic being created.
 
         ``graphic`` is new and not yet in the project.  The tabs are the
@@ -275,7 +275,7 @@ class GraphicEditor(QWidget):
         if prepareItem is not None:     # a surface the caller put in already
             for item in list(getattr(graphic, 'displayItems', {}).values()):
                 prepareItem(item)
-        self.load(graphic, times, kind=kind)
+        self.load(graphic, times, kind=kind, customKind=customKind)
 
     def creating(self) -> bool:
         return self._creating
@@ -723,7 +723,7 @@ class GraphicEditor(QWidget):
         c._title.setPlaceholderText(self.tr('automatic: field [unit]'))
         f.row('Title', c._title, when=when())
         f.row('Labels', c._labelCount, when=when())
-        f.row('Number format', c._labelFormat, when=when())
+        f.row('Number format', c._labelFormatRow, when=when())
         relabel(c._orientation, {'vertical': 'Vertical', 'horizontal': 'Horizontal'})
         f.row('Orientation', c._orientation, when=when())
         # PKG-11: a preset sets orientation, place and size together; the numbers stay.
@@ -908,6 +908,7 @@ class GraphicEditor(QWidget):
         bmin.setObjectName('results.graphicEditor.boundsMin')
         bmax = QLineEdit(vecText(bounds[1::2]), self)
         bmax.setObjectName('results.graphicEditor.boundsMax')
+        from foamflow.view.widgets.xyz_boxes import limitPair, xyzBoxes; limitPair(xyzBoxes(bmin), xyzBoxes(bmax))  # noqa: E702
         f.row('Bounds min', bmin, when=lambda: shape() == 'box')
         f.row('Bounds max', bmax, when=lambda: shape() == 'box')
         f.row('Radius', fp._clipRadius, when=lambda: shape() == 'sphere')
@@ -2142,12 +2143,7 @@ def _scalarColourRows(self, f) -> None:
     f.row('Banded', banded, when=gate)
     f.section('Range options', when=gate)
     f.row('Lock', x.lockRange, when=gate)
-    if self._kind == 'mesh':
-        # CMAP-17 needs other graphics in the view's link group; a dpm graphic is
-        # always its view's primary and its particle legends are its own.
-        f.row('Link range with', x.linkGroup, when=gate)
-        f.row('Shared legend', x.sharedLegend, when=gate)
-    else:
+    if self._kind != 'mesh':        # a mesh shares its scale from its menu (R11.26 D2)
         from foamflow.view.results.graphics.colormap_scalar_rules import particleRange
         from foamflow.view.results.graphics.particles_panel import ITEM_KEY, TRACKS_KEY
         x.rangeSource = lambda: particleRange(self._sceneManager(), (ITEM_KEY, TRACKS_KEY))
@@ -2213,3 +2209,17 @@ def _graphicRegionRow(self, f: EditorForm) -> None:  # noqa: F811
 # (results_ws/01..21) and the two-row footer. Appended so no register-cited line moves (FF-H712).
 from . import graphic_editor_regroup as _gw6  # noqa: E402
 _gw6.install(GraphicEditor)
+
+
+# RG-94: the custom kinds create their own graphic (graphic_custom.runNewGraphic).
+def _editorWorkspace(self):
+    return self._workspace
+
+
+def _editorCreatedSaved(self) -> bool:
+    return self._createdSaved
+
+
+GraphicEditor.workspace = _editorWorkspace
+GraphicEditor.createdSaved = _editorCreatedSaved
+GraphicEditor.viewBefore = None      # the graphics on screen before a custom kind's Save

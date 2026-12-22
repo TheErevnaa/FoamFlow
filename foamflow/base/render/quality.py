@@ -20,7 +20,8 @@ actor costs about 44 % on a fill-bound scene, peeling with only opaque actors
 nothing, so it is on by default but only while something is translucent.
 
 Image and animation export set ``SetMultiSamples`` on the window for the
-capture and restore it afterwards.  While an export holds other samples than
+capture and restore it afterwards, except while something translucent is shown
+(``keepsOwnSamples``).  While an export holds other samples than
 the ones set here, they are left alone, FXAA is not added on top, and peeling
 is used only if the export asked for no multisamples.
 """
@@ -201,6 +202,20 @@ class ViewportQuality:
             self.update()
         except Exception:
             logger.warning('Viewport quality update failed', exc_info=True)
+
+
+def keepsOwnSamples(window) -> bool:
+    """A picture of ``window`` keeps the view's own smoothing (RG-177).
+
+    While something see-through is shown the view draws with peeling and FXAA. Samples set for a picture would
+    switch both off: jagged lines, and the see-through parts in the wrong order."""
+    for quality in list(_live):
+        if quality._window is window and quality._betterTransparency:
+            renderers = window.GetRenderers()
+            renderers.InitTraversal()
+            return any(hasVisibleTranslucentActor(renderers.GetNextItem())
+                       for _ in range(renderers.GetNumberOfItems()))
+    return False
 
 
 def applyToAll(antiAliasing: str, betterTransparency: bool) -> int:

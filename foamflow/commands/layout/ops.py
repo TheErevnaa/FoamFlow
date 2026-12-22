@@ -46,7 +46,6 @@ OUT_MODES = ('tabs', 'split', 'tiles')
 NAVS = ('tree', 'rail', 'hidden')
 SHEETS = ('docked', 'float', 'min')
 SIDES = ('left', 'right')
-TB_MODES = ('edges', 'float')
 PRESETS = ('classic', 'setup', 'run', 'results', 'focus')
 
 
@@ -136,7 +135,6 @@ def operations() -> list:
            _opt('nav', 'string', 'Outline', choices=NAVS),
            _opt('sheet', 'string', 'Settings sheet', choices=SHEETS),
            _opt('side', 'string', 'Sheet side', choices=SIDES),
-           _opt('tb_mode', 'string', 'Viewport tools', choices=TB_MODES),
            _opt('auto_switch', 'boolean', 'Switch layout with the section'),
            _opt('auto_open', 'boolean', 'Open the output area when a run starts'),
            _opt('pin_top', 'boolean', 'Pin the top toolbar'),

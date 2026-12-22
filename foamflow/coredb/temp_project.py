@@ -271,3 +271,56 @@ def removeStaleTempProjects(folders, staleAfterDays: float = STALE_AFTER_DAYS) -
     if folders:
         logger.info('Temp project sweep: %d folder(s) checked, %.1f MB freed', len(folders), total / 1e6)
     return total
+
+
+# --------------------------------------------------------------------------- #
+# RG-24 (R11.26): a discarded temp project whose folder is still in use.
+#
+# Opening a project removes the unsaved one before it. A file of it can stay
+# open for a moment (a reader thread, the virus scanner), Windows then refuses
+# the delete, and because local.cfg was already gone the stale sweep never
+# recognised the rest again. local.cfg is now removed last, and a folder that
+# could not be removed is tried again in the background.
+# --------------------------------------------------------------------------- #
+RETRY_AFTER_SECONDS = (2, 10, 60, 300)
+
+
+def removeDiscarded(directory: Path) -> bool:
+    """Delete *directory* and everything in it; True when it is gone. When a
+    file cannot be deleted, local.cfg stays, so the folder is still known."""
+    directory = Path(directory)
+    level = logger.level
+    logger.setLevel(logging.ERROR)              # one line about the folder is enough (the caller's)
+    try:
+        _removeTree(directory, skip={'local.cfg'})
+    finally:
+        logger.setLevel(level)
+    try:
+        if any(entry.name != 'local.cfg' for entry in os.scandir(directory)):
+            return False
+        (directory / 'local.cfg').unlink(missing_ok=True)
+        os.rmdir(directory)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def removeLater(directory: Path, allowed, delays=RETRY_AFTER_SECONDS):
+    """Try again to remove *directory* after each of *delays* seconds, as long
+    as ``allowed()`` still says it may go. Returns the background thread."""
+    import threading
+
+    def run():
+        for delay in delays:
+            time.sleep(delay)
+            if not Path(directory).exists() or not allowed():
+                return
+            if removeDiscarded(directory):
+                logger.info('Removed the temp project folder %s', directory)
+                return
+
+    thread = threading.Thread(target=run, name='foamflow-temp-folder', daemon=True)
+    thread.start()
+    return thread

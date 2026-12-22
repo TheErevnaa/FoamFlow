@@ -423,9 +423,9 @@ class MainWindow(TitleRowMixin, QMainWindow, DialogManagerMixin):
 
         # Drop one-off plot docks too — they hold the old case's sampled data.
         for plotDock in list(self._plotDocks):
-            self._dockView.removeDockWidget(plotDock)
+            self._shell.viewportTools().plotClosed(plotDock); self._dockView.removeDockWidget(plotDock)   # RG-81
             plotDock.close()
-        self._plotDocks.clear()
+        self._plotDocks.clear(); self._shell.viewportTools().closeChartViewer()
 
         # Remove the previous mesh from the rendering view.
         app.hideMesh()
@@ -2098,7 +2098,7 @@ class MainWindow(TitleRowMixin, QMainWindow, DialogManagerMixin):
         dock.setObjectName(f'regionC.plot.{len(self._plotDocks) + 1}')
         dock.setData(data, title, logY)
         self._dockView.addDockWidget(dock)
-        self._shell.placeOutputDock(dock)
+        self._shell.placeOutputDock(dock); dock.viewer = self._shell.viewportTools()   # RG-41: shows it large
         self._plotDocks.append(dock)
         dock.destroyed.connect(
             lambda _obj=None, item=dock: self._prunePlotDock(item))
@@ -2122,7 +2122,7 @@ class MainWindow(TitleRowMixin, QMainWindow, DialogManagerMixin):
     async def _reportUpdated(self, uuid: UUID):
         page = self._visualResultsPage.widget
         if page is not None:
-            page._populate(selectUid=uuid)
+            page._populate()   # RG-96: an update (each played time is one) leaves the selection alone
 
     async def _reportRemoving(self, uuid: UUID):
         page = self._visualResultsPage.widget
@@ -2143,6 +2143,13 @@ class MainWindow(TitleRowMixin, QMainWindow, DialogManagerMixin):
         host = dock.widget() if dock is not None else None
         if host is not None and hasattr(host, 'clear'):
             host.clear()
+        view = host.currentView() if hasattr(host, 'currentView') else None
+        if hasattr(view, 'resetForClosedProject'):
+            view.resetForClosedProject()
+        visualResults = getattr(self, '_visualResultsPage', None)
+        shown = getattr(getattr(visualResults, 'widget', None), '_shownObjects', None)
+        if shown is not None:
+            shown.forgetCaseMesh()
 
     def _setTerminalCaseAvailable(self, available: bool):
         self._ui.actionTerminal.setEnabled(bool(available))
@@ -4064,3 +4071,52 @@ def _initWithShowSteps(self, *args, **kwargs):
 
 _initWithShowSteps.__wrapped__ = _initWithoutShowSteps
 MainWindow.__init__ = _initWithShowSteps
+
+
+# R11.26 (live check 2026-12-20; module tail, FF-H712): the Results outline follows the stores. A surface made,
+# changed or removed, or a graphic removed, by the local API stayed out of (or in) the outline until its next
+# refresh: only GraphicsDB's added / updated were heard. Queued and coalesced, so a delete that is announced
+# before the store drops the object, and a change of many surfaces, end in one refresh.
+_RESULTS_REFRESH_MS = 50
+_connectWithoutResultsStores = MainWindow._connectSignalsSlots
+_disconnectWithoutResultsStores = MainWindow._disconnectSignalsSlots
+
+
+def _resultsStoreSignals():
+    from foamflow.base.scaffold.scaffolds_db import ScaffoldsDB
+    db = ScaffoldsDB()
+    return db.scaffoldAdded, db.scaffoldUpdated, db.removingScaffold, GraphicsDB().removingReport
+
+
+def _connectWithResultsStores(self):
+    _connectWithoutResultsStores(self)
+    for signal in _resultsStoreSignals():
+        signal.asyncConnect(self._resultsStoreChanged)
+
+
+def _disconnectWithResultsStores(self):
+    _disconnectWithoutResultsStores(self)
+    for signal in _resultsStoreSignals():
+        signal.disconnect(self._resultsStoreChanged)
+
+
+async def _resultsStoreChanged(self, _uuid):
+    if getattr(self, '_resultsRefreshQueued', False):
+        return
+    self._resultsRefreshQueued = True
+    QTimer.singleShot(_RESULTS_REFRESH_MS, self, self._refreshResultsOutline)
+
+
+def _refreshResultsOutline(self):
+    self._resultsRefreshQueued = False
+    page = self._visualResultsPage.widget
+    if page is not None and not getattr(page, '_disposed', False):
+        page._populate()
+
+
+_connectWithResultsStores.__wrapped__ = getattr(_connectWithoutResultsStores, '__wrapped__', _connectWithoutResultsStores)
+_disconnectWithResultsStores.__wrapped__ = getattr(_disconnectWithoutResultsStores, '__wrapped__', _disconnectWithoutResultsStores)
+MainWindow._connectSignalsSlots = _connectWithResultsStores
+MainWindow._disconnectSignalsSlots = _disconnectWithResultsStores
+MainWindow._resultsStoreChanged = _resultsStoreChanged
+MainWindow._refreshResultsOutline = _refreshResultsOutline

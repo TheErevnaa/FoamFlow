@@ -259,7 +259,8 @@ from foamflow.commands.shell import host as _host          # noqa: E402
 DEFAULTS = {'type': 'time', 'fps': 24.0, 'scale': 1, 'quality': 85, 'bitrate': 0, 'loop': True,
             'offscreen': True, 'maxFrames': 0, 'fmt': 'mp4', 'step': 1, 'turns': 1.0, 'sweepSteps': 60,
             'folder': '', 'name': '{id}', 'graphics': [], 'camera': 'fixed', 'timeFrom': None, 'timeTo': None,
-            'resolution': 'view', 'background': 'screen', 'legend': True, 'stamp': True, 'f0': 0, 'f1': 0}
+            'resolution': 'view', 'background': 'screen', 'legend': True, 'stamp': True, 'f0': 0, 'f1': 0,
+            'rendered': ''}     # the film last made from it; written by the page only
 #: what the page's form offers (animations_page FPS_CHOICES, STEP_CHOICES, BITRATE_CHOICES, MULTIPLIERS,
 #: CAMERA_MODES, BACKGROUNDS and its spin boxes' ranges)
 CHOICES = {'fps': (12, 24, 25, 30, 60), 'step': (1, 2, 5, 10), 'bitrate': (0, 4, 8, 16, 32),

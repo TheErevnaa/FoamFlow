@@ -194,10 +194,10 @@ def applyGraphicPreset(graphic, preset='custom') -> None:
         if preset == 'contour':
             item.itemType = 'contour'
         elif preset == 'vectors':
-            item.itemType = 'vectors'
+            item.itemType = 'vectors'; item.visibility = False    # RG-56: arrows only  # noqa: E702
             item.vectorsOn = True
         elif preset == 'pathlines':
-            item.itemType = 'pathlines'
+            item.itemType = 'pathlines'; item.properties.setdefault('stream.style', 'tube')    # RG-57  # noqa: E702
             item.visibility = False
             item.streamlinesOn = True
         elif preset == 'particleTracks':

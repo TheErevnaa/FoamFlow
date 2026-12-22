@@ -103,7 +103,7 @@ class ResultsCanvas(VisualReportView):
     def bindGraphic(self, graphic) -> bool:
         try:
             shown = super().bindGraphic(graphic)
-            self._cullSetupMesh(True)
+            ResultsViewportService().refreshDomainContext()
             return shown
         except Exception:
             logger.exception('failed to bind Graphic to canonical Results canvas')
@@ -139,20 +139,9 @@ class ResultsCanvas(VisualReportView):
         ResultsViewportService().layers.remove(
             'base:mesh', render=refresh)
 
-    def _cullSetupMesh(self, on: bool) -> None:
-        """R6-GFX-01/07: the Setup mesh is drawn 0.38-translucent on Results pages; its
-        camera-facing faces veiled every graphic inside the domain (washed colours,
-        faint pathlines).  Culling them leaves the far side as a backdrop."""
-        try:
-            for actor in ResultsViewportService().setupMeshActors():
-                prop = actor.GetProperty()
-                prop.SetFrontfaceCulling(bool(on))
-        except Exception:
-            logger.debug('could not cull the Setup mesh actors', exc_info=True)
-
     def unbindGraphic(self) -> None:
         super().unbindGraphic()
-        self._cullSetupMesh(False)
+        ResultsViewportService().refreshDomainContext()
 
     def closeEvent(self, event):
         self.interactionDetail.detach()

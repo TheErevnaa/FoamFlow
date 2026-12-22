@@ -15,7 +15,7 @@ import qasync
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QWidget, QPlainTextEdit, QCheckBox, QComboBox, QLineEdit, QToolButton, QTextEdit)
+    QVBoxLayout, QWidget, QPlainTextEdit, QCheckBox, QComboBox, QLineEdit, QToolButton, QTextEdit)
 from PySide6.QtCore import Qt, QMargins, QEvent, QCoreApplication, QTimer
 from PySide6.QtGui import QTextDocument, QTextCursor, QColor
 from PySide6QtAds import CDockWidget
@@ -24,6 +24,7 @@ from foamflow.services.workflow_api_facade import WorkflowAPIFacade
 from foamflow.coredb.project import Project, SolverStatus
 from foamflow.view.theming import themeManager
 from foamflow.view.theming.fonts import monoFont
+from foamflow.view.widgets.narrow_widgets import WrapRowLayout
 
 # Console tools (N-08).
 MAX_LINES = 100000            # same cap as the text view's maximumBlockCount
@@ -195,9 +196,9 @@ class ConsoleView(QWidget):
     def _buildToolRow(self, layout):
         self._toolRow = QWidget()
         self._toolRow.setObjectName('shell.console.tools')
-        row = QHBoxLayout(self._toolRow)
-        row.setContentsMargins(QMargins(4, 2, 4, 2))
-        row.setSpacing(4)
+        row = WrapRowLayout(self._toolRow, 4)     # RG-80: a narrow panel gets a second line, no cut buttons
+        row.setContentsMargins(4, 2, 4, 2)
+        self._toolRow.setMinimumWidth(0)
 
         self._filterCombo = QComboBox()
         self._filterCombo.setObjectName('shell.console.filter')
@@ -212,7 +213,8 @@ class ConsoleView(QWidget):
         self._searchEdit.setClearButtonEnabled(True)
         self._searchEdit.textChanged.connect(self.setSearchText)
         self._searchEdit.returnPressed.connect(self.findNext)
-        row.addWidget(self._searchEdit, 1)
+        self._searchEdit.setMinimumWidth(110)
+        row.addWidget(self._searchEdit)
 
         self._prevButton = QToolButton()
         self._prevButton.setObjectName('shell.console.findPrev')

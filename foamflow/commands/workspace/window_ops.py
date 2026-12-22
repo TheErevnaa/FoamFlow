@@ -185,7 +185,7 @@ def operations_2b2() -> list:
 # --------------------------------------------------------------------------- View Settings rows by value
 #: the items each View Settings row's menu holds that run without a dialog
 #: (Save View... / Restore View... ask a name: viewport.named_view.save /
-#: .restore take it; Import ParaView Colormap asks a file:
+#: .restore take it; Import ParaView Colour Map asks a file:
 #: results.graphic_edit.colormap_import takes it)
 VIEW_SETTING_ITEMS = {
     'views': ('+x', '-x', '+y', '-y', '+z', '-z', 'iso', 'fit'),
@@ -213,7 +213,7 @@ def operations_view_setting() -> list:
            (Param('row', 'string', choices=tuple(VIEW_SETTING_ITEMS), description='the View Settings row'),
             Param('item', 'string', choices=VIEW_SETTING_ITEMS_ALL + tuple(_ASKS),
                   description=f'the menu item ({rows}); fit is the Views menu\'s Fit, log_on / log_off the '
-                              f'Colormap menu\'s Log-scale Colormap')),
+                              f'Colormap menu\'s Log-scale Colour Map')),
            description='A View Settings row\'s menu item, by value (the window shows the row\'s menu on a '
                        'double click; this runs the item it would run and shows no menu): a standard view or '
                        'Fit, a background preset (the custom colours are cleared, as the menu does), the '

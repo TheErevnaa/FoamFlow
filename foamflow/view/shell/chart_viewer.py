@@ -24,102 +24,55 @@ from __future__ import annotations
 
 from typing import Any, Callable, List, Optional, Sequence
 
-import numpy as np
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from foamflow.view.shell.chart_card import (
-    ChartCard, _PlotArea, _token, decimate,
+    ChartCard, StageCard, _token, decimate,
 )
-from foamflow.view.theming import chart_style, themeManager
+from foamflow.view.shell.chart_stage import STAGE_POINTS, StagePlot, lookOf
+from foamflow.view.theming import themeManager
 from foamflow.view.widgets.layout_items import layoutEntries
 
 MAX_COMPARE = 4
 FILM_WIDTH = 270
 EDGE_MARGIN = 24
+NARROW_WIDTH = 760          # below this the chart takes the whole width
 OVERLAY_TIP_OK = 'Draw the compared charts on one set of axes (O)'
 OVERLAY_TIP_NO = 'Overlay needs two or more charts with the same x axis'
 
 
-class _OverlayPlot(QWidget):
+class _OverlayPlot(StagePlot):
     """All series of several sources on one set of axes (read-only)."""
 
     def __init__(self, parent=None, object_name='shell.viewer.overlayPlot'):
-        super().__init__(parent)
+        super().__init__(parent, interactive=True)
         self.setObjectName(object_name)
-        self.setMinimumHeight(160)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._sources: List[Any] = []
-        self._lines: List[tuple] = []
 
     def setSources(self, sources: Sequence[Any]) -> None:
         self._sources = list(sources)
         self.refresh()
 
     def lineNames(self) -> List[str]:
-        return [n for n, _x, _y in self._lines]
+        return self.seriesNames()
 
     def refresh(self) -> None:
-        budget = max(self.width() * 2, 64)
         lines = []
         for src in self._sources:
             for s in src.series():
-                x, y = decimate(s.xs, s.ys, budget)
+                x, y = decimate(s.xs, s.ys, STAGE_POINTS)
                 if x.size:
                     lines.append(('%s / %s' % (src.title, s.name), x, y))
-        self._lines = lines
-        self.update()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.refresh()
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        try:
-            rect = QRectF(self.rect())
-            p.fillRect(rect, QColor(_token('chart.bg')))
-            fg = QColor(_token('chart.fg'))
-            p.setPen(QPen(QColor(_token('chart.grid')), 1))
-            p.drawRect(rect.adjusted(0, 0, -1, -1))
-            if not self._lines:
-                p.setPen(fg)
-                p.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.tr('No data yet'))
-                return
-            logY = any(bool(getattr(s, 'logY', False)) for s in self._sources)
-            xmin = min(float(x[0]) for _n, x, _y in self._lines)
-            xmax = max(float(x[-1]) for _n, x, _y in self._lines)
-            tys = [_PlotArea._ty(y, logY) for _n, _x, y in self._lines]
-            fin = [t[np.isfinite(t)] for t in tys]
-            fin = [t for t in fin if t.size]
-            if not fin:
-                return
-            ymin = min(float(t.min()) for t in fin)
-            ymax = max(float(t.max()) for t in fin)
-            if ymax - ymin < 1e-300:
-                ymin, ymax = ymin - 1.0, ymax + 1.0
-            if xmax - xmin < 1e-300:
-                xmax = xmin + 1.0
-            pad = 6.0
-            w = max(rect.width() - 2 * pad, 1.0)
-            h = max(rect.height() - 2 * pad - 14, 1.0)
-            for i, ((_n, x, _y), ty) in enumerate(zip(self._lines, tys)):
-                ok = np.isfinite(ty)
-                if not ok.any():
-                    continue
-                px = pad + (x[ok] - xmin) / (xmax - xmin) * w
-                py = pad + h - (ty[ok] - ymin) / (ymax - ymin) * h
-                p.setPen(QPen(QColor(chart_style.seriesColor(i)), 1.5))
-                p.drawPolyline(QPolygonF([QPointF(a, b) for a, b in zip(px.tolist(), py.tolist())]))
-            p.setPen(fg)
-            p.drawText(QRectF(rect.left(), rect.bottom() - 14, rect.width() - 4, 12),
-                       Qt.AlignmentFlag.AlignRight, '%.4g .. %.4g' % (xmin, xmax))
-        finally:
-            p.end()
+        looks = [lookOf(s) for s in self._sources]
+        titles = {str(k.get('yLabel') or '') for k in looks}
+        look = {'yLabel': titles.pop() if len(titles) == 1 else '',
+                'logX': any(k.get('logX') for k in looks)}
+        self.setLines(lines, self._sources[0].xLabel() if self._sources else '',
+                      any(bool(getattr(s, 'logY', False)) for s in self._sources), look)
 
 
 class ChartViewer(QFrame):
@@ -127,10 +80,12 @@ class ChartViewer(QFrame):
     closed = Signal()
     notice = Signal(str)
 
-    def __init__(self, parent: QWidget, sourcesProvider: Callable[[], Sequence[Any]]):
+    def __init__(self, parent: QWidget, sourcesProvider: Callable[[], Sequence[Any]],
+                 areaProvider: Optional[Callable[[], Any]] = None):
         super().__init__(parent)
         self.setObjectName('shell.chartViewer')
         self._provider = sourcesProvider
+        self._area = areaProvider           # the free part of the 3D area, a QRect in `parent` (RG-47)
         self._sources: List[Any] = []
         self._idx = 0
         self._cmp: List[Any] = []
@@ -158,7 +113,8 @@ class ChartViewer(QFrame):
                                   self.tr('Float as its own window'), self.popOut)
         self._expBtn = self._push('shell.viewer.export', self.tr('Export Data'),
                                   self.tr('Export the chart data'), self.exportData)
-        self._closeBtn = self._tool('shell.viewer.close', 'x', self.tr('Close (Esc)'), self.close)
+        self._closeBtn = self._tool('shell.viewer.close', '✕ ' + self.tr('Back to the 3D view'),
+                                    self.tr('Close the chart and show the model again (Esc)'), self.close)
 
         head = QHBoxLayout()
         head.setContentsMargins(10, 8, 10, 8)
@@ -304,6 +260,16 @@ class ChartViewer(QFrame):
     def stageSources(self) -> List[Any]:
         return [c.source() for c in self._stageCards]
 
+    def stageCards(self) -> List[ChartCard]:
+        return list(self._stageCards)
+
+    def reload(self) -> None:
+        """A chart was removed: draw what is left, staying on the chart that is shown."""
+        shown = self.currentSource()
+        self._reload()
+        self._idx = next((i for i, s in enumerate(self._sources) if s is shown), self._idx)
+        self._render()
+
     def filmstripSources(self) -> List[Any]:
         return [c.source() for c in self._filmCards]
 
@@ -385,9 +351,22 @@ class ChartViewer(QFrame):
         return False
 
     def _reposition(self) -> None:
-        r = self._parent.rect().adjusted(EDGE_MARGIN, EDGE_MARGIN, -EDGE_MARGIN, -EDGE_MARGIN)
+        r = self._area() if self._area is not None else None
+        if r is None or r.isEmpty():
+            r = self._parent.rect().adjusted(EDGE_MARGIN, EDGE_MARGIN, -EDGE_MARGIN, -EDGE_MARGIN)
         if r.width() > 0 and r.height() > 0:
             self.setGeometry(r)
+            self._fitWidth()
+
+    def reposition(self) -> None:
+        """The panels around the 3D area moved: follow them (RG-47)."""
+        if self.isVisible():
+            self._reposition()
+
+    def _fitWidth(self) -> None:
+        """The list of charts gives way to the chart where both do not fit; Left and Right still step."""
+        self._film.setVisible(bool(self._sources) and self.width() >= NARROW_WIDTH)
+        self._hint.setVisible(self.width() >= NARROW_WIDTH)
 
     def _reload(self) -> None:
         try:
@@ -410,7 +389,7 @@ class ChartViewer(QFrame):
     def _render(self) -> None:
         self._reload()
         has = bool(self._sources)
-        self._film.setVisible(has)
+        self._film.setVisible(has and self.width() >= NARROW_WIDTH)
         self._stage.setVisible(has)
         self._empty.setVisible(not has)
         for w in (self._prevBtn, self._nextBtn, self._cmpBtn, self._ovBtn, self._clearBtn,
@@ -471,8 +450,7 @@ class ChartViewer(QFrame):
             showing = list(self._cmp) if comparing else [cur]
             cols = 1 if len(showing) == 1 else 2
             for k, s in enumerate(showing):
-                card = ChartCard(s, self._stage)
-                card.setMaximumHeight(16777215)
+                card = StageCard(s, self._stage, interactive=not comparing)   # RG-48: named, numbered axes
                 card.activated.connect(self._onStageClicked)
                 self._stageGrid.addWidget(card, k // cols, k % cols)
                 self._stageCards.append(card)

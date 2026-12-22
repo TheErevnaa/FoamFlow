@@ -71,7 +71,7 @@ def writeMarkdown(doc, path):
                     out.append('| ' + ' | '.join(_md_cell(c) for c in r) + ' |')
                 out.append('')
             elif b.kind == 'image':
-                data = base64.b64encode(pngBytes(b.image.path)).decode('ascii')
+                data = base64.b64encode(_pngOf(b.image)).decode('ascii')
                 out += [f'![{_md_cell(b.image.caption)}](data:image/png;base64,{data})', '',
                         f'*{b.image.caption}*', '']
     from foamflow.core_utils.atomic_io import atomic_path
@@ -112,7 +112,7 @@ def writeDocx(doc, path):
                     for i in range(ncol):
                         cells[i].text = str(r[i]) if i < len(r) else ''
             elif b.kind == 'image':
-                d.add_picture(io.BytesIO(pngBytes(b.image.path)), width=Inches(5.5))
+                d.add_picture(io.BytesIO(_pngOf(b.image)), width=Inches(5.5))
                 d.add_paragraph(b.image.caption)
     d.save(str(path))
     return path
@@ -144,7 +144,7 @@ def _html(doc, qdoc):
             elif b.kind == 'image':
                 nimg += 1
                 image = QImage()
-                image.loadFromData(pngBytes(b.image.path), 'PNG')
+                image.loadFromData(_pngOf(b.image), 'PNG')
                 name = f'foamflow-report-image-{nimg}'
                 qdoc.addResource(QTextDocument.ResourceType.ImageResource, QUrl(name), image)
                 width = min(450, image.width())
@@ -198,3 +198,8 @@ def previewHtml(doc, qdoc):
     """The same rich text the PDF prints, for the Preview dialog.  Images are
     registered as resources of ``qdoc`` (a QTextDocument, e.g. a QTextBrowser's)."""
     return _html(doc, qdoc)
+
+
+def _pngOf(image):
+    """The picture's PNG bytes: drawn for the report (``data``) or read from its file."""
+    return image.data or pngBytes(image.path)

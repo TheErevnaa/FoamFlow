@@ -3,7 +3,7 @@
 """V-01: Results legends keep clear of what floats over the viewport.
 
 The shell lays the floating settings panel, the Output pill (or floating
-Output) and the floating toolbox over the 3D view. A legend at its default
+Output) and the floating toolbar over the 3D view. A legend at its default
 place could sit under them. Before each render this module moves every
 visible legend to the nearest free place, and puts it back home once the way
 is clear again. A legend the user placed (the graphic's stored ``colormap.x``)
@@ -98,19 +98,17 @@ class _Bar:
 
 def _legends(view) -> list:
     """The visible legends of a VisualReportView, primary first (stacking order)."""
+    from foamflow.view.results.graphics import legends_on_view
     out = []
-    colormap = getattr(view, '_colormap', None)
-    graphic = getattr(view, '_graphic', None)
-    if colormap is not None and graphic is not None and colormap.GetEnabled() \
-            and 'colormap.x' not in getattr(graphic, 'renderOptions', {}):
-        out.append(_Bar(colormap.GetScalarBarRepresentation(), True))
-    for actor in getattr(view, '_overlayScalarBars', {}).values():
-        if actor.GetVisibility():
-            out.append(_Bar(actor, False))
-    for control in getattr(view, '_controls', {}).values():
-        bar = getattr(control, '_vectorLegend', None)
-        if bar is not None and bar.GetVisibility():
-            out.append(_Bar(bar, False))
+    for entry in sum(legends_on_view.entries(view), []):
+        if not entry.visible():
+            continue
+        if entry.primary:
+            # RG-170: an upright legend at its usual place moves too; only a place the user chose is kept
+            if 'colormap.x' not in (getattr(entry.graphic, 'renderOptions', None) or {}):
+                out.append(_Bar(entry.bar.GetScalarBarRepresentation(), True))
+        else:
+            out.append(_Bar(entry.bar, False))
     return out
 
 
@@ -145,28 +143,38 @@ def keepClear(view, obstacles: Optional[Iterable[PxRect]] = None) -> bool:
     width, height = canvas.width(), canvas.height()
     if width < 50 or height < 50:
         return False
-    if obstacles is None:
-        obstacles = _avoidRects(view)
-    blocked = list(obstacles)
+    obstacles = list(_avoidRects(view) if obstacles is None else obstacles)
     memo = view.__dict__.setdefault('_lvLegendHomes', {})
-    moved = False
+    bars = []
     for bar in _legends(view):
         x, y, w, h = bar.get()
-        key = bar.key()
-        home, applied = memo.get(key, (None, None))
+        home, applied = memo.get(bar.key(), (None, None))
         if applied is None or abs(applied[0] - x) > 1e-6 or abs(applied[1] - y) > 1e-6:
             home = (x, y)           # placed by someone else: that is home now
-        pw, ph = w * width, h * height
         # the box plus the end labels that spill out of it
-        homePx = (home[0] * width - LABEL_PAD, (1 - home[1] - h) * height, pw + 2 * LABEL_PAD, ph)
-        px, py, _w, _h = place(homePx, blocked, width, height)
-        px += LABEL_PAD
-        nx, ny = px / width, 1 - (py + ph) / height
+        bars.append((bar, home, (home[0] * width - LABEL_PAD, (1 - home[1] - h) * height,
+                                 w * width + 2 * LABEL_PAD, h * height)))
+    if not bars:
+        return False
+    # the legends move together, so the stack stays even; one by one only when no place takes them all
+    left, top = min(b[0] for *_x, b in bars), min(b[1] for *_x, b in bars)
+    stack = (left, top, max(b[0] + b[2] for *_x, b in bars) - left, max(b[1] + b[3] for *_x, b in bars) - top)
+    px, py, _w, _h = place(stack, obstacles, width, height)
+    together = not any(_overlaps((px, py, stack[2], stack[3]), o) for o in obstacles if o[2] > 0 and o[3] > 0)
+    blocked = list(obstacles)
+    moved = False
+    for bar, home, box in bars:
+        if together:
+            nx0, ny0 = box[0] + px - left, box[1] + py - top
+        else:
+            nx0, ny0, _w, _h = place(box, blocked, width, height)
+            blocked.append((nx0, ny0, box[2], box[3]))      # the next one avoids it
+        x, y, _bw, h = bar.get()
+        nx, ny = (nx0 + LABEL_PAD) / width, 1 - ny0 / height - h
         if abs(nx - x) > 1e-6 or abs(ny - y) > 1e-6:
             bar.setXY(nx, ny)
             moved = True
-        memo[key] = (home, (nx, ny))
-        blocked.append((px - LABEL_PAD, py, pw + 2 * LABEL_PAD, ph))   # the next one avoids it
+        memo[bar.key()] = (home, (nx, ny))
     return moved
 
 

@@ -26,12 +26,11 @@ import logging
 from PySide6.QtGui import QColor
 
 from foamflow.base.graphic import props_xml as _props
-from foamflow.base.render import colormap_options as O
+from foamflow.base.render import colormap_options as O; from foamflow.view.results.graphics import legend_units
 
 logger = logging.getLogger(__name__)
 
 TRANSPARENT = '#00000000'
-PARTICLE_HUES = (0.667, 0.0)          # blue (min) -> red (max), lagrangian._initColoring
 
 
 def logScaleOn(options, lo) -> bool:
@@ -103,13 +102,13 @@ def dressParticleItem(graphic, item) -> tuple | None:
     if lut is None or data is None or getattr(item, '_userLut', False):
         return None
     options = graphic.renderOptions or {}
-    lo, hi = lockedRange(graphic) or data
+    lo, hi = lockedRange(graphic) or _withPeers(item, data)
 
     levels = max(2, int(graphic.numberOfLevels or 256))
-    lut.SetHueRange(*PARTICLE_HUES)
     lut.SetNumberOfTableValues(levels)
     lut.SetTableRange(lo, hi)
     lut.ForceBuild()
+    _applyScheme(graphic, lut, levels)      # RG-100: the colours of the graphic, as on its surfaces
     _applyImportedPoints(graphic, lut)
     applyLogScale(lut, options, lo)
     O.applyLookupTableOptions(lut, options, lo, hi)
@@ -125,7 +124,8 @@ def dressParticleItem(graphic, item) -> tuple | None:
     bar = getattr(item, '_scalarBar', None)
     if bar is not None:
         item._syncBarLut()
-        O.applyScalarBarOptions(bar, options)
+        _legendLook(bar)
+        O.applyScalarBarOptions(bar, options); legend_units.labelFormat(bar, graphic)   # RG-100, RG-152
         bar.Modified()
     return lo, hi
 
@@ -147,10 +147,50 @@ def dressSceneItems(graphic, sceneManager, keys) -> list:
         item = sceneManager.item(key) if sceneManager is not None else None
         if item is None or not hasattr(item, '_lut'):
             continue
-        item.afterColorRange = partial(_dressQuietly, graphic)
-        if _dressQuietly(graphic, item) is not None:
-            dressed.append(key)
-    return dressed
+        item.afterColorRange = partial(_dressWithPeers, graphic)
+        dressed.append((key, item))
+    items = [item for _key, item in dressed]
+    for item in items:
+        item._scalePeers = [o for o in items if o is not item and o._colorName == item._colorName]
+    return [key for key, item in dressed if _dressQuietly(graphic, item) is not None]
+
+
+def _dressWithPeers(graphic, item):
+    """``item`` got a new data range: it and the items on the same scale are coloured again."""
+    out = _dressQuietly(graphic, item)
+    for peer in getattr(item, '_scalePeers', ()):
+        _dressQuietly(graphic, peer)
+    return out
+
+
+def _withPeers(item, data) -> tuple:
+    """RG-99: particles and their tracks coloured by one quantity read one legend, so they have one range."""
+    ranges = [data] + [r for r in (getattr(p, '_dataRange', None) for p in getattr(item, '_scalePeers', ()))
+                       if r is not None]
+    return min(r[0] for r in ranges), max(r[1] for r in ranges)
+
+
+def _applyScheme(graphic, lut, levels) -> None:
+    if getattr(graphic, 'useCustomColorScheme', False):
+        low, high = graphic.customMinColor.getRgbF(), graphic.customMaxColor.getRgbF()
+        for i in range(levels):
+            t = i / (levels - 1)
+            lut.SetTableValue(i, *(a + t * (b - a) for a, b in zip(low[:3], high[:3])))
+        return
+    scheme = getattr(graphic, 'colorScheme', None)
+    if scheme is None:
+        return
+    from foamflow.base.graphic.color_scheme import getColorTable
+    table = getColorTable(scheme, levels)
+    for i in range(levels):
+        lut.SetTableValue(i, *table[i * 3:i * 3 + 3])
+
+
+def _legendLook(bar) -> None:
+    """RG-100: the letters of the other legends."""
+    from foamflow.view.results.graphics.graphic_view import _legendFonts
+    bar.UnconstrainedFontSizeOn()
+    _legendFonts(bar)
 
 
 def _dressQuietly(graphic, item):

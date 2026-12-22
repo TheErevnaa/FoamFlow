@@ -49,6 +49,18 @@ class MultiSelectorDialog(QDialog):
 
         self._connectSignalsSlots()
 
+    def showEvent(self, event) -> None:
+        """R11.26 RG-58: Qt centres the window on its parent; over a narrow side panel that put its left part off
+        the screen."""
+        super().showEvent(event)
+        screen = self.screen()
+        if screen is not None:
+            room, frame = screen.availableGeometry(), self.frameGeometry()
+            x = max(room.left(), min(frame.left(), room.right() - frame.width()))
+            y = max(room.top(), min(frame.top(), room.bottom() - frame.height()))
+            if (x, y) != (frame.left(), frame.top()):
+                self.move(x, y)
+
     def selectedItems(self):
         return [self._ui.list.item(self._ui.selectedList.item(i).data(Qt.UserRole)).data(ListDataRole.USER_DATA.value)
                 for i in range(self._ui.selectedList.count())]

@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtWidgets import (QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel,
-                               QScrollArea, QSizePolicy, QToolButton, QVBoxLayout,
+                               QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
 from foamflow.base.plot import chart_palette
@@ -451,3 +451,58 @@ def _duplicateCurrentClicked(bar):
 
 _setPlotsWithDuplicate.__wrapped__ = _PlotListBarSetPlotsLocal
 PlotListBar.setPlots = _setPlotsWithDuplicate
+
+
+# R11.26 plots (RG-39)
+class KindStack(QStackedWidget):
+    """A stack that asks for the height of the page it shows, not of its tallest page."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.currentChanged.connect(lambda _i: (self._fit(), self.updateGeometry()))
+
+    def _fit(self):
+        """The layout around asks the stack's own layout for the height at a width, and that one answers with the
+        tallest page, hidden or not: an empty band above a short kind (RG-199). The limit holds it to the page shown."""
+        page = self.currentWidget()
+        if page is None:
+            return
+        height = max(self.heightForWidth(self.width()), page.minimumSizeHint().height())
+        if height > 0 and height != self.maximumHeight():
+            self.setMaximumHeight(height)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def event(self, event):
+        done = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:
+            self._fit()
+        return done
+
+    def _page(self, size):
+        page = self.currentWidget()
+        if page is not None:
+            size.setHeight(page.sizeHint().height())
+        return size
+
+    def sizeHint(self):
+        return self._page(super().sizeHint())
+
+    def minimumSizeHint(self):
+        size, page = super().minimumSizeHint(), self.currentWidget()
+        if page is not None:
+            size.setHeight(page.minimumSizeHint().height())
+        return size
+
+    def hasHeightForWidth(self):
+        page = self.currentWidget()
+        return page is not None and (page.hasHeightForWidth() or page.sizePolicy().hasHeightForWidth())
+
+    def heightForWidth(self, width):
+        page = self.currentWidget()
+        if page is None:
+            return -1
+        return page.heightForWidth(width) if self.hasHeightForWidth() else page.sizeHint().height()

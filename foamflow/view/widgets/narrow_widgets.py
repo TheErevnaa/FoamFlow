@@ -22,7 +22,7 @@ chevronInText
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import (QCheckBox, QLabel, QLayout, QSizePolicy, QSpacerItem, QStyle,
                                QStyleOptionButton, QWidget)
@@ -311,3 +311,27 @@ class ElidedLabel(QLabel):
             painter, rect, int(self.alignment()) | int(Qt.AlignmentFlag.AlignVCenter),
             self.palette(), self.isEnabled(), self.elidedText(rect.width()),
             self.foregroundRole())
+
+
+class WrapBox(QWidget):
+    """A box for a WrapRowLayout that asks its form or column for all of its
+    lines: they gave it the height of one, so the second line lay on the row
+    below or was cut (RG-90, RG-117)."""
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def event(self, event) -> bool:
+        done = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:
+            self._fit()
+        return done
+
+    def _fit(self) -> None:
+        lay = self.layout()
+        if lay is None or self.width() <= 0:
+            return
+        height = lay.heightForWidth(self.width())
+        if height != self.minimumHeight():
+            self.setMinimumHeight(height)

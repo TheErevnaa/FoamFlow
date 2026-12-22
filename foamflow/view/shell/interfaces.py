@@ -22,7 +22,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Protocol, Sequenc
 
 REGION_IDS = (
     'MB', 'RIB', 'NAV', 'SHEET', 'VP', 'CLEAR',
-    'TB_TOP', 'TB_RIGHT', 'TB_BOT', 'TBOX', 'CON',
+    'TB_TOP', 'TB_RIGHT', 'TB_BOT', 'CON',
     'SCHIP', 'CCHIP', 'ST',
 )
 
@@ -35,7 +35,6 @@ SHEET_MODES = ('docked', 'float', 'min')
 SHEET_SIDES = ('left', 'right')
 OUT_MODES = ('classic', 'tabs', 'split', 'tiles', 'min')
 OUT_PLACES = ('bottom', 'right', 'float')
-TOOL_MODES = ('edges', 'float')
 EDGES = ('top', 'bot', 'right')
 OVERLAY_ROUTES = ('A', 'B', 'C')
 
@@ -139,7 +138,6 @@ class Regions:
     tbTop: Rect = Rect()
     tbRight: Rect = Rect()
     tbBot: Rect = Rect()
-    tbox: Rect = Rect()
     con: Rect = Rect()
     schip: Rect = Rect()
     cchip: Rect = Rect()
@@ -180,9 +178,6 @@ LAYOUT_STATE_FIELDS: Mapping[str, str] = {
     'pins': "dict {'top','bot','right','disp'}->bool",
     'split': 'int; viewport split count 1/2/4 (M3, WP-39)',
     'dispPin': 'bool',
-    'tbMode': 'str in TOOL_MODES',
-    'tbCol': 'bool; floating toolbox collapsed to one button',
-    'tbPos': 'list[int,int]; floating toolbox position relative to VP',
     'legendPos': 'list[int,int] or None',
     'autoSwitch': 'bool',
     'autoOpen': 'bool',
@@ -234,7 +229,7 @@ class OverlayHost(Protocol):
 
     def add(self, widget: Any, anchor: str) -> None:
         """Add `widget`; `anchor` is a region id ('TB_TOP', 'TB_RIGHT',
-        'TB_BOT', 'TBOX', 'READOUT', 'DISP', 'LEG')."""
+        'TB_BOT', 'READOUT', 'DISP', 'LEG')."""
 
     def remove(self, widget: Any) -> None: ...
 
@@ -446,5 +441,5 @@ def missingMembers(obj: Any, protocol: type) -> list[str]:
 
 def iterRects(regions: Regions) -> Iterable[tuple[str, Rect]]:
     for name in ('nav', 'rib', 'sheet', 'vp', 'clear', 'tbTop', 'tbRight',
-                 'tbBot', 'tbox', 'con', 'schip', 'cchip'):
+                 'tbBot', 'con', 'schip', 'cchip'):
         yield name, getattr(regions, name)

@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
                                QPushButton, QTableView, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
-from foamflow.base.plot import plot_chart_options as chart_options
+from foamflow.base.plot import plot_labels, plot_chart_options as chart_options
 from foamflow.base.plot import plot_stats
 from foamflow.base.plot.plot_pathline import DIRECTIONS, tracePathline
 from foamflow.view.results.plots import plot_input_checks
@@ -321,7 +321,7 @@ def options(editor) -> dict:
 
 def applyOptions(editor, stored: dict):
     p4 = editor._p4
-    o = dict(chart_options.DEFAULTS)
+    o = dict(chart_options.DEFAULTS); o['chart'] = 'bar' if editor.kind() == 'hist' else o['chart']   # RG-75
     o.update({k: v for k, v in (stored or {}).items() if k in chart_options.DEFAULTS})
     p4['logx'].setChecked(o['logx'] == 'true')
     p4['xl'].setText(o['xl'])
@@ -375,7 +375,7 @@ def updateStats(editor, frame=None):
     if not p4['stats'].isChecked() or frame is None or frame.empty:
         table.hide()
         return None
-    stats = plot_stats.seriesStats(frame)
+    stats = plot_stats.seriesStats(plot_labels.namedFrame(frame))   # RG-124
     table.setRowCount(len(stats.index))
     table.setVerticalHeaderLabels([str(i) for i in stats.index])
     for r, (_name, row) in enumerate(stats.iterrows()):
@@ -451,14 +451,14 @@ class DataTableDialog(QDialog):
         self.view = QTableView()
         self.view.setObjectName('results.plots.dataTable.view')
         self.view.setModel(FrameModel(frame, self.view))
-        layout.addWidget(self.view, 1)
+        layout.addWidget(self.view, 1); _fitTable(self.view)   # RG-79: headings in full
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         copy = buttons.addButton(self.tr('Copy all'), QDialogButtonBox.ButtonRole.ActionRole)
         copy.setObjectName('results.plots.dataTable.copy')
         copy.clicked.connect(self.copyAll)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        self.resize(640, 480)
+        self.resize(min(1100, max(640, _tableWidth(self.view))), 480)
 
     def copyAll(self):
         QApplication.clipboard().setText(frameText(self._frame))
@@ -469,7 +469,7 @@ def showDataTable(editor, modal=True):
     if frame is None or frame.empty:
         editor._status.setText(editor.tr('Plot first: the table shows the plotted data.'))
         return None
-    dialog = DataTableDialog(frame, editor._plotTitle(), editor)
+    dialog = DataTableDialog(tableFrame(frame), editor._plotTitle(), editor)   # RG-79
     if modal:
         dialog.exec()
     return dialog
@@ -491,7 +491,7 @@ class PathlineRow(QWidget):
         self.seed = QLineEdit('0, 0, 0')
         self.seed.setObjectName('results.plots.curve.pathline.seed')
         self.seed.setToolTip(tr('Seed point x, y, z [m]: where the particle is released'))
-        row.addWidget(self.seed, 1)
+        from foamflow.view.widgets.xyz_boxes import xyzBoxes; row.addWidget(xyzBoxes(self.seed), 1)  # noqa: E702
         pick = QPushButton(tr('Pick'))
         pick.setObjectName('results.plots.curve.pathline.pick')
         pick.clicked.connect(lambda: editor._pickInto(self.seed))
@@ -570,3 +570,26 @@ async def tracePathlineOn(volume, seed, field: str = 'U', direction: str = 'forw
     async with volumeOf(volume) as ref:   # flow_ops re-raises the server's VolumeError as ValueError
         res = await flow_ops.requestOn('pathline.trace', params, ref)
     return np.asarray(res.value['points'], dtype=float)
+
+
+# R11.26 plots (RG-79): the data table's headings are read in full, under the plain
+# names of the chart, and a row that holds no value at all is not listed.
+def tableFrame(frame: pd.DataFrame) -> pd.DataFrame:
+    shown = plot_labels.namedFrame(frame)
+    values = shown.apply(pd.to_numeric, errors='coerce')
+    return shown[values.notna().any(axis=1).to_numpy()]
+
+
+def _fitTable(view) -> None:
+    header = view.horizontalHeader()
+    header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+    metrics = header.fontMetrics()
+    model = view.model()
+    for c in range(model.columnCount()):
+        title = str(model.headerData(c, Qt.Orientation.Horizontal) or '')
+        view.setColumnWidth(c, max(110, metrics.horizontalAdvance(title) + 28, view.sizeHintForColumn(c) + 12))
+
+
+def _tableWidth(view) -> int:
+    model = view.model()
+    return sum(view.columnWidth(c) for c in range(model.columnCount())) + view.verticalHeader().sizeHint().width() + 60

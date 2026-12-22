@@ -131,7 +131,7 @@ class ColormapDialog(ResizableDialog, DialogManagerMixin):
         form.addRow(self.tr('Label count'), self._labelCount)
         self._labelFormat = QLineEdit(P.getStr(props, 'colormap.format', '%-#6.5g'))
         self._labelFormat.setObjectName('labelFormat')
-        form.addRow(self.tr('Label format'), self._labelFormat)
+        from foamflow.view.results.workspace.number_format_row import NumberFormatRow; self._labelFormatRow = NumberFormatRow(self._labelFormat, legend=lambda: _legendNumbers(self)); form.addRow(self.tr('Number format'), self._labelFormatRow)
         self._title = QLineEdit(P.getStr(props, 'colormap.title',
                                          self._graphic.fieldDisplayName))
         self._title.setObjectName('title')
@@ -243,7 +243,7 @@ class ColormapDialog(ResizableDialog, DialogManagerMixin):
         self._ui.select.clicked.connect(self._openSchemeDialog)
         self._importPreset.clicked.connect(self._importParaviewPreset)
         self._ui.ok.clicked.connect(self._okGuarded)   # W2-E A-14
-        self._ui.cancel.clicked.connect(self._cancelClicked)
+        self._ui.cancel.clicked.connect(self._cancelClicked); _followLegend(self)
 
     async def _okClicked(self):   # W2-E A-14: driven by _okGuarded
         if not await self._valid():
@@ -340,7 +340,7 @@ class ColormapDialog(ResizableDialog, DialogManagerMixin):
     def _importParaviewPreset(self):
         import json
         fileName, _ = QFileDialog.getOpenFileName(
-            self, self.tr('Import Colormap'), '', 'ParaView colormap (*.json)')
+            self, self.tr('Import Colour Map'), '', 'ParaView colour map (*.json)')
         if not fileName:
             return
         try:
@@ -349,7 +349,7 @@ class ColormapDialog(ResizableDialog, DialogManagerMixin):
             preset = data[0] if isinstance(data, list) else data
             rgbPoints = preset['RGBPoints']
         except Exception as exc:
-            QMessageBox.warning(self, self.tr('Import Colormap'),
+            QMessageBox.warning(self, self.tr('Import Colour Map'),
                                 self.tr('Could not read preset: {}').format(exc))
             return
         # W2-E A-14: staged; applied to the graphic only on OK
@@ -478,7 +478,7 @@ class ColormapDialog(ResizableDialog, DialogManagerMixin):
             logging.getLogger(__name__).exception('colormap apply failed')
             await AsyncMessageBox().critical(
                 self, self.tr('Graphics Parameters'),
-                self.tr('Applying the colormap failed: {}').format(ex))
+                self.tr('Applying the colour map failed: {}').format(ex))
         finally:
             if self._progress is not None:
                 self._progress.close()
@@ -605,3 +605,24 @@ async def _validByRules(self) -> bool:
 
 
 _p4Valid = _validByRules     # _validP4 runs the extras' checks, then these
+
+
+# ---- R11.26 RG-155: the number format row shows the first and last number of this legend ---- #
+def _legendNumbers(dialog) -> tuple:
+    """(lo, hi, number of labels, log scale) as the open dialog has them."""
+    ui, graphic = dialog._ui, dialog._graphic
+    lo, hi, _count, log = legend_units.legendNumbers(graphic)
+    if ui.useCustomRange.isChecked():
+        lo, hi = float(ui.customRangeMin.text()), float(ui.customRangeMax.text())
+    elif graphic.useCustomRange or dialog.__dict__.get('_stagedRange') is not None:
+        lo, hi = legend_units.shownRange(graphic, *(dialog.__dict__.get('_stagedRange')
+                                                    or (graphic.rangeMin, graphic.rangeMax)))
+    return lo, hi, dialog._labelCount.value(), dialog._logScale.isChecked() and lo > 0
+
+
+def _followLegend(dialog) -> None:
+    ui, row = dialog._ui, dialog._labelFormatRow
+    for signal in (ui.useCustomRange.toggled, ui.customRangeMin.textChanged, ui.customRangeMax.textChanged,
+                   ui.rangeMin.textChanged, ui.rangeMax.textChanged, dialog._logScale.toggled,
+                   dialog._labelCount.valueChanged):
+        signal.connect(row.refresh)

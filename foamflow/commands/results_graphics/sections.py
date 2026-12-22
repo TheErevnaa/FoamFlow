@@ -86,7 +86,8 @@ async def plane_save(scaffold, origin, normal) -> dict:
         raise _bad('normal', 'schema_refused', 'Normal must not be the zero vector.', rule='invalid')
     values = {f'origin{a}': _fmt(v) for a, v in zip('XYZ', o)}
     values.update({f'normal{a}': _fmt(v) for a, v in zip('XYZ', n)})
-    draft = dataclasses.replace(live, **values)
+    from foamflow.base.scaffold.plane_scaffold import movedBoxFields
+    draft = dataclasses.replace(live, **values, **movedBoxFields(live, o, n))     # RG-149
     await ResultsObjectsService.update_scaffold(live, draft)
     return {'scaffold': str(live.uuid), 'name': live.name,
             'origin': [float(values[f'origin{a}']) for a in 'XYZ'],

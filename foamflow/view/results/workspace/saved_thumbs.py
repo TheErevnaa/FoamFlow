@@ -106,7 +106,9 @@ def grabRenderWindow(renderWindow) -> Optional[QImage]:
         if w < 2 or h < 2:
             return None
         arr = vtk_to_numpy(data.GetPointData().GetScalars()).reshape(h, w, -1)
-        arr = arr[::-1, :, :3].copy()
+        from foamflow.base.render import capture_area
+        arr = capture_area.cut(arr[::-1, :, :3], capture_area.shownPart((w, h))).copy()      # RG-164
+        h, w = arr.shape[:2]
         return QImage(arr.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
     except Exception:
         logger.debug('thumbs: render window grab failed', exc_info=True)

@@ -152,7 +152,7 @@ class LegendPopup(QFrame):
         self._refreshLock()
         self._syncMode()
 
-        self._edit = QPushButton(self.tr('Edit colormap…'))
+        self._edit = QPushButton(self.tr('Edit colour map…'))
         self._edit.setObjectName('results.legendPopup.editColormap')
         layout.addWidget(self._edit)
 
@@ -314,10 +314,15 @@ class LegendPopup(QFrame):
         self._badge.setText(self.tr(badge))
         self._badge.setVisible(badge != 'auto')   # GH RT T4 (owner): no "auto" badge
         self._badge.setToolTip(self.tr('Locked and fixed ranges stay the same at every time step.'))
+        if hasattr(self, '_lock'):
+            self._refreshLock()   # RG-208: a custom range has nothing to lock
 
     def _refreshLock(self):
         self._lock.setText(self.tr(RM.UNLOCK_TEXT if RM.isLocked(self._graphic)
                                    else RM.LOCK_TEXT))
+        usable = RM.canLock(self._graphic)   # RG-208
+        self._lock.setEnabled(usable)
+        self._lock.setToolTip(self.tr(RM.LOCK_TIP if usable else RM.LOCK_CUSTOM_TIP))
 
     def _modePicked(self, _index=0):
         mode = self._mode.currentData()
@@ -464,7 +469,7 @@ def applyFieldChange(graphic: Graphic, previous=None, failed=None):
 
 
 # ---- P4 cmap: Reverse (CMAP-02) and Rescale to visible data (CMAP-04) --------
-# End-of-file seam: the two quick controls sit above "Edit colormap…"; they
+# End-of-file seam: the two quick controls sit above "Edit colour map…"; they
 # write the same renderOptions key / custom range the ColormapDialog writes.
 _p4LegendInit = LegendPopup.__init__
 

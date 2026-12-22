@@ -4,7 +4,14 @@
 from vtkmodules.util.misc import calldata_type
 from vtkmodules.vtkCommonCore import vtkCommand, VTK_INT
 from vtkmodules.vtkInteractionWidgets import vtkDistanceWidget, vtkDistanceRepresentation
-from vtkmodules.vtkRenderingCore import vtkPointPicker, vtkPropPicker, vtkRenderer
+from vtkmodules.vtkRenderingAnnotation import vtkAxisActor2D  # noqa: F401 - the type of the ruler's axis
+from vtkmodules.vtkRenderingCore import vtkPointPicker, vtkRenderer
+
+from widgets.rendering import click_owner
+from widgets.rendering.surface_point import pointUnder
+
+
+LABEL_SIZE = 18
 
 
 class RulerWidget:
@@ -22,22 +29,37 @@ class RulerWidget:
         self._widget.AddObserver(vtkCommand.EndInteractionEvent, self._pointMoved)
 
         self._representation: vtkDistanceRepresentation = self._widget.GetRepresentation()
-        self._representation.SetLabelFormat('%6g')
+        self._representation.SetLabelFormat('%.6g m')
+        # the text had the size of the line: one click left a huge "0" on the view (RG-196)
+        axis = self._representation.GetAxis()
+        axis.GetProperty().SetColor(1.0, 1.0, 1.0)     # green was lost on a contour
+        axis.GetProperty().SetLineWidth(2)
+        axis.UseFontSizeFromPropertyOn()
+        text = axis.GetTitleTextProperty()
+        text.SetFontSize(LABEL_SIZE)
+        text.ItalicOff()
+        text.BoldOn()
+        text.ShadowOn()
+        axis.TitleVisibilityOff()
 
     def on(self):
         self._widget.On()
+        click_owner.take(self)
 
     def off(self):
+        click_owner.release(self)
         self._widget.Off()
 
     @calldata_type(VTK_INT)
     def _pointCreated(self, obj, event, handleID):
+        self._representation.GetAxis().SetTitleVisibility(handleID == 1)
         if handleID == 0:
             self._adjustPoint1()
         elif handleID == 1:
             self._adjustPoint2()
 
     def _pointMoved(self, obj, event):
+        self._representation.GetAxis().TitleVisibilityOn()
         if self._position1 != self._representation.GetPoint1WorldPosition():  # point1 handle has moved
             self._adjustPoint1()
 
@@ -69,9 +91,4 @@ class RulerWidget:
             self._position2 = p
 
     def _pickActorPoint(self, dpx, dpy):
-        picker = vtkPropPicker()
-        rv = picker.PickProp(dpx, dpy, self._renderer, self._renderer.GetActors())
-        if rv == 0:  # No Prop picker
-            return None
-
-        return picker.GetPickPosition()
+        return pointUnder(dpx, dpy, self._renderer)      # None: beside the model

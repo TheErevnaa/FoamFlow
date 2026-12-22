@@ -198,6 +198,9 @@ def _main() -> int:
 
     application.setQuitOnLastWindowClosed(False)
 
+    from foamflow.view.widgets import wheel_guard   # RG-204: the wheel scrolls forms
+    wheel_guard.install(application)
+
     app.qApplication = application
 
     _splashStep('Loading the theme')
